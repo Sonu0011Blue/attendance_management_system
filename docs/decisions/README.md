@@ -24,3 +24,4 @@ Each decision is documented in a markdown file named `ADR-XXXX-<short-title>.md`
 | ID | Title | Date | Status |
 | :--- | :--- | :--- | :--- |
 | [ADR-0001](ADR-0001-project-restart-and-clean-baseline.md) | Repository Cleanup and Project Restart from Clean Baseline | 2026-09-27 | Accepted |
+| [ADR-0002](ADR-0002-technology-stack.md) | Selection of Technology Stack (Django + DRF + React/TS + PostgreSQL) | 2026-09-27 | Proposed |
