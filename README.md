@@ -1,104 +1,158 @@
-# Attendance Management System
+# College Attendance Management System (AMS)
 
-A college-focused attendance management platform intended for real institutional deployment.
-
----
-
-## 1. Project Purpose
-
-The **Attendance Management System (AMS)** is an institutional web platform designed for colleges and universities to reliably record lecture-level student attendance, track syllabus topic coverage, monitor statutory attendance thresholds (e.g., 75%), notify deficient students, and generate formal academic reports (A4 printable PDFs and Microsoft Word exports) for administrative workflows.
-
-This is a production-grade institutional platform engineered to maintain high data integrity, strict auditability, and role-based operational controls.
+A robust, production-ready, server-authoritative institutional web platform engineered for real college operations.
 
 ---
 
-## 2. Current Development Status
+## 1. System Vision & Architecture
 
-- **Phase:** **Requirements Intake & Baseline Formulation**
-- **Status:** The repository has undergone a clean restart. Preliminary draft specifications, document scripts, and prototype UI screens (v0.1) have been relocated to `archive/previous-version/`.
-- **Active Focus:** Integrating confirmed college requirements into the formal requirements specification (`docs/requirements/`) prior to architectural design and implementation.
-- **Reference:** See [`docs/PROJECT_RESTART.md`](docs/PROJECT_RESTART.md) and [`docs/decisions/ADR-0001-project-restart-and-clean-baseline.md`](docs/decisions/ADR-0001-project-restart-and-clean-baseline.md).
+The **Attendance Management System (AMS)** replaces error-prone paper registers and ad-hoc spreadsheets with a secure, auditable, and regulatory-compliant digital system. It features:
+- **Server-Authoritative Core:** Official attendance percentages, timetable rules, statutory 75% thresholds, permissions, and audit logs are computed strictly on the backend.
+- **Offline-First Synchronization:** Classroom attendance can be marked offline by faculty on smartphones/tablets and synchronized via idempotent, conflict-detecting APIs upon reconnection.
+- **Privacy-by-Design:** Classroom attendance rosters display only the **last 4 digits of PRN + Student Name** (e.g. `1234 — Rahul Sharma`), hiding full PRNs from routine classroom view.
+- **Passwordless Institutional Auth:** Secure Email OTP (6-digit, 10-minute expiry, rate-limited, brute-force protected) with an extensible provider abstraction ready for future Google/M365 SSO or LDAP.
+- **Multi-Format Reporting:** Generates pixel-perfect **A4 printable PDFs**, editable **Microsoft Word (`.docx`)** documents with official institutional headers and signatures, and **CSV** data exports.
 
 ---
 
-## 3. Repository Structure
+## 2. Technology Stack
+
+- **Backend:** Python 3.11+, Django 5.2+, Django REST Framework 3.18+
+- **API Documentation:** OpenAPI 3.0 / Swagger via `drf-spectacular`
+- **Database:** PostgreSQL 15+ (Production) / SQLite (Dev & Testing)
+- **Document Engines:** `python-docx` (Native Word documents), `ReportLab` (A4 PDFs), `openpyxl` (Excel ingestion)
+- **Test Runner:** `pytest` + `pytest-django` (29 comprehensive automated tests)
+- **Deployment:** Linux VPS (Hostinger), Nginx, Gunicorn, systemd
+
+---
+
+## 3. Directory Structure
 
 ```text
 attendance_management_system/
+├── backend/
+│   ├── config/              # Project settings, URL routing, WSGI/ASGI gateways
+│   ├── apps/
+│   │   ├── common/          # Base models, custom permissions, unified error handling
+│   │   ├── accounts/        # Custom user model, Email OTP, Bearer token auth, rate limits
+│   │   ├── academics/       # Departments, programs, semesters, divisions, subjects
+│   │   ├── students/        # Student master, PRN privacy, CSV/Excel ingestion
+│   │   ├── faculty/         # Faculty workload and subject allocation
+│   │   ├── rooms/           # Classrooms, labs, and capacity management
+│   │   ├── timetable/       # Recurring slots, sessions, conflict detection, reschedule lineage
+│   │   ├── attendance/      # Roster capture, Mode 1 & 2, conservative finalization, 75% engine
+│   │   ├── corrections/     # Hybrid 24h faculty self-correction + HOD approval workflow
+│   │   ├── notifications/   # Threshold 75% alerts, cooldown throttling, email outbox worker
+│   │   ├── reports/         # A4 PDF, Word DOCX, and CSV report builders
+│   │   ├── synchronization/ # Offline sync API, UUID idempotency, conflict detection
+│   │   └── audit/           # Append-only institutional audit trail (immutable)
+│   ├── tests/               # 29 automated test cases (pytest)
+│   ├── manage.py            # Django management CLI
+│   ├── pytest.ini           # Pytest configuration
+│   └── requirements.txt     # Python backend dependencies
 │
-├── docs/                      # Central documentation repository
-│   ├── README.md              # Documentation index and conventions
-│   ├── PROJECT_RESTART.md     # Archival record and baseline restart notice
-│   ├── requirements/          # Confirmed college requirements and SRS
-│   ├── architecture/          # High-level architecture, components, and workflows
-│   ├── database/              # Schema design, data dictionaries, and migrations
-│   ├── frontend/              # UI specifications, component hierarchy, and design
-│   ├── api/                   # Interface contracts, OpenAPI specs, and endpoints
-│   ├── deployment/            # Docker, environment configuration, and server setups
-│   └── decisions/             # Architecture Decision Records (ADRs)
+├── docs/                    # Complete institutional engineering documentation
+│   ├── requirements/        # Requirements baseline, ambiguity register, traceability
+│   ├── architecture/        # Architecture diagrams, tech stack, offline sync, auth, ADRs
+│   ├── database/            # Database schema design, ERD, data ownership boundaries
+│   ├── api/                 # API overview, endpoint contracts, unified error model
+│   ├── deployment/          # Deployment guide, Hostinger requirements, backup & recovery
+│   └── testing/             # Test strategy and backend test plan register
 │
-├── archive/                   # Preserved historical materials (reference only)
-│   └── previous-version/      # v0.1 preliminary drafts, build scripts, UI mockups
-│
-├── .gitignore                 # Repository ignore rules (secrets, builds, caches)
-└── README.md                  # Project root overview (this document)
+├── archive/                 # Isolated historical reference materials (v0.1 preliminary)
+├── .env.example             # Documented configuration template
+├── manage.py                # Root convenience wrapper
+├── pytest.ini               # Root test runner configuration
+└── schema.yml               # Generated OpenAPI 3.0 specification
 ```
 
-*(Implementation directories such as `backend/`, `frontend/`, and `tests/` will be established once the technology stack and architecture are formally ratified).*
+---
+
+## 4. Local Development Setup
+
+### 4.1 Prerequisites
+- Python 3.11 or 3.12
+- Git
+
+### 4.2 Installation
+```bash
+# 1. Clone repository and navigate to folder
+cd attendance_management_system
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Configure environment
+cp .env.example .env
+
+# 4. Apply database migrations
+python manage.py migrate
+
+# 5. Seed clean development/test academic fixtures (OPTIONAL - DEV ONLY)
+python manage.py seed_development_data
+```
+
+### 4.3 Running the Development Server
+```bash
+python manage.py runserver 8000
+```
+- API Base URL: `http://127.0.0.1:8000/api/v1/`
+- Interactive Swagger UI: `http://127.0.0.1:8000/api/v1/docs/`
+- ReDoc Documentation: `http://127.0.0.1:8000/api/v1/redoc/`
+- OpenAPI Raw Schema: `http://127.0.0.1:8000/api/v1/schema/`
+- Django Admin: `http://127.0.0.1:8000/admin/`
 
 ---
 
-## 4. High-Level Architecture Placeholder
+## 5. Automated Testing
 
-The system architecture will follow a modular, tiered pattern:
+The backend includes 29 comprehensive test cases covering authentication, RBAC, timetable conflicts, offline synchronization, attendance calculations, conservative finalization, and document exports.
 
-1. **Client / Presentation Layer:** Responsive web portal tailored for Students, Faculty, and Academic Administrators.
-2. **Application / Service Layer:** Robust API backend managing business logic, attendance rules, topic tracking, and calculation engines.
-3. **Data Layer:** Relational database with strict referential integrity, constraints, and audit logging.
-4. **Integration Services:** College SMTP email relay for threshold alerts and document generation engines for A4/DOCX reporting.
-
-*Full architectural specifications will be documented in [`docs/architecture/`](docs/architecture/) after requirements sign-off.*
+Run all tests:
+```bash
+pytest
+```
 
 ---
 
-## 5. Development Setup Placeholder
+## 6. Authentication Workflow (Email OTP)
 
-*Instructions will be populated once the technology stack is finalized.*
-
-Expected baseline requirements:
-- Python 3.11+ / Node.js LTS (as determined by architecture)
-- Relational Database Engine (PostgreSQL recommended for production)
-- Git for version control
-
----
-
-## 6. How to Run the Project (Once Implemented)
-
-Detailed instructions for starting the backend API service, frontend development server, background workers, and database migrations will be provided here once the core components are structured.
+The system uses passwordless Email OTP:
+1. **Request OTP:** `POST /api/v1/auth/otp/request/` with `{"email": "faculty@college.edu"}`
+   - Transmits a 6-digit numeric code to the institutional email.
+   - Enforces rate limiting (max 3 requests per 15 minutes).
+2. **Verify OTP:** `POST /api/v1/auth/otp/verify/` with `{"email": "...", "otp": "..."}`
+   - Returns a 64-character bearer token valid for 30 days.
+   - Brute-force protected (invalidated after 3 incorrect attempts).
+3. **Authenticated Requests:** Include `Authorization: Bearer <token>` in HTTP headers.
 
 ---
 
-## 7. Testing Instructions (Once Tests Exist)
+## 7. Key Domain Subsystems
 
-Testing conventions will enforce high test coverage across:
-- **Unit Tests:** Business logic, threshold percentage calculations, and permission checks.
-- **Integration Tests:** Attendance submission, lecture creation, and report generation workflows.
-- **API Tests:** Endpoint contract validation and authentication boundaries.
+### 7.1 Conservative Auto-Finalization
+When finalizing an attendance session:
+> **UNMARKED STUDENTS ARE NEVER GUESSED.**
+If any enrolled student remains unmarked, the system flags the session as `INCOMPLETE_RECORDS` and refuses to auto-fill them as Present or Absent.
 
-Commands to execute the test suite will be documented as the test framework is installed.
+### 7.2 Hybrid Attendance Corrections
+- **Within 24 Hours:** Faculty who conducted the session can correct mistakes directly; changes are logged immediately in the immutable audit trail.
+- **After 24 Hours / Locked Sessions:** Automatically routes to a `CorrectionRequest` requiring formal review and approval by the Head of Department (HOD).
+
+### 7.3 Offline Attendance Synchronization
+- Offline clients generate a UUID `idempotency_key` per submission.
+- When network is restored, client posts to `/api/v1/sync/attendance/`.
+- Duplicate submissions return cached responses without double-marking.
+- Submissions against cancelled or finalized sessions return structured `409 Conflict` errors.
+
+### 7.4 75% Statutory Rules & Notifications
+- Calculation: $\text{Attendance \%} = (\text{Attended} / \text{Conducted}) \times 100$.
+- Cancelled sessions are excluded from the denominator.
+- Exactly $75.00\%$ is compliant; $< 75.00\%$ triggers an immediate warning email followed by a weekly reminder cycle (7-day cooldown).
+- When a student's percentage recovers to $\ge 75.00\%$, the deficiency state resets automatically.
 
 ---
 
-## 8. Documentation Location
+## 8. Deployment Overview
 
-All active project documentation is centrally maintained in the [`docs/`](docs/) directory.
-
----
-
-## 9. Development & Governance Conventions
-
-- **Engineering Progression:**
-  $$\text{Requirements} \longrightarrow \text{Updated Blueprint/SRS} \longrightarrow \text{Architecture} \longrightarrow \text{Database} \longrightarrow \text{Backend} \longrightarrow \text{Frontend} \longrightarrow \text{Testing} \longrightarrow \text{Deployment}$$
-- **No Premature Coding:** Feature implementation occurs only after requirements and data models are documented and reviewed.
-- **Historical Material:** Anything in `archive/previous-version/` is historical reference only and not the source of truth for new development.
-- **Security First:** Never commit credentials, tokens, or `.env` files. Maintain clean commit hygiene.
+For full production deployment instructions targeting Hostinger Linux VPS with Nginx, Gunicorn, systemd, and PostgreSQL, refer to [`docs/deployment/DEPLOYMENT.md`](docs/deployment/DEPLOYMENT.md).
