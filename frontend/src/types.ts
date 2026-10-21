@@ -10,8 +10,13 @@ export type ClassKey = 'SY-A' | 'SY-B' | 'TY-A' | 'TY-B' | 'BT-A' | 'BT-B';
 export type StudentStatus = 'Active' | 'Inactive' | 'Archived';
 
 export interface Student {
+  /** Authoritative Backend Database ID (Student.id) */
+  id?: number;
   prn: string;
   name: string;
+  rollNumber?: string;
+  classroomDisplay?: string;
+  last4Prn?: string;
   classKey: ClassKey;
   email: string;
   status: StudentStatus;

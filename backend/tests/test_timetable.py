@@ -175,3 +175,88 @@ def test_lecture_sessions_api_query_and_faculty_isolation(
     hod_session_ids = [s['id'] for s in resp_hod.data['results']]
     assert s1.id in hod_session_ids
     assert s2.id in hod_session_ids
+
+@pytest.mark.django_db
+def test_create_session_clash_returns_validation_error(
+    auth_client_hod, faculty_user, academic_setup
+):
+    """
+    TASK-P1-03: Direct creation of a session that clashes with an existing session
+    for the same faculty, division, or room must be rejected with validation errors.
+    """
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    sess_date = "2026-10-25"
+
+    # Create first session
+    payload1 = {
+        'division': div.id,
+        'subject': sub.id,
+        'faculty': faculty_user.id,
+        'room': room.id,
+        'session_date': sess_date,
+        'start_time': '10:00:00',
+        'end_time': '11:00:00',
+        'session_type': 'THEORY',
+        'status': 'SCHEDULED'
+    }
+    resp1 = auth_client_hod.post('/api/v1/timetable/sessions/', payload1, format='json')
+    assert resp1.status_code == 201
+
+    # Attempt to create conflicting session for same faculty
+    payload_conflict = {
+        'division': div.id,
+        'subject': sub.id,
+        'faculty': faculty_user.id,
+        'room': room.id,
+        'session_date': sess_date,
+        'start_time': '10:30:00',
+        'end_time': '11:30:00',
+        'session_type': 'THEORY',
+        'status': 'SCHEDULED'
+    }
+    resp2 = auth_client_hod.post('/api/v1/timetable/sessions/', payload_conflict, format='json')
+    assert resp2.status_code == 400
+    details = resp2.data['error']['details']
+    assert 'conflicts' in details
+    assert len(details['conflicts']) > 0
+    assert any(c['type'] == 'FACULTY_CONFLICT' for c in details['conflicts'])
+
+@pytest.mark.django_db
+def test_generate_semester_sessions_command(academic_setup, faculty_user):
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.timetable.models import TimetableSlot
+
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    ay = academic_setup['academic_year']
+
+    # Create a Monday slot (day_of_week=0)
+    slot = TimetableSlot.objects.create(
+        academic_year=ay,
+        division=div,
+        subject=sub,
+        faculty=faculty_user,
+        room=room,
+        day_of_week=0, # Monday
+        start_time=time(9, 0),
+        end_time=time(10, 0),
+        session_type='THEORY',
+        is_active=True
+    )
+
+    out = StringIO()
+    # 2026-11-02 is Monday, 2026-11-09 is Monday -> Exactly 2 Mondays
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02',
+        end_date='2026-11-15',
+        academic_year_id=ay.id,
+        stdout=out
+    )
+    output = out.getvalue()
+    assert "2 session(s) instantiated" in output
+    assert LectureSession.objects.filter(slot=slot).count() == 2

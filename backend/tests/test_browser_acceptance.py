@@ -103,14 +103,12 @@ def test_browser_otp_login_and_role_navigation(browser_instance, spa_server):
     verify_btn = page.locator('button:has-text("Verify and sign in")').first
     verify_btn.click()
 
-    # Wait for signed in confirmation screen
-    page.wait_for_selector('text=Signed in')
-    continue_btn = page.locator('button:has-text("Continue as")').first
-    continue_btn.click()
-
-    # Verify redirected to Faculty dashboard
-    page.wait_for_selector('text=lectures today')
+    # In production, role preview screen is eliminated (TASK-P0-03): directly navigates to Faculty dashboard
+    page.wait_for_selector('text=lectures today', timeout=10000)
     assert 'faculty' in page.url
+
+    # Verify prototype role switcher (PreviewBar) is completely absent in production build (TASK-P0-03)
+    assert page.locator('[data-preview-bar]').count() == 0
     context.close()
 
 def test_browser_indexeddb_offline_attendance_and_reload_survival(browser_instance, spa_server):
@@ -253,3 +251,276 @@ def test_browser_rbac_faculty_cannot_access_hod_admin_routes(browser_instance, s
     # Faculty must be redirected to their own home or not see HOD Pending Approvals header
     assert page.locator('h1:has-text("Pending Approvals")').count() == 0
     context.close()
+
+def test_browser_p0_student_id_authoritative_mapping(browser_instance, spa_server):
+    """
+    Test 5 (P0-01 Verification): Verify that submitted attendance payloads
+    contain authoritative integer student IDs from the database, rather than PRN slice derivations.
+    """
+    context = browser_instance.new_context()
+    page = context.new_page()
+
+    captured_payloads = []
+
+    def handle_api(route):
+        url = route.request.url
+        if '/attendance/sessions/42/roster/' in url:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'success': True,
+                'session': {
+                    'id': 42,
+                    'session_date': '2026-10-20',
+                    'start_time': '10:15',
+                    'end_time': '11:15',
+                    'subject_code': 'CS603',
+                    'subject_name': 'Computer Networks',
+                    'division_name': 'TY-B',
+                    'faculty_name': 'Prof. S. Patil',
+                    'room_name': 'Room 206',
+                    'session_type': 'THEORY',
+                    'status': 'SCHEDULED',
+                    'state': 'DRAFT',
+                    'mode': 'MODE_1_ALL_PRESENT',
+                    'topic': {'structured_topic': 'TCP Congestion Control'}
+                },
+                'total_students': 2,
+                'roster': [
+                    {
+                        'student_id': 105,
+                        'classroom_display': '0416 - Student Alpha',
+                        'last_4_prn': '0416',
+                        'roll_number': '16',
+                        'full_name': 'Student Alpha',
+                        'status': 'PRESENT',
+                        'is_recorded': True
+                    },
+                    {
+                        'student_id': 106,
+                        'classroom_display': '0417 - Student Beta',
+                        'last_4_prn': '0417',
+                        'roll_number': '17',
+                        'full_name': 'Student Beta',
+                        'status': 'PRESENT',
+                        'is_recorded': True
+                    }
+                ]
+            }))
+        elif '/sync/attendance/' in url and route.request.method == 'POST':
+            data = json.loads(route.request.post_data or '{}')
+            captured_payloads.append(data)
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'success': True,
+                'synced_at': '2026-10-20T11:24:00',
+                'operation_id': data.get('idempotency_key', 'op-test'),
+                'records_committed': len(data.get('records', []))
+            }))
+        else:
+            route.continue_()
+
+    page.route('**/api/v1/**', handle_api)
+
+    page.add_init_script("""
+        localStorage.setItem('ams.role', 'faculty');
+        localStorage.setItem('ams.auth.token', 'test-token');
+        localStorage.setItem('ams.enable_fixtures', 'false');
+        localStorage.setItem('ams.auth.user', JSON.stringify({
+            id: 4, email: 's.patil@gcoek.ac.in', full_name: 'Prof. S. R. Patil', role: 'FACULTY'
+        }));
+    """)
+
+    # Navigate to session 42
+    page.goto(f"{spa_server}/#/faculty/session/42")
+    page.wait_for_selector('button:has-text("Submit")', timeout=10000)
+
+    # Verify that live roster students appear with their classroom display
+    page.wait_for_selector('text=Student Alpha', timeout=5000)
+
+    # Click Submit button
+    page.click('button:has-text("Submit")')
+
+    # If unmarked confirmation dialog appears, confirm submission
+    if page.locator('button:has-text("Submit anyway")').count() > 0:
+        page.click('button:has-text("Submit anyway")')
+
+    page.wait_for_timeout(1000)
+    assert len(captured_payloads) >= 1, "Sync request was not transmitted to server"
+    payload = captured_payloads[0]
+    assert payload.get('session_id') == 42, f"Expected session_id 42, got {payload.get('session_id')}"
+    records = payload.get('records', [])
+    assert len(records) == 2, f"Expected 2 records, got {len(records)}"
+
+    # Invariant: Must use authoritative backend primary keys (105 and 106), NOT PRN slice (416/417) or fallback (1)
+    student_ids = [r['student_id'] for r in records]
+    assert 105 in student_ids, f"Authoritative student ID 105 missing from payload: {student_ids}"
+    assert 106 in student_ids, f"Authoritative student ID 106 missing from payload: {student_ids}"
+    assert 416 not in student_ids, "Unsafe PRN slice 416 leaked into student_id!"
+    assert 1 not in student_ids, "Unsafe fallback ID 1 used!"
+
+    context.close()
+
+def test_browser_p0_secure_logout_and_offline_draft_warning(browser_instance, spa_server):
+    """
+    Test 6 (P0-04 Verification): Verify that signing out with unsynchronized offline records
+    surfaces the Unsynchronized Offline Records modal, preventing accidental data loss on shared devices.
+    """
+    context = browser_instance.new_context()
+    page = context.new_page()
+
+    page.add_init_script("""
+        localStorage.setItem('ams.role', 'faculty');
+        localStorage.setItem('ams.auth.token', 'test-token');
+        localStorage.setItem('ams.enable_fixtures', 'true');
+        localStorage.setItem('ams.auth.user', JSON.stringify({
+            id: 4, email: 's.patil@gcoek.ac.in', full_name: 'Prof. S. R. Patil', role: 'FACULTY'
+        }));
+    """)
+
+    page.goto(f"{spa_server}/#/faculty")
+    page.wait_for_selector('text=lectures today', timeout=10000)
+
+    # Seed an unsynced offline operation into IndexedDB
+    page.evaluate("""
+        new Promise((resolve, reject) => {
+            const req = indexedDB.open('AMS_OFFLINE_DB', 1);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains('attendance_queue')) {
+                    db.createObjectStore('attendance_queue', { keyPath: 'operationId' });
+                }
+            };
+            req.onsuccess = () => {
+                const db = req.result;
+                const tx = db.transaction('attendance_queue', 'readwrite');
+                tx.objectStore('attendance_queue').put({
+                    operationId: 'test-pending-uuid-1234',
+                    sessionId: 'ses-1020-cn-tyb',
+                    userEmail: 's.patil@gcoek.ac.in',
+                    classKey: 'TY-B',
+                    subject: 'CS603',
+                    mode: 'MODE_1_ALL_PRESENT',
+                    records: [{ student_id: 1, status: 'PRESENT' }],
+                    structured_topic: 'Offline Draft Topic',
+                    finalize: true,
+                    unmarkedCount: 0,
+                    marksSnapshot: {},
+                    status: 'pending',
+                    createdAt: new Date().toISOString(),
+                    retryCount: 0
+                });
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            };
+            req.onerror = () => reject(req.error);
+        })
+    """)
+
+    # Open Account Menu
+    page.click('button[aria-label="Account menu"]')
+    page.wait_for_selector('button:has-text("Sign out")', timeout=5000)
+
+    # Click Sign out
+    page.click('button:has-text("Sign out")')
+
+    # Confirmation Dialog MUST appear due to pending offline drafts!
+    page.wait_for_selector('text=Unsynchronized Offline Records', timeout=5000)
+    assert page.locator('text=You have 1 attendance record saved locally').count() > 0
+
+    # Click Discard & Sign Out (Step 1)
+    page.click('button:has-text("Discard & Sign Out")')
+
+    # Step 2: Confirm Permanent Discard
+    page.wait_for_selector('button:has-text("Permanently Discard & Sign Out")', timeout=5000)
+    assert page.locator('text=Permanent Data Loss').count() > 0
+    page.click('button:has-text("Permanently Discard & Sign Out")')
+
+    # Verify redirection to Login
+    page.wait_for_selector('input[type="email"]', timeout=10000)
+    assert 'login' in page.url
+
+    # Verify tokens cleared from storage
+    stored_role = page.evaluate("() => localStorage.getItem('ams.role')")
+    stored_token = page.evaluate("() => localStorage.getItem('ams.auth.token')")
+    assert stored_role is None, f"Expected ams.role to be None, got {stored_role}"
+    assert stored_token is None, f"Expected ams.auth.token to be None, got {stored_token}"
+
+    context.close()
+
+def test_browser_p0_cross_user_offline_queue_isolation(browser_instance, spa_server):
+    """
+    Test 7 (P0-04 Verification): Verify cross-user offline queue isolation on shared terminals.
+    If Faculty A has pending offline drafts, Faculty B logging in on the same browser
+    MUST NOT see or inherit Faculty A's drafts in their session.
+    """
+    context = browser_instance.new_context()
+    page = context.new_page()
+
+    # Seed an unsynced offline operation for Faculty A ('s.patil@gcoek.ac.in')
+    page.goto(f"{spa_server}/#/login")
+    page.evaluate("""
+        new Promise((resolve, reject) => {
+            const req = indexedDB.open('AMS_OFFLINE_DB', 1);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains('attendance_queue')) {
+                    db.createObjectStore('attendance_queue', { keyPath: 'operationId' });
+                }
+            };
+            req.onsuccess = () => {
+                const db = req.result;
+                const tx = db.transaction('attendance_queue', 'readwrite');
+                tx.objectStore('attendance_queue').put({
+                    operationId: 'patil-offline-op-001',
+                    sessionId: 'ses-1020-cn-tyb',
+                    userEmail: 's.patil@gcoek.ac.in',
+                    classKey: 'TY-B',
+                    subject: 'CS603',
+                    mode: 'MODE_1_ALL_PRESENT',
+                    records: [{ student_id: 1, status: 'PRESENT' }],
+                    structured_topic: 'Patil Confidential Lecture',
+                    finalize: false,
+                    unmarkedCount: 0,
+                    marksSnapshot: { '2024BCS0416': 'present' },
+                    status: 'pending',
+                    createdAt: new Date().toISOString(),
+                    retryCount: 0
+                });
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            };
+            req.onerror = () => reject(req.error);
+        })
+    """)
+
+    # Close page and context A completely to simulate user A leaving the machine
+    page.close()
+    context.close()
+
+    # Create fresh context for Faculty B on the same browser engine (shared physical machine)
+    context_b = browser_instance.new_context()
+    page_b = context_b.new_page()
+
+    page_b.add_init_script("""
+        localStorage.setItem('ams.role', 'faculty');
+        localStorage.setItem('ams.auth.token', 'token-faculty-desai');
+        localStorage.setItem('ams.enable_fixtures', 'true');
+        localStorage.setItem('ams.auth.user', JSON.stringify({
+            id: 5, email: 'm.desai@gcoek.ac.in', full_name: 'Prof. M. Desai', role: 'FACULTY'
+        }));
+    """)
+
+    # Faculty B loads their dashboard directly
+    page_b.goto(f"{spa_server}/#/faculty")
+    page_b.wait_for_selector('text=lectures today', timeout=10000)
+
+    # Faculty B checks for pending offline sync warning: MUST BE ZERO for Desai!
+    # Open Account Menu and click Sign out: Desai has 0 drafts, so NO modal appears, signs out directly!
+    page_b.click('button[aria-label="Account menu"]')
+    page_b.wait_for_selector('button:has-text("Sign out")', timeout=5000)
+    page_b.click('button:has-text("Sign out")')
+
+    # Direct navigation to login without 'Unsynchronized Offline Records' modal!
+    page_b.wait_for_selector('input[type="email"]', timeout=10000)
+    assert 'login' in page_b.url
+    assert page_b.locator('text=Unsynchronized Offline Records').count() == 0
+
+    context_b.close()

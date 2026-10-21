@@ -11,7 +11,7 @@ class ClassroomStudentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Student
-        fields = ['id', 'roll_number', 'classroom_display', 'last_4_prn', 'full_name', 'division', 'status']
+        fields = ['id', 'roll_number', 'classroom_display', 'last_4_prn', 'full_name', 'division', 'batch', 'status']
 
 class AdminStudentSerializer(serializers.ModelSerializer):
     """

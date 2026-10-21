@@ -26,8 +26,11 @@ def record_roster_attendance(
     if state.status == 'FINALIZED' and user.role == 'FACULTY':
         raise ValueError("Session is already finalized. Further edits require formal correction requests.")
 
-    # All active enrolled students in division
-    active_students = list(Student.objects.filter(division=session.division, status='ACTIVE'))
+    # All active enrolled students in division (scoped to batch for practical/lab sessions)
+    students_qs = Student.objects.filter(division=session.division, status='ACTIVE')
+    if getattr(session, 'batch', None) and session.batch.strip():
+        students_qs = students_qs.filter(batch=session.batch.strip())
+    active_students = list(students_qs)
     active_student_ids = {s.id for s in active_students}
 
     with transaction.atomic():
@@ -36,21 +39,29 @@ def record_roster_attendance(
         # Record / upsert attendance marks
         marked_student_ids = set()
         for item in records_data:
-            s_id = item['student_id']
+            s_id = item.get('student_id')
+            if not isinstance(s_id, int) or s_id <= 0:
+                raise ValueError(f"Invalid student ID: {s_id}. Must be an authoritative positive integer database ID.")
+
+            if s_id not in active_student_ids:
+                raise ValueError(
+                    f"Student ID {s_id} is not an active student enrolled in division '{session.division.name}'. "
+                    f"Cross-division or un-enrolled attendance marking is strictly rejected."
+                )
+
             status_val = item['status'].upper()
             if status_val not in ['PRESENT', 'ABSENT']:
                 status_val = 'PRESENT'
 
-            if s_id in active_student_ids:
-                AttendanceRecord.objects.update_or_create(
-                    session=session,
-                    student_id=s_id,
-                    defaults={
-                        'status': status_val,
-                        'marked_by': user
-                    }
-                )
-                marked_student_ids.add(s_id)
+            AttendanceRecord.objects.update_or_create(
+                session=session,
+                student_id=s_id,
+                defaults={
+                    'status': status_val,
+                    'marked_by': user
+                }
+            )
+            marked_student_ids.add(s_id)
 
         # Check total recorded records for this session
         total_recorded = AttendanceRecord.objects.filter(session=session).count()
@@ -78,9 +89,11 @@ def record_roster_attendance(
                 session.status = 'CONDUCTED'
                 session.save(update_fields=['status', 'updated_at'])
 
-                # Evaluate threshold warnings for any student dropping below 75%
+                # Evaluate threshold warnings after the transaction safely commits
                 from apps.notifications.services import evaluate_threshold_for_division
-                evaluate_threshold_for_division(session.division, session.subject)
+                div_ref = session.division
+                sub_ref = session.subject
+                transaction.on_commit(lambda: evaluate_threshold_for_division(div_ref, sub_ref))
         else:
             state.status = 'DRAFT'
             state.save(update_fields=['status', 'mode', 'updated_at'])
@@ -108,28 +121,35 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     if subject_id:
         base_sessions = base_sessions.filter(subject_id=subject_id)
 
-    total_conducted = base_sessions.count()
+    # Theory sessions apply to entire division
+    theory_sessions = base_sessions.filter(session_type='THEORY')
+    theory_conducted = theory_sessions.count()
+
+    # Lab sessions: only count lab sessions matching student's batch (or general lab if batch is empty)
+    student_batch = getattr(student, 'batch', '') or ''
+    if student_batch:
+        lab_sessions = base_sessions.filter(session_type='LAB').filter(
+            Q(batch=student_batch) | Q(batch='')
+        )
+    else:
+        lab_sessions = base_sessions.filter(session_type='LAB')
+    lab_conducted = lab_sessions.count()
+
+    # Total conducted for this student is theory + their lab sessions
+    applicable_sessions = (theory_sessions | lab_sessions).distinct()
+    total_conducted = applicable_sessions.count()
 
     # Attendance records where student was present
     records_qs = AttendanceRecord.objects.filter(
         student=student,
-        session__in=base_sessions
+        session__in=applicable_sessions
     )
     attended_count = records_qs.filter(status='PRESENT').count()
-
-    # Theory breakdown
-    theory_sessions = base_sessions.filter(session_type='THEORY')
-    theory_conducted = theory_sessions.count()
     theory_attended = records_qs.filter(session__session_type='THEORY', status='PRESENT').count()
-    theory_percentage = round((theory_attended / theory_conducted) * 100, 2) if theory_conducted > 0 else 100.00
-
-    # Lab breakdown
-    lab_sessions = base_sessions.filter(session_type='LAB')
-    lab_conducted = lab_sessions.count()
     lab_attended = records_qs.filter(session__session_type='LAB', status='PRESENT').count()
-    lab_percentage = round((lab_attended / lab_conducted) * 100, 2) if lab_conducted > 0 else 100.00
 
-    # Overall percentage
+    theory_percentage = round((theory_attended / theory_conducted) * 100, 2) if theory_conducted > 0 else 100.00
+    lab_percentage = round((lab_attended / lab_conducted) * 100, 2) if lab_conducted > 0 else 100.00
     overall_percentage = round((attended_count / total_conducted) * 100, 2) if total_conducted > 0 else 100.00
     is_deficient = overall_percentage < 75.00
 

@@ -177,6 +177,7 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'College Attendance Cell <a
 # Security Hardening & HTTP Response Headers
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
+TRUSTED_PROXIES = [ip.strip() for ip in os.getenv('TRUSTED_PROXIES', '127.0.0.1,::1').split(',') if ip.strip()]
 
 if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True

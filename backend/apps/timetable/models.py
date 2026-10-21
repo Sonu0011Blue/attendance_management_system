@@ -26,6 +26,13 @@ class TimetableSlot(TimeStampedModel):
     start_time = models.TimeField()
     end_time = models.TimeField()
     session_type = models.CharField(max_length=10, choices=SESSION_TYPES, default='THEORY')
+    batch = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Practical / Lab batch designation (e.g. B1, B2)"
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -55,6 +62,13 @@ class LectureSession(TimeStampedModel):
     end_time = models.TimeField()
     duration_minutes = models.PositiveIntegerField(default=60, help_text="Duration in minutes (e.g. 60m for theory, 120m for lab)")
     session_type = models.CharField(max_length=10, choices=SESSION_TYPES, default='THEORY')
+    batch = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Practical / Lab batch designation (e.g. B1, B2)"
+    )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='SCHEDULED', db_index=True)
 
     # Rescheduling Lineage: preserves original scheduled event

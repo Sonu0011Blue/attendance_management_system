@@ -77,3 +77,100 @@ def test_student_import_api_permissions_and_upload(
     assert resp_adm.data['success'] is True
     assert resp_adm.data['data']['imported'] == 1
     assert Student.objects.filter(prn="23060361243001").exists()
+
+@pytest.mark.django_db
+def test_import_student_invalid_division_rejected_without_fallback(academic_setup, admin_user):
+    """
+    TASK-P1-05: When a CSV row specifies an invalid division and no valid default division
+    is supplied, the row must be rejected with an error rather than silently assigned to Division.objects.first().
+    """
+    csv_content = (
+        "prn,roll_number,full_name,official_email,division\n"
+        "23060361244001,IT-41,Invalid Div Student,invalid@college.edu,NonexistentDivisionXYZ\n"
+    )
+    file_obj = io.BytesIO(csv_content.encode('utf-8'))
+    file_obj.name = "roster_invalid.csv"
+
+    res = parse_student_file(file_obj, default_division_id=None, uploaded_by=admin_user)
+    assert res['total_rows'] == 1
+    assert res['imported'] == 0
+    assert res['errors'] == 1
+    assert not Student.objects.filter(prn="23060361244001").exists()
+
+
+
+@pytest.mark.django_db
+def test_rollover_academic_year_promotes_students_and_archives_graduates(academic_setup):
+    """
+    TASK-P3-01: Academic Year rollover promotes active student cohorts to the next semester/division
+    and archives graduating students without modifying historical attendance records.
+    """
+    from datetime import date
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.academics.models import AcademicYear, Semester, Division
+
+    ay_from = academic_setup['academic_year']
+    program = academic_setup['program'] # 4-year duration (8 semesters max)
+    div_sem5 = academic_setup['division'] # Sem 5
+
+    # Target Academic Year 2027-2028
+    ay_to = AcademicYear.objects.create(
+        name="2027-2028",
+        start_date=date(2027, 7, 1),
+        end_date=date(2028, 6, 30),
+        is_current=False
+    )
+    # Target Sem 6 Division A
+    sem6 = Semester.objects.create(
+        program=program,
+        academic_year=ay_to,
+        semester_number=6,
+        term_type='EVEN'
+    )
+    div_sem6 = Division.objects.create(semester=sem6, name=div_sem5.name)
+
+    # Student 1 in Sem 5: should be promoted to Sem 6
+    st_promote = Student.objects.create(
+        division=div_sem5,
+        prn='2024BCS9001',
+        roll_number='P-01',
+        full_name='Student To Promote',
+        official_email='promote@college.edu',
+        status='ACTIVE'
+    )
+
+    # Student 2 in Sem 8 (Final semester of 4-year program): should graduate -> ARCHIVED
+    sem8_old = Semester.objects.create(
+        program=program,
+        academic_year=ay_from,
+        semester_number=8,
+        term_type='EVEN'
+    )
+    div_sem8 = Division.objects.create(semester=sem8_old, name="Division Final")
+    st_graduate = Student.objects.create(
+        division=div_sem8,
+        prn='2024BCS9002',
+        roll_number='G-01',
+        full_name='Student To Graduate',
+        official_email='graduate@college.edu',
+        status='ACTIVE'
+    )
+
+    out = StringIO()
+    call_command(
+        'rollover_academic_year',
+        from_year_id=ay_from.id,
+        to_year_id=ay_to.id,
+        stdout=out
+    )
+    output = out.getvalue()
+    assert "5 student(s) promoted" in output
+    assert "1 graduate(s) archived" in output
+
+    st_promote.refresh_from_db()
+    assert st_promote.division == div_sem6
+    assert st_promote.status == 'ACTIVE'
+
+    st_graduate.refresh_from_db()
+    assert st_graduate.status == 'ARCHIVED'

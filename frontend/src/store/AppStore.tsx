@@ -1,21 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type {
-  AuditEntry, AuditRole, Correction, LectureSession, Mark, MarkMode, Role, Slot, Student, StudentStatus,
+  AuditEntry, AuditRole, ClassKey, Correction, LectureSession, Mark, MarkMode, Role, Slot, Student, StudentStatus,
 } from '../types';
-import { CLASSES, NOW, PEOPLE, PERIODS, ROLE_USER, SUBJECTS, TODAY } from '../data/catalog';
+import { CLASSES, COLLEGE, NOW, PEOPLE, PERIODS, ROLE_USER, SUBJECTS, TODAY } from '../data/catalog';
 import { SEED_STUDENTS, computeStats, type StudentStat } from '../data/students';
 import { SEED_SLOTS } from '../data/timetable';
 import { EXTERNAL_SESSIONS, SEED_AUDIT, SEED_CORRECTIONS, seedSessions } from '../data/sessions';
 import { fmtDayMonth, hoursBetween, sessionStart } from '../lib/format';
-import { correctionsApi, syncApi, timetableApi } from '../lib/api';
+import { correctionsApi, syncApi, timetableApi, authApi, attendanceApi, clearAuth, getCurrentUser } from '../lib/api';
 import {
   savePendingOperation,
   getAllPendingOperations,
   updateOperation,
   deleteOperation,
   generateOperationId,
-  acquireSyncLock,
-  releaseSyncLock,
+  withSyncLock,
+  clearOfflineDatabase,
   type PendingAttendanceOperation,
 } from '../lib/offlineStorage';
 
@@ -29,7 +29,7 @@ const AUDIT_ROLE: Record<Role, AuditRole> = { faculty: 'Faculty', hod: 'HOD', ad
 
 // Gating of mock data: In production mode, prevent fabricated seeds from impersonating live institutional records
 const IS_DEV = import.meta.env.DEV;
-const ALLOW_DEMO_SEED = Boolean(
+export const ALLOW_DEMO_SEED = Boolean(
   import.meta.env.VITE_ENABLE_DEMO_FIXTURES === 'true' ||
   (typeof window !== 'undefined' && localStorage.getItem('ams.enable_fixtures') === 'true') ||
   IS_DEV
@@ -44,8 +44,24 @@ function stamp(): string {
 
 const readRole = (): Role | null => {
   try {
-    const r = localStorage.getItem(ROLE_KEY);
-    return r === 'faculty' || r === 'hod' || r === 'admin' ? r : null;
+    const token = localStorage.getItem('ams.auth.token');
+    const user = getCurrentUser();
+    if (user && user.role) {
+      const r = user.role.toLowerCase() as Role;
+      if (r === 'faculty' || r === 'hod' || r === 'admin') {
+        return r;
+      }
+    }
+    // Only in development prototype mode allow unauthenticated mock role switching
+    if (ALLOW_DEMO_SEED) {
+      const r = localStorage.getItem(ROLE_KEY);
+      return r === 'faculty' || r === 'hod' || r === 'admin' ? r : null;
+    }
+    // In production mode, strictly reject any mock role without an authoritative token
+    if (!token) {
+      return null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -67,10 +83,10 @@ export function markCounts(session: LectureSession, roster: Student[]) {
 
 export interface CorrectionInput { sessionId: string; prn: string; to: Mark; reason: string }
 
-interface AppValue {
+export interface AppValue {
   role: Role | null;
   signIn: (role: Role) => void;
-  signOut: () => void;
+  signOut: (options?: { discardUnsynced?: boolean }) => Promise<{ serverRevoked: boolean; error?: string }>;
   students: Student[];
   stats: Record<string, StudentStat>;
   slots: Slot[];
@@ -78,6 +94,10 @@ interface AppValue {
   externalSessions: typeof EXTERNAL_SESSIONS;
   corrections: Correction[];
   audit: AuditEntry[];
+  isLoading: boolean;
+  loadError: string | null;
+  refreshSessions: () => Promise<void>;
+  loadSessionRoster: (sessionId: string | number) => Promise<Student[]>;
   saveDraft: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => void;
   submitSession: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<'reviewed' | 'incomplete'>;
   cancelSession: (id: string, reason: string) => void;
@@ -92,6 +112,15 @@ interface AppValue {
 
 const Ctx = createContext<AppValue | null>(null);
 
+function toClassKey(name?: string): ClassKey {
+  if (!name) return 'TY-A';
+  const upper = name.toUpperCase();
+  if (upper.includes('TY')) return upper.includes('B') ? 'TY-B' : 'TY-A';
+  if (upper.includes('SY')) return upper.includes('B') ? 'SY-B' : 'SY-A';
+  if (upper.includes('BT')) return upper.includes('B') ? 'BT-B' : 'BT-A';
+  return upper.includes('B') ? 'TY-B' : 'TY-A';
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(readRole);
   const [students, setStudents] = useState<Student[]>(ALLOW_DEMO_SEED ? SEED_STUDENTS : []);
@@ -101,6 +130,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [corrections, setCorrections] = useState<Correction[]>(ALLOW_DEMO_SEED ? SEED_CORRECTIONS : []);
   const [audit, setAudit] = useState<AuditEntry[]>(ALLOW_DEMO_SEED ? SEED_AUDIT : []);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const stats = useMemo(() => computeStats(students), [students]);
 
@@ -117,17 +148,191 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRole(r);
     try { localStorage.setItem(ROLE_KEY, r); } catch { /* storage unavailable */ }
   }, []);
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async (options?: { discardUnsynced?: boolean }): Promise<{ serverRevoked: boolean; error?: string }> => {
+    const user = getCurrentUser();
+    const currentUserEmail = user?.email;
+    let logoutResult: { ok: boolean; error?: string } = { ok: true };
+    try {
+      logoutResult = await authApi.logout();
+    } catch (e: any) {
+      clearAuth();
+      logoutResult = { ok: false, error: e?.message || 'Network unreachable' };
+    }
+    if (options?.discardUnsynced) {
+      try {
+        await clearOfflineDatabase(currentUserEmail);
+      } catch (e) {
+        console.warn('Could not clear offline database:', e);
+      }
+    }
     setRole(null);
     try { localStorage.removeItem(ROLE_KEY); } catch { /* storage unavailable */ }
+    return { serverRevoked: logoutResult.ok, error: logoutResult.error };
   }, []);
 
   const patchSession = (id: string, patch: (s: LectureSession) => LectureSession) =>
     setSessions((prev) => prev.map((s) => (s.id === id ? patch(s) : s)));
 
+  const refreshSessions = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const res = await timetableApi.getSessions();
+      if (res.ok && res.data?.results) {
+        const liveSessions: LectureSession[] = res.data.results.map((item) => {
+          const startHour = parseInt(item.start_time.split(':')[0], 10);
+          let period = 0;
+          if (startHour === 9) period = 0;
+          else if (startHour === 10) period = 1;
+          else if (startHour === 11) period = 2;
+          else if (startHour === 12) period = 3;
+          else if (startHour === 14) period = 4;
+          else if (startHour === 15) period = 5;
+
+          const recordState = (item.session_state ? item.session_state.toLowerCase() : 'draft') as any;
+
+          return {
+            id: String(item.id),
+            date: item.session_date,
+            period,
+            type: item.session_type === 'LAB' ? 'lab' : 'theory',
+            subject: item.subject_code,
+            facultyId: 'f-patil',
+            classKey: toClassKey(item.division_name),
+            room: item.room_name,
+            status: item.status.toLowerCase() as any,
+            record: recordState,
+            mode: 'mode1',
+            marks: {},
+            topic: item.topic_log?.structured_topic || '',
+          };
+        });
+
+        setSessions((prev) => {
+          if (prev.length === 0) return liveSessions;
+          const merged = [...liveSessions];
+          for (const local of prev) {
+            const idx = merged.findIndex((m) => m.id === local.id);
+            if (idx >= 0) {
+              if (local.pendingSync || Object.keys(local.marks).length > 0) {
+                merged[idx] = { ...merged[idx], ...local };
+              }
+            } else if (!ALLOW_DEMO_SEED) {
+              if (local.pendingSync) merged.push(local);
+            } else {
+              merged.push(local);
+            }
+          }
+          return merged;
+        });
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to refresh timetable sessions.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const loadSessionRoster = useCallback(async (sessionId: string | number): Promise<Student[]> => {
+    try {
+      const res = await attendanceApi.getSessionRoster(sessionId);
+      if (res.ok && res.data) {
+        const { session: serverSession, roster } = res.data;
+        const targetClassKey = toClassKey(serverSession.division_name);
+        const mappedStudents: Student[] = roster.map((r) => {
+          const prnVal = r.prn || `STU${r.student_id}`;
+          return {
+            id: r.student_id,
+            prn: prnVal,
+            name: r.full_name,
+            classKey: targetClassKey,
+            email: `${prnVal.toLowerCase()}@${COLLEGE.emailDomain}`,
+            batch: `${targetClassKey.split('-')[1] || 'A'}1`,
+            rollNumber: r.roll_number,
+            classroomDisplay: r.classroom_display,
+            last4Prn: r.last_4_prn,
+            status: 'Active',
+            roll: Number(r.roll_number) || undefined,
+          };
+        });
+
+        setStudents((prev) => {
+          const map = new Map<string, Student>();
+          prev.forEach((s) => map.set(s.prn, s));
+          mappedStudents.forEach((s) => map.set(s.prn, s));
+          return Array.from(map.values());
+        });
+
+        const initialMarks: Record<string, Mark> = {};
+        roster.forEach((r) => {
+          if (r.is_recorded) {
+            initialMarks[r.prn || `STU${r.student_id}`] = r.status === 'PRESENT' ? 'present' : 'absent';
+          }
+        });
+
+        setSessions((prev) => {
+          const sid = String(sessionId);
+          const existing = prev.find((s) => s.id === sid);
+          if (existing) {
+            return prev.map((s) =>
+              s.id === sid
+                ? {
+                    ...s,
+                    marks: { ...initialMarks, ...s.marks },
+                    mode: serverSession.mode === 'MODE_2_ALL_ABSENT' ? 'mode2' : 'mode1',
+                    topic: serverSession.topic?.structured_topic || s.topic,
+                    record: serverSession.state.toLowerCase() as any,
+                  }
+                : s
+            );
+          } else {
+            const startHour = parseInt(serverSession.start_time.split(':')[0], 10);
+            let period = 0;
+            if (startHour === 9) period = 0;
+            else if (startHour === 10) period = 1;
+            else if (startHour === 11) period = 2;
+            else if (startHour === 12) period = 3;
+            else if (startHour === 14) period = 4;
+            else if (startHour === 15) period = 5;
+
+            const newSes: LectureSession = {
+              id: sid,
+              date: serverSession.session_date,
+              period,
+              type: serverSession.session_type === 'LAB' ? 'lab' : 'theory',
+              subject: serverSession.subject_code,
+              facultyId: 'f-patil',
+              classKey: targetClassKey,
+              room: serverSession.room_name,
+              status: serverSession.status.toLowerCase() as any,
+              record: serverSession.state.toLowerCase() as any,
+              mode: serverSession.mode === 'MODE_2_ALL_ABSENT' ? 'mode2' : 'mode1',
+              marks: initialMarks,
+              topic: serverSession.topic?.structured_topic || '',
+            };
+            return [...prev, newSes];
+          }
+        });
+
+        return mappedStudents;
+      }
+      return [];
+    } catch (err: any) {
+      console.warn('Could not load session roster:', err);
+      throw err;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (role) {
+      refreshSessions().catch(() => {});
+    }
+  }, [role, refreshSessions]);
+
   // On mount: Restore pending operations from IndexedDB so offline work survives page reloads
   useEffect(() => {
-    getAllPendingOperations()
+    const currentUser = getCurrentUser();
+    getAllPendingOperations(currentUser?.email)
       .then((pendingOps) => {
         if (!pendingOps || pendingOps.length === 0) return;
         setSessions((prev) =>
@@ -162,19 +367,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const s = sessions.find((x) => x.id === id);
     const opId = s?.operationId || generateOperationId();
 
+    const currentUser = getCurrentUser();
     const op: PendingAttendanceOperation = {
       operationId: opId,
       sessionId: id,
+      userEmail: currentUser?.email,
+      userId: currentUser?.id,
       classKey: s ? s.classKey : '',
       batch: s?.batch,
       subject: s ? s.subject : '',
       mode: mode === 'mode2' ? 'MODE_2_ALL_ABSENT' : 'MODE_1_ALL_PRESENT',
       records: Object.entries(marks)
         .filter(([_, m]) => m === 'present' || m === 'absent')
-        .map(([prn, m]) => ({
-          student_id: Number(prn.slice(-4)) || 1,
-          status: (m === 'present' ? 'PRESENT' : 'ABSENT') as 'PRESENT' | 'ABSENT',
-        })),
+        .map(([prn, m]) => {
+          const st = students.find((x) => x.prn === prn);
+          if (!st || typeof st.id !== 'number' || st.id <= 0) {
+            throw new Error(`Authoritative student ID missing for student PRN ${prn}. Draft save rejected to protect data integrity.`);
+          }
+          return {
+            student_id: st.id,
+            status: (m === 'present' ? 'PRESENT' : 'ABSENT') as 'PRESENT' | 'ABSENT',
+          };
+        }),
       structured_topic: topic || '',
       finalize: false,
       unmarkedCount: Object.values(marks).filter((m) => m === 'unmarked').length,
@@ -195,7 +409,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await updateOperation(op.operationId, { status: 'syncing', lastAttemptAt: stamp() });
       patchSession(op.sessionId, (x) => ({ ...x, syncStatus: 'syncing' }));
 
-      const numericSessionId = Number(op.sessionId) || 1;
+      const numericSessionId = Number(op.sessionId);
+      if (!numericSessionId || isNaN(numericSessionId) || numericSessionId <= 0) {
+        await updateOperation(op.operationId, {
+          status: 'failed',
+          lastErrorCategory: 'VALIDATION',
+          lastErrorMessage: `Invalid backend session ID "${op.sessionId}". Server requires an authoritative integer session ID.`,
+        });
+        patchSession(op.sessionId, (x) => ({
+          ...x,
+          pendingSync: true,
+          syncStatus: 'failed',
+          syncError: `Invalid session ID "${op.sessionId}".`,
+        }));
+        return false;
+      }
       const res = await syncApi.syncAttendance({
         idempotency_key: op.operationId,
         session_id: numericSessionId,
@@ -291,17 +519,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const serverRecords = roster
       .filter((st) => marks[st.prn] === 'present' || marks[st.prn] === 'absent')
-      .map((st) => ({
-        student_id: Number(st.prn.slice(-4)),
-        status: (marks[st.prn] === 'present' ? 'PRESENT' : 'ABSENT') as 'PRESENT' | 'ABSENT',
-      }));
+      .map((st) => {
+        if (!st.id || typeof st.id !== 'number' || st.id <= 0) {
+          throw new Error(`Authoritative student ID missing or invalid for student ${st.name} (${st.prn}). Submission aborted to prevent data corruption.`);
+        }
+        return {
+          student_id: st.id,
+          status: (marks[st.prn] === 'present' ? 'PRESENT' : 'ABSENT') as 'PRESENT' | 'ABSENT',
+        };
+      });
 
     // Stable UUID: reuse existing operationId if already assigned, or generate fresh RFC4122 UUID
     const opId = s.operationId || generateOperationId();
 
+    const currentUser = getCurrentUser();
     const op: PendingAttendanceOperation = {
       operationId: opId,
       sessionId: id,
+      userEmail: currentUser?.email,
+      userId: currentUser?.id,
       classKey: s.classKey,
       batch: s.batch,
       subject: s.subject,
@@ -358,13 +594,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // POST /api/v1/sync/attendance/ (idempotent batch queue drain)
+  // POST /api/v1/sync/attendance/ (idempotent batch queue drain with cross-tab Web Locks)
   const syncPending = async (): Promise<number> => {
-    if (!acquireSyncLock()) {
-      return 0; // Concurrency guard: sync already in progress
-    }
-    try {
-      const ops = await getAllPendingOperations();
+    const result = await withSyncLock(async () => {
+      const currentUser = getCurrentUser();
+      const ops = await getAllPendingOperations(currentUser?.email);
       if (!ops || ops.length === 0) return 0;
 
       let syncedCount = 0;
@@ -376,9 +610,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         log('Offline drafts synced', `${syncedCount} session${syncedCount > 1 ? 's' : ''}`, 'Saved offline', 'Synced');
       }
       return syncedCount;
-    } finally {
-      releaseSyncLock();
-    }
+    });
+
+    return result ?? 0;
   };
 
   // POST /api/v1/corrections/request/
@@ -396,8 +630,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cap(from), withinWindow ? cap(to) : `${cap(to)} (pending HOD)`);
 
     if (/^\d+$/.test(sessionId)) {
+      const st = students.find((x) => x.prn === prn);
       correctionsApi.requestCorrection({
-        attendance_record_id: Number(sessionId),
+        session_id: Number(sessionId),
+        student_id: st?.id,
         new_status: to === 'present' ? 'PRESENT' : 'ABSENT',
         reason,
       }).catch(() => {});
@@ -450,6 +686,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppValue = {
     role, signIn, signOut, students, stats, slots, sessions, externalSessions: EXTERNAL_SESSIONS, corrections, audit,
+    isLoading, loadError, refreshSessions, loadSessionRoster,
     saveDraft, submitSession, cancelSession, syncPending, requestCorrection, decideCorrection,
     setStudentStatus, importStudents, addSlot, log,
   };

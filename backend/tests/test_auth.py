@@ -123,3 +123,19 @@ def test_invalid_otp_decrements_attempts(api_client, faculty_user):
     otp_obj = EmailOTP.objects.filter(user=faculty_user).order_by('-created_at').first()
     assert otp_obj.attempts_remaining == 2
     assert otp_obj.is_used is False
+
+
+def test_trusted_proxy_ip_handling_anti_spoofing(rf):
+    """
+    TASK-P2-05: get_client_ip ignores spoofed HTTP_X_FORWARDED_FOR headers
+    from untrusted remote peers, and only trusts forwarding headers from TRUSTED_PROXIES.
+    """
+    from apps.accounts.views import get_client_ip
+
+    # Case 1: Direct client request from untrusted IP spoofing X-Forwarded-For
+    req_untrusted = rf.get('/', REMOTE_ADDR='198.51.100.23', HTTP_X_FORWARDED_FOR='10.0.0.1')
+    assert get_client_ip(req_untrusted) == '198.51.100.23' # Untrusted peer header ignored!
+
+    # Case 2: Trusted reverse proxy (127.0.0.1 / Nginx) forwarding real client IP
+    req_trusted = rf.get('/', REMOTE_ADDR='127.0.0.1', HTTP_X_FORWARDED_FOR='203.0.113.195, 10.0.0.1')
+    assert get_client_ip(req_trusted) == '203.0.113.195' # Honored!

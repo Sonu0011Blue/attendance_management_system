@@ -58,6 +58,58 @@ def find_timetable_conflicts(
 
     return conflicts
 
+def find_slot_conflicts(
+    academic_year_id: int,
+    day_of_week: int,
+    start_time: time,
+    end_time: time,
+    faculty_id: int,
+    division_id: int,
+    room_id: int,
+    exclude_slot_id: Optional[int] = None
+) -> List[Dict[str, Any]]:
+    """
+    Detects recurring weekly timetable slot conflicts across Faculty, Division, and Room dimensions.
+    """
+    from .models import TimetableSlot
+    conflicts = []
+    qs = TimetableSlot.objects.filter(
+        academic_year_id=academic_year_id,
+        day_of_week=day_of_week,
+        is_active=True,
+        start_time__lt=end_time,
+        end_time__gt=start_time
+    )
+    if exclude_slot_id:
+        qs = qs.exclude(id=exclude_slot_id)
+
+    faculty_overlap = qs.filter(faculty_id=faculty_id).select_related('subject', 'division', 'room').first()
+    if faculty_overlap:
+        conflicts.append({
+            'type': 'FACULTY_CONFLICT',
+            'message': f"Faculty is already assigned to {faculty_overlap.subject.code} for {faculty_overlap.division.name} on this day/time.",
+            'conflicting_slot_id': faculty_overlap.id
+        })
+
+    div_overlap = qs.filter(division_id=division_id).select_related('subject', 'faculty', 'room').first()
+    if div_overlap:
+        conflicts.append({
+            'type': 'DIVISION_CONFLICT',
+            'message': f"Division {div_overlap.division.name} already has a slot for {div_overlap.subject.code} on this day/time.",
+            'conflicting_slot_id': div_overlap.id
+        })
+
+    room_overlap = qs.filter(room_id=room_id).select_related('subject', 'division', 'faculty', 'room').first()
+    if room_overlap:
+        conflicts.append({
+            'type': 'ROOM_CONFLICT',
+            'message': f"Room {room_overlap.room.name} is already booked on this day/time.",
+            'conflicting_slot_id': room_overlap.id
+        })
+
+    return conflicts
+
+
 def cancel_lecture_session(session: LectureSession, user, reason: str) -> LectureSession:
     """
     Cancels a lecture session with mandatory reason and historical actor tracking.

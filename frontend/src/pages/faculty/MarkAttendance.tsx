@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Check, ChevronLeft, CloudOff, Loader, Lock, X } from 'lucide-react';
 import type { Mark, MarkMode } from '../../types';
@@ -13,10 +13,29 @@ type Filter = 'all' | 'unmarked' | 'absent' | 'present';
 
 export default function MarkAttendance() {
   const { id } = useParams();
-  const { sessions, students, saveDraft, submitSession } = useApp();
+  const { sessions, students, saveDraft, submitSession, loadSessionRoster } = useApp();
   const session = sessions.find((s) => s.id === id);
   const navigate = useNavigate();
   const toast = useToast();
+
+  const [loadingRoster, setLoadingRoster] = useState(false);
+  const [rosterError, setRosterError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    if (/^\d+$/.test(id)) {
+      setLoadingRoster(true);
+      setRosterError(null);
+      loadSessionRoster(id)
+        .then(() => {
+          setLoadingRoster(false);
+        })
+        .catch((err) => {
+          setLoadingRoster(false);
+          setRosterError(err?.message || 'Failed to load session roster from backend.');
+        });
+    }
+  }, [id, loadSessionRoster]);
 
   const roster = useMemo(() => (session ? rosterFor(students, session.classKey, session.batch) : []), [session, students]);
   const [marks, setMarks] = useState<Record<string, Mark>>(() => ({ ...(session?.marks ?? {}) }));
@@ -26,6 +45,40 @@ export default function MarkAttendance() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    if (session) {
+      if (Object.keys(marks).length === 0 && Object.keys(session.marks).length > 0) {
+        setMarks(session.marks);
+      }
+      if (session.topic && !topic) {
+        setTopic(session.topic);
+      }
+      if (session.mode && session.mode !== mode) {
+        setMode(session.mode);
+      }
+    }
+  }, [session]);
+
+  if (loadingRoster && !session) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center p-8">
+        <Loader className="h-8 w-8 animate-spin text-accent" />
+        <p className="mt-3 text-sm text-ink-700">Loading session roster from server...</p>
+      </div>
+    );
+  }
+
+  if (rosterError && !session) {
+    return (
+      <div className="p-8">
+        <Banner tone="red">{rosterError}</Banner>
+        <div className="mt-4">
+          <Link className="text-accent underline" to="/faculty">Back to today</Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!session) {
     return <div className="p-8"><Empty>Session not found. <Link className="text-accent underline" to="/faculty">Back to today</Link></Empty></div>;

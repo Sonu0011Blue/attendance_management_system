@@ -16,6 +16,8 @@ export interface AttendanceRecordPayload {
 export interface PendingAttendanceOperation {
   operationId: string;                    // Stable RFC4122 UUID generated once per submission
   sessionId: string;                      // Backend / Local session ID
+  userEmail?: string;                     // Authoritative institutional email of faculty who marked this
+  userId?: number;                        // Authoritative backend user ID
   classKey: string;
   batch?: string;
   subject: string;
@@ -106,8 +108,10 @@ export async function savePendingOperation(op: PendingAttendanceOperation): Prom
 
 /**
  * Retrieve all pending or failed attendance submissions from the queue.
+ * Optionally isolates queries to the currently authenticated user's email,
+ * preventing cross-user data leakage on shared computers.
  */
-export async function getAllPendingOperations(): Promise<PendingAttendanceOperation[]> {
+export async function getAllPendingOperations(userEmail?: string): Promise<PendingAttendanceOperation[]> {
   const db = await openOfflineDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(QUEUE_STORE, 'readonly');
@@ -115,9 +119,14 @@ export async function getAllPendingOperations(): Promise<PendingAttendanceOperat
     const request = store.getAll();
 
     request.onsuccess = () => {
-      const ops = (request.result as PendingAttendanceOperation[]) || [];
+      let ops = (request.result as PendingAttendanceOperation[]) || [];
       // Filter out operations that are fully synced
-      resolve(ops.filter((o) => o.status !== 'synced'));
+      ops = ops.filter((o) => o.status !== 'synced');
+      // If userEmail is provided, enforce user isolation on shared terminals
+      if (userEmail) {
+        ops = ops.filter((o) => !o.userEmail || o.userEmail === userEmail);
+      }
+      resolve(ops);
     };
     request.onerror = () => reject(request.error || new Error('IndexedDB getAll failed.'));
   });
@@ -185,6 +194,38 @@ export async function deleteOperation(operationId: string): Promise<void> {
   });
 }
 
+/**
+ * Clear records from the offline attendance queue in IndexedDB.
+ * If userEmail is provided, selectively clears only that user's records,
+ * preserving any other offline work on this device.
+ */
+export async function clearOfflineDatabase(userEmail?: string): Promise<void> {
+  const db = await openOfflineDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(QUEUE_STORE, 'readwrite');
+    const store = tx.objectStore(QUEUE_STORE);
+
+    if (!userEmail) {
+      const request = store.clear();
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error || new Error('Failed to clear IndexedDB attendance queue.'));
+      return;
+    }
+
+    const getReq = store.getAll();
+    getReq.onsuccess = () => {
+      const ops = (getReq.result as PendingAttendanceOperation[]) || [];
+      for (const op of ops) {
+        if (!op.userEmail || op.userEmail === userEmail) {
+          store.delete(op.operationId);
+        }
+      }
+      tx.oncomplete = () => resolve();
+    };
+    getReq.onerror = () => reject(getReq.error || new Error('Failed to query IndexedDB during selective clear.'));
+  });
+}
+
 // Concurrency Guard to prevent race conditions during background sync
 let _syncLock = false;
 
@@ -196,4 +237,33 @@ export function acquireSyncLock(): boolean {
 
 export function releaseSyncLock(): void {
   _syncLock = false;
+}
+
+/**
+ * Cross-tab Web Locks API concurrency guard (TASK-P2-07).
+ * Prevents multiple browser tabs from simultaneously executing the offline sync queue.
+ * Gracefully falls back to in-memory lock if Web Locks API is unavailable.
+ */
+export async function withSyncLock<T>(fn: () => Promise<T>): Promise<T | null> {
+  if (typeof navigator !== 'undefined' && 'locks' in navigator && typeof navigator.locks?.request === 'function') {
+    try {
+      return await navigator.locks.request('ams_offline_sync', { ifAvailable: true }, async (lock) => {
+        if (!lock) {
+          return null; // Another tab is currently synchronizing
+        }
+        return await fn();
+      });
+    } catch {
+      // Fallback if locks API fails in unsupported context
+    }
+  }
+
+  if (!acquireSyncLock()) {
+    return null;
+  }
+  try {
+    return await fn();
+  } finally {
+    releaseSyncLock();
+  }
 }

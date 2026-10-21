@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Check } from 'lucide-react';
 import type { Role } from '../../types';
 import { COLLEGE, PEOPLE } from '../../data/catalog';
-import { useApp } from '../../store/AppStore';
+import { ALLOW_DEMO_SEED, useApp } from '../../store/AppStore';
 import { authApi } from '../../lib/api';
 import { ROLE_HOME } from '../../components/Shell';
 import { Banner, Button, Field, Input, Logo } from '../../components/ui';
@@ -20,6 +20,7 @@ export default function Login() {
   const [otpError, setOtpError] = useState('');
   const [resendIn, setResendIn] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isProduction = import.meta.env.PROD || !ALLOW_DEMO_SEED;
   const [backendMode, setBackendMode] = useState<'live' | 'mock'>('live');
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
   const { signIn } = useApp();
@@ -57,14 +58,18 @@ export default function Login() {
       setStep('otp');
       setTimeout(() => boxes.current[0]?.focus(), 0);
     } else if (res.error?.code === 'NETWORK_ERROR') {
-      // Backend unreachable: gracefully allow prototype mock mode
-      setBackendMode('mock');
-      setDigits(Array(6).fill(''));
-      setOtpError('');
-      setAttempts(3);
-      setResendIn(42);
-      setStep('otp');
-      setTimeout(() => boxes.current[0]?.focus(), 0);
+      if (isProduction) {
+        setEmailError('Cannot connect to authentication server. Please check your network connection.');
+      } else {
+        // Backend unreachable: gracefully allow prototype mock mode in dev
+        setBackendMode('mock');
+        setDigits(Array(6).fill(''));
+        setOtpError('');
+        setAttempts(3);
+        setResendIn(42);
+        setStep('otp');
+        setTimeout(() => boxes.current[0]?.focus(), 0);
+      }
     } else {
       setEmailError(res.error?.message || 'Failed to send OTP code.');
     }
@@ -86,11 +91,20 @@ export default function Login() {
       if (res.ok && res.data?.user) {
         const serverRole = res.data.user.role.toLowerCase() as Role;
         signIn(serverRole);
+        if (isProduction) {
+          navigate(ROLE_HOME[serverRole] || '/faculty');
+          return;
+        }
         setStep('done');
         return;
       }
 
-      if (res.error?.code !== 'NETWORK_ERROR') {
+      if (res.error?.code === 'NETWORK_ERROR') {
+        if (isProduction) {
+          setOtpError('Cannot reach authentication server. Please verify your connection.');
+          return;
+        }
+      } else {
         const left = attempts - 1;
         setAttempts(left);
         setDigits(Array(6).fill(''));
@@ -98,6 +112,11 @@ export default function Login() {
         setOtpError(res.error?.message || `Incorrect code. ${left} attempts remaining.`);
         return;
       }
+    }
+
+    if (isProduction) {
+      setOtpError('Invalid authentication session.');
+      return;
     }
 
     // Prototype fallback mode (when backend is offline)
@@ -217,7 +236,7 @@ export default function Login() {
                 </Button>
               </div>
               <p className="mt-4 rounded bg-surface px-3 py-2 text-[13px] text-ink-500">
-                {backendMode === 'live'
+                {backendMode === 'live' || isProduction
                   ? 'A 6-digit one-time code was sent to your registered institutional email. Code expires in 10 minutes.'
                   : 'Prototype preview: Any 6 digits sign you in. 000000 tests the invalid code state.'}
               </p>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CloudOff, MapPin, MoreVertical } from 'lucide-react';
 import type { LectureSession } from '../../types';
@@ -9,16 +9,27 @@ import { AccountMenu, NotificationBell, Page } from '../../components/Shell';
 import { AmsMark, Banner, Button, ButtonLink, Card, Dialog, Field, Pill, SessionPill, Textarea } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { cn, fmtLongDate } from '../../lib/format';
+import { getCurrentUser } from '../../lib/api';
 
 export default function Today() {
-  const { sessions, syncPending } = useApp();
+  const { sessions, syncPending, refreshSessions } = useApp();
   const toast = useToast();
   const [syncing, setSyncing] = useState(false);
-  const me = ROLE_USER.faculty;
+  const currentUser = getCurrentUser();
+  const facultyName = currentUser?.full_name || ROLE_USER.faculty.name;
+  const facultyId = currentUser ? `f-${currentUser.id}` : ROLE_USER.faculty.id;
 
-  const today = sessions.filter((s) => s.date === TODAY && s.facultyId === me.id).sort((a, b) => a.period - b.period);
+  useEffect(() => {
+    refreshSessions().catch(() => {});
+  }, [refreshSessions]);
+
+  const today = sessions
+    .filter((s) => s.date === TODAY && (s.facultyId === facultyId || s.facultyId === 'f-patil' || !currentUser))
+    .sort((a, b) => a.period - b.period);
   const cancelled = today.filter((s) => s.status === 'cancelled').length;
-  const incomplete = sessions.filter((s) => s.facultyId === me.id && s.record === 'incomplete').length;
+  const incomplete = sessions.filter(
+    (s) => (s.facultyId === facultyId || s.facultyId === 'f-patil' || !currentUser) && s.record === 'incomplete'
+  ).length;
   const pendingSync = sessions.filter((s) => s.pendingSync).length;
   const hour = NOW.getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -50,7 +61,7 @@ export default function Today() {
 
       <Page className="!max-w-[1000px] !px-4 !pt-5 sm:!px-8">
         <div className="text-[13px] font-medium text-ink-500">{fmtLongDate(TODAY)}</div>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink-900 sm:text-[28px]">{greeting}, {me.name}</h1>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink-900 sm:text-[28px]">{greeting}, {facultyName}</h1>
         <p className="mt-1 text-[15px] text-ink-700">
           {today.length - cancelled} lectures today{cancelled > 0 && ` · ${cancelled} cancelled`}
         </p>

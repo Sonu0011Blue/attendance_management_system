@@ -2,9 +2,18 @@ from rest_framework import serializers
 from .models import CorrectionRequest
 
 class SubmitCorrectionSerializer(serializers.Serializer):
-    attendance_record_id = serializers.IntegerField()
+    attendance_record_id = serializers.IntegerField(required=False, allow_null=True)
+    session_id = serializers.IntegerField(required=False, allow_null=True)
+    student_id = serializers.IntegerField(required=False, allow_null=True)
     new_status = serializers.ChoiceField(choices=['PRESENT', 'ABSENT'])
     reason = serializers.CharField(min_length=3, max_length=500)
+
+    def validate(self, attrs):
+        if not attrs.get('attendance_record_id') and not (attrs.get('session_id') and attrs.get('student_id')):
+            raise serializers.ValidationError(
+                "Either 'attendance_record_id' or both 'session_id' and 'student_id' must be provided."
+            )
+        return attrs
 
 class ReviewCorrectionSerializer(serializers.Serializer):
     approved = serializers.BooleanField()

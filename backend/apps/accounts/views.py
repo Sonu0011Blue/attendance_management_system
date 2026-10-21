@@ -8,11 +8,23 @@ from .models import User, UserToken
 from .serializers import UserSerializer, OTPRequestSerializer, OTPVerifySerializer
 from .services import get_auth_provider
 
+from django.conf import settings
+
 def get_client_ip(request):
+    """
+    Extracts client IP safely without blindly trusting unvalidated spoofed headers.
+    Only honors HTTP_X_FORWARDED_FOR if the immediate peer (REMOTE_ADDR) is in TRUSTED_PROXIES.
+    """
+    remote_addr = request.META.get('REMOTE_ADDR', '')
+    trusted_proxies = getattr(settings, 'TRUSTED_PROXIES', ['127.0.0.1', '::1'])
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+
+    if x_forwarded_for and remote_addr in trusted_proxies:
+        parts = [p.strip() for p in x_forwarded_for.split(',') if p.strip()]
+        if parts:
+            return parts[0]
+
+    return remote_addr or '127.0.0.1'
 
 class OTPRequestView(APIView):
     permission_classes = [AllowAny]

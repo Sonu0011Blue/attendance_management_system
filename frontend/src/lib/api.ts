@@ -57,6 +57,8 @@ export function getStoredUser(): ApiUser | null {
   }
 }
 
+export const getCurrentUser = getStoredUser;
+
 export function setStoredUser(user: ApiUser): void {
   try {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
@@ -145,12 +147,21 @@ export const authApi = {
     return apiRequest<ApiUser>('/auth/me/');
   },
 
-  async logout() {
+  async logout(): Promise<{ ok: boolean; error?: string }> {
+    let serverOk = false;
+    let errorMsg: string | undefined;
     try {
-      await apiRequest('/auth/logout/', { method: 'POST' });
+      const res = await apiRequest<{ success: boolean }>('/auth/logout/', { method: 'POST' });
+      serverOk = res.ok;
+      if (!res.ok) {
+        errorMsg = res.error?.message || 'Server token revocation failed.';
+      }
+    } catch (e: any) {
+      errorMsg = e?.message || 'Network error during server logout.';
     } finally {
       clearAuth();
     }
+    return { ok: serverOk, error: errorMsg };
   },
 };
 
@@ -159,6 +170,7 @@ export const authApi = {
 // ============================================================================
 export interface BackendRosterStudent {
   student_id: number;
+  prn?: string;
   roll_number: string;
   classroom_display: string;
   last_4_prn: string;
@@ -328,7 +340,9 @@ export const timetableApi = {
 // ============================================================================
 export const correctionsApi = {
   async requestCorrection(payload: {
-    attendance_record_id: number;
+    attendance_record_id?: number;
+    session_id?: number;
+    student_id?: number;
     new_status: 'PRESENT' | 'ABSENT';
     reason: string;
   }) {

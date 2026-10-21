@@ -195,3 +195,190 @@ def test_submit_attendance_persists_and_roster_reflects_marks(auth_client_facult
     assert s0['status'] == 'PRESENT'
     assert s1['is_recorded'] is True
     assert s1['status'] == 'ABSENT'
+
+@pytest.mark.django_db
+def test_submit_attendance_rejects_missing_or_non_positive_student_id(auth_client_faculty, test_session):
+    """
+    P0-01 Verification: Submitting non-positive or missing student IDs must be rejected
+    as a validation error without guessing ID 1 or any other student.
+    """
+    payload_invalid = {
+        'records': [
+            {'student_id': 0, 'status': 'PRESENT'},
+        ],
+        'finalize': False
+    }
+    resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{test_session.id}/submit/', payload_invalid, format='json')
+    assert resp.status_code == 400
+    assert resp.data['success'] is False
+    assert resp.data['error']['code'] == 'VALIDATION_ERROR'
+    assert 'authoritative positive integer' in resp.data['error']['message']
+
+    # Confirm zero records written to database
+    assert AttendanceRecord.objects.filter(session=test_session).count() == 0
+
+@pytest.mark.django_db
+def test_submit_attendance_rejects_cross_division_student(auth_client_faculty, test_session, academic_setup):
+    """
+    P0-01 Verification: Server-side validation must ensure that students belong to the session's
+    authorized division roster. Cross-division student IDs must fail safely.
+    """
+    from apps.academics.models import Division
+    from apps.students.models import Student
+
+    other_div = Division.objects.create(
+        semester=academic_setup['semester'],
+        name='Division B'
+    )
+    other_student = Student.objects.create(
+        division=other_div,
+        prn='2024BCS9999',
+        roll_number='99',
+        full_name='Cross Division Student',
+        status='ACTIVE'
+    )
+
+    payload = {
+        'records': [
+            {'student_id': other_student.id, 'status': 'PRESENT'}
+        ],
+        'finalize': False
+    }
+    resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{test_session.id}/submit/', payload, format='json')
+    assert resp.status_code == 400
+    assert resp.data['success'] is False
+    assert resp.data['error']['code'] == 'VALIDATION_ERROR'
+    assert 'not an active student enrolled in division' in resp.data['error']['message']
+
+    # Confirm no record was created for other_student
+    assert AttendanceRecord.objects.filter(session=test_session, student=other_student).count() == 0
+
+
+@pytest.mark.django_db
+def test_lab_batch_finalization_with_partial_division(academic_setup, faculty_user, auth_client_faculty):
+    """
+    TASK-P1-01: Laboratory sessions assigned to a specific batch (e.g. B1) must only
+    require marks for active students enrolled in that batch to finalize.
+    Students in other batches (e.g. B2) must not block finalization with INCOMPLETE_RECORDS.
+    """
+    from datetime import date, time
+    from apps.students.models import Student
+    from apps.timetable.models import LectureSession
+    from apps.attendance.models import AttendanceSessionState
+
+    div = academic_setup['division']
+    sub_lab = academic_setup['subject_lab']
+    room = academic_setup['room_lab']
+
+    # Create 2 students in Batch B1, 2 in Batch B2
+    s_b1_1 = Student.objects.create(division=div, prn='2024BCS0101', roll_number='B1-01', full_name='Student B1 1', official_email='b1_1@college.edu', batch='B1')
+    s_b1_2 = Student.objects.create(division=div, prn='2024BCS0102', roll_number='B1-02', full_name='Student B1 2', official_email='b1_2@college.edu', batch='B1')
+    s_b2_1 = Student.objects.create(division=div, prn='2024BCS0201', roll_number='B2-01', full_name='Student B2 1', official_email='b2_1@college.edu', batch='B2')
+    s_b2_2 = Student.objects.create(division=div, prn='2024BCS0202', roll_number='B2-02', full_name='Student B2 2', official_email='b2_2@college.edu', batch='B2')
+
+    lab_sess = LectureSession.objects.create(
+        division=div,
+        subject=sub_lab,
+        faculty=faculty_user,
+        room=room,
+        session_date=date(2026, 10, 28),
+        start_time=time(14, 0),
+        end_time=time(16, 0),
+        session_type='LAB',
+        batch='B1',
+        status='SCHEDULED'
+    )
+
+    # Roster view should only return the 2 students belonging to Batch B1
+    roster_resp = auth_client_faculty.get(f'/api/v1/attendance/sessions/{lab_sess.id}/roster/')
+    assert roster_resp.status_code == 200
+    roster_student_ids = [r['student_id'] for r in roster_resp.data['roster']]
+    assert s_b1_1.id in roster_student_ids
+    assert s_b1_2.id in roster_student_ids
+    assert s_b2_1.id not in roster_student_ids
+    assert s_b2_2.id not in roster_student_ids
+
+    # Submit attendance for only Batch B1 with finalize=True
+    payload = {
+        'records': [
+            {'student_id': s_b1_1.id, 'status': 'PRESENT'},
+            {'student_id': s_b1_2.id, 'status': 'PRESENT'}
+        ],
+        'finalize': True
+    }
+    submit_resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{lab_sess.id}/submit/', payload, format='json')
+    assert submit_resp.status_code == 200
+    assert submit_resp.data['success'] is True
+    assert submit_resp.data['state'] == 'FINALIZED'
+
+    state = AttendanceSessionState.objects.get(session=lab_sess)
+    assert state.status == 'FINALIZED'
+    lab_sess.refresh_from_db()
+    assert lab_sess.status == 'CONDUCTED'
+
+@pytest.mark.django_db
+def test_statutory_calculation_scopes_lab_sessions_to_batch(academic_setup, faculty_user):
+    """
+    TASK-P1-01: When calculating attendance percentages, lab sessions must be scoped
+    to the student's assigned batch. Students must not be penalized for lab sessions
+    conducted for other batches.
+    """
+    from datetime import date, time
+    from apps.students.models import Student
+    from apps.timetable.models import LectureSession
+    from apps.attendance.models import AttendanceRecord
+    from apps.attendance.services import calculate_student_attendance
+
+    div = academic_setup['division']
+    sub_th = academic_setup['subject_theory']
+    sub_lab = academic_setup['subject_lab']
+    room = academic_setup['room_class']
+
+    st_b1 = Student.objects.create(division=div, prn='2024BCS0301', roll_number='B1-11', full_name='Student B1 X', official_email='b1_x@college.edu', batch='B1')
+    st_b2 = Student.objects.create(division=div, prn='2024BCS0302', roll_number='B2-22', full_name='Student B2 Y', official_email='b2_y@college.edu', batch='B2')
+
+    # 1. Two Theory sessions conducted (both attended)
+    for i in range(2):
+        s_th = LectureSession.objects.create(
+            division=div, subject=sub_th, faculty=faculty_user, room=room,
+            session_date=date(2026, 10, i + 1), start_time=time(10, 0), end_time=time(11, 0),
+            session_type='THEORY', status='CONDUCTED'
+        )
+        AttendanceRecord.objects.create(session=s_th, student=st_b1, status='PRESENT', marked_by=faculty_user)
+        AttendanceRecord.objects.create(session=s_th, student=st_b2, status='PRESENT', marked_by=faculty_user)
+
+    # 2. Two Lab sessions conducted for Batch B1 (st_b1 attended)
+    for i in range(2):
+        s_l1 = LectureSession.objects.create(
+            division=div, subject=sub_lab, faculty=faculty_user, room=room,
+            session_date=date(2026, 10, i + 5), start_time=time(14, 0), end_time=time(16, 0),
+            session_type='LAB', batch='B1', status='CONDUCTED'
+        )
+        AttendanceRecord.objects.create(session=s_l1, student=st_b1, status='PRESENT', marked_by=faculty_user)
+
+    # 3. Two Lab sessions conducted for Batch B2 (st_b2 attended)
+    for i in range(2):
+        s_l2 = LectureSession.objects.create(
+            division=div, subject=sub_lab, faculty=faculty_user, room=room,
+            session_date=date(2026, 10, i + 8), start_time=time(14, 0), end_time=time(16, 0),
+            session_type='LAB', batch='B2', status='CONDUCTED'
+        )
+        AttendanceRecord.objects.create(session=s_l2, student=st_b2, status='PRESENT', marked_by=faculty_user)
+
+    # st_b1 calculation: conducted = 2 theory + 2 lab (B1) = 4 (NOT 6!). Attended = 4.
+    metrics_b1 = calculate_student_attendance(st_b1)
+    assert metrics_b1['theory_conducted'] == 2
+    assert metrics_b1['theory_attended'] == 2
+    assert metrics_b1['lab_conducted'] == 2
+    assert metrics_b1['lab_attended'] == 2
+    assert metrics_b1['total_conducted'] == 4
+    assert metrics_b1['total_attended'] == 4
+    assert metrics_b1['overall_percentage'] == 100.00
+    assert metrics_b1['is_deficient'] is False
+
+    # st_b2 calculation: conducted = 2 theory + 2 lab (B2) = 4. Attended = 4.
+    metrics_b2 = calculate_student_attendance(st_b2)
+    assert metrics_b2['lab_conducted'] == 2
+    assert metrics_b2['lab_attended'] == 2
+    assert metrics_b2['total_conducted'] == 4
+    assert metrics_b2['overall_percentage'] == 100.00

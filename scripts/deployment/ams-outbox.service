@@ -1,0 +1,16 @@
+[Unit]
+Description=Attendance Management System - Notification Outbox Worker
+After=network.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+EnvironmentFile=-/opt/ams/attendance_management_system/backend/.env
+WorkingDirectory=/opt/ams/attendance_management_system/backend
+ExecStart=/opt/ams/venv/bin/python manage.py process_notification_outbox --batch-size 50
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true

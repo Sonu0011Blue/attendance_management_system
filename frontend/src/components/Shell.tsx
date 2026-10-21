@@ -5,9 +5,11 @@ import {
 } from 'lucide-react';
 import type { Role } from '../types';
 import { COLLEGE, ROLE_USER } from '../data/catalog';
-import { useApp } from '../store/AppStore';
+import { ALLOW_DEMO_SEED, useApp } from '../store/AppStore';
+import { getAllPendingOperations } from '../lib/offlineStorage';
+import { getCurrentUser } from '../lib/api';
 import { cn, fmtDayMonth } from '../lib/format';
-import { Avatar, Logo } from './ui';
+import { Avatar, Banner, Button, Dialog, Logo } from './ui';
 
 interface NavItem { to: string; label: string; icon: ComponentType<{ className?: string }>; end?: boolean; badge?: number }
 
@@ -44,6 +46,9 @@ function useNav(role: Role): NavItem[] {
 // ---------------------------------------------------------------------------
 
 export function PreviewBar() {
+  if (import.meta.env.PROD || !ALLOW_DEMO_SEED) {
+    return null;
+  }
   const { role, signIn } = useApp();
   const navigate = useNavigate();
   return (
@@ -151,8 +156,78 @@ const roleBadge = (role: Role) =>
   role === 'hod' ? 'HOD · CSE' : role === 'admin' ? 'ADMIN' : 'FACULTY';
 
 export function AccountMenu({ role, compact, dark }: { role: Role; compact?: boolean; dark?: boolean }) {
-  const user = ROLE_USER[role];
-  const { signOut } = useApp();
+  const currentUser = getCurrentUser();
+  const user = currentUser
+    ? {
+        id: currentUser.id,
+        name: currentUser.full_name || currentUser.email || ROLE_USER[role].name,
+        email: currentUser.email || ROLE_USER[role].email,
+        initials: (currentUser.full_name || currentUser.email || ROLE_USER[role].name)
+          .split(' ')
+          .map((n: string) => n[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase(),
+      }
+    : ROLE_USER[role];
+  const { signOut, syncPending } = useApp();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmDiscardStep, setConfirmDiscardStep] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const handleSignOutClick = async () => {
+    setOpen(false);
+    setSyncError(null);
+    setConfirmDiscardStep(false);
+    try {
+      const ops = await getAllPendingOperations(user.email);
+      if (ops && ops.length > 0) {
+        setPendingCount(ops.length);
+        setConfirmOpen(true);
+        return;
+      }
+    } catch (err) {
+      console.warn('Could not check offline operations:', err);
+    }
+    await signOut({ discardUnsynced: true });
+    navigate('/login');
+  };
+
+  const handleSyncAndSignOut = async () => {
+    setIsLoggingOut(true);
+    setSyncError(null);
+    try {
+      await syncPending();
+      const remaining = await getAllPendingOperations(user.email);
+      if (remaining && remaining.length > 0) {
+        setIsLoggingOut(false);
+        setPendingCount(remaining.length);
+        setSyncError(`Could not sync all records (${remaining.length} remaining). Check connection or discard.`);
+        return;
+      }
+      await signOut({ discardUnsynced: true });
+      setIsLoggingOut(false);
+      setConfirmOpen(false);
+      navigate('/login');
+    } catch (err: any) {
+      setIsLoggingOut(false);
+      setSyncError(err?.message || 'Sync failed. Please check network connection.');
+    }
+  };
+
+  const handleDiscardAndSignOut = async () => {
+    if (!confirmDiscardStep) {
+      setConfirmDiscardStep(true);
+      return;
+    }
+    setIsLoggingOut(true);
+    await signOut({ discardUnsynced: true });
+    setIsLoggingOut(false);
+    setConfirmOpen(false);
+    navigate('/login');
+  };
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useClickOutside<HTMLDivElement>(() => setOpen(false));
@@ -178,12 +253,75 @@ export function AccountMenu({ role, compact, dark }: { role: Role; compact?: boo
           </div>
           <button
             type="button"
-            onClick={() => { signOut(); navigate('/login'); }}
+            onClick={handleSignOutClick}
             className="flex w-full items-center gap-2 px-4 py-3 text-sm text-ink-700 hover:bg-surface"
           >
             <LogOut className="h-4 w-4" /> Sign out
           </button>
         </div>
+      )}
+
+      {confirmOpen && (
+        <Dialog
+          open={confirmOpen}
+          onClose={() => !isLoggingOut && setConfirmOpen(false)}
+          title={confirmDiscardStep ? "Confirm Permanent Discard" : "Unsynchronized Offline Records"}
+          footer={
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  if (confirmDiscardStep) setConfirmDiscardStep(false);
+                  else setConfirmOpen(false);
+                }}
+                disabled={isLoggingOut}
+              >
+                {confirmDiscardStep ? 'Back' : 'Cancel'}
+              </Button>
+              <Button
+                variant={confirmDiscardStep ? 'danger' : 'secondary'}
+                onClick={handleDiscardAndSignOut}
+                disabled={isLoggingOut}
+              >
+                {confirmDiscardStep ? 'Permanently Discard & Sign Out' : 'Discard & Sign Out'}
+              </Button>
+              {!confirmDiscardStep && (
+                <Button
+                  variant="primary"
+                  onClick={handleSyncAndSignOut}
+                  disabled={isLoggingOut}
+                >
+                  {isLoggingOut ? 'Syncing...' : 'Sync Now & Sign Out'}
+                </Button>
+              )}
+            </div>
+          }
+        >
+          <div className="space-y-3">
+            {confirmDiscardStep ? (
+              <>
+                <Banner tone="red">
+                  <strong>Permanent Data Loss:</strong> You are about to permanently discard {pendingCount} offline attendance record(s). These marks cannot be recovered.
+                </Banner>
+                <p className="text-sm text-ink-700">
+                  Are you certain you want to delete these unsynchronized records from this browser and sign out?
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-ink-700">
+                  You have <strong className="font-semibold text-ink-900">{pendingCount} attendance record{pendingCount > 1 ? 's' : ''}</strong> saved locally on this browser that have not synchronized with the college server.
+                </p>
+                <p className="text-sm text-ink-700">
+                  If you sign out without syncing, unsynchronized attendance marks may be lost or exposed to other users on this shared computer.
+                </p>
+                {syncError && (
+                  <Banner tone="red">{syncError}</Banner>
+                )}
+              </>
+            )}
+          </div>
+        </Dialog>
       )}
     </div>
   );

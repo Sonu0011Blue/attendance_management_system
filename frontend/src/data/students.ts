@@ -90,6 +90,14 @@ function build(): Student[] {
       s.email = `${s.prn.toLowerCase()}@${COLLEGE.emailDomain}`;
     });
   }
+
+  out.forEach((s, i) => {
+    s.id = i + 1;
+    s.rollNumber = `ROLL-${String(i + 1).padStart(3, '0')}`;
+    s.last4Prn = s.prn.slice(-4);
+    s.classroomDisplay = `${s.last4Prn} — ${s.name}`;
+  });
+
   return out;
 }
 

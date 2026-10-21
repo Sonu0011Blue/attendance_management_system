@@ -22,6 +22,13 @@ class Student(TimeStampedModel):
         on_delete=models.PROTECT,
         related_name='students'
     )
+    batch = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Practical / Lab batch designation (e.g. B1, B2)"
+    )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ACTIVE', db_index=True)
 
     class Meta:

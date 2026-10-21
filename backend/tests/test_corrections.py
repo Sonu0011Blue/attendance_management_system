@@ -118,3 +118,23 @@ def test_review_correction_api_permissions(
     assert resp_hod.data['correction']['status'] == 'APPROVED'
     sample_record.refresh_from_db()
     assert sample_record.status == 'PRESENT'
+
+
+@pytest.mark.django_db
+def test_submit_correction_api_by_session_and_student_id(auth_client_faculty, sample_record):
+    """
+    TASK-P1-06: Submitting correction using (session_id, student_id) works reliably
+    without requiring client to synthesize or guess attendance_record_id.
+    """
+    payload = {
+        'session_id': sample_record.session.id,
+        'student_id': sample_record.student.id,
+        'new_status': 'PRESENT',
+        'reason': 'Student arrived late with medical excuse.'
+    }
+    resp = auth_client_faculty.post('/api/v1/corrections/request/', payload, format='json')
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    assert resp.data['correction']['status'] == 'AUTO_APPLIED'
+    sample_record.refresh_from_db()
+    assert sample_record.status == 'PRESENT'

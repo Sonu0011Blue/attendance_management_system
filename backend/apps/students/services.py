@@ -66,6 +66,7 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
             name = extract_val(row, ['full_name', 'student_name', 'name'])
             email = extract_val(row, ['official_email', 'email', 'college_email']).lower()
             division_name = extract_val(row, ['division', 'division_name', 'class'])
+            batch_val = extract_val(row, ['batch', 'lab_batch', 'practical_batch'])
 
             if not prn or not roll_no or not name or not email:
                 error_count += 1
@@ -93,12 +94,13 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
                 target_division = Division.objects.filter(name__iexact=division_name).first()
 
             if not target_division:
-                # Fallback: grab any existing division or report error
-                target_division = Division.objects.first()
-                if not target_division:
-                    error_count += 1
-                    error_details.append({'row': idx, 'error': "No academic division available in system to assign student."})
-                    continue
+                error_count += 1
+                division_info = f" '{division_name}'" if division_name else ""
+                error_details.append({
+                    'row': idx,
+                    'error': f"Target academic division{division_info} does not exist. Specify a valid division name in the CSV or select an active default division."
+                })
+                continue
 
             # Upsert student based on immutable PRN
             student, created = Student.objects.update_or_create(
@@ -108,6 +110,7 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
                     'full_name': name,
                     'official_email': email,
                     'division': target_division,
+                    'batch': batch_val,
                     'status': 'ACTIVE',
                 }
             )

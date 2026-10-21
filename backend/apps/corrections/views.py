@@ -20,10 +20,20 @@ class SubmitCorrectionView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
+        rec_id = data.get('attendance_record_id')
+        session_id = data.get('session_id')
+        student_id = data.get('student_id')
+
         try:
-            record = AttendanceRecord.objects.select_related('session__division', 'session__subject').get(
-                id=data['attendance_record_id']
-            )
+            if rec_id:
+                record = AttendanceRecord.objects.select_related('session__division', 'session__subject').get(
+                    id=rec_id
+                )
+            else:
+                record = AttendanceRecord.objects.select_related('session__division', 'session__subject').get(
+                    session_id=session_id,
+                    student_id=student_id
+                )
         except AttendanceRecord.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Attendance record not found.'}}, status=status.HTTP_404_NOT_FOUND)
 

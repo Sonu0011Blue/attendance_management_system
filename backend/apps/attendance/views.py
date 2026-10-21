@@ -43,23 +43,28 @@ class SessionRosterView(APIView):
             return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not assigned to this session.'}}, status=status.HTTP_403_FORBIDDEN)
 
         state, _ = AttendanceSessionState.objects.get_or_create(session=session)
-        students = Student.objects.filter(division=session.division, status='ACTIVE').order_by('roll_number')
+        students_qs = Student.objects.filter(division=session.division, status='ACTIVE')
+        if getattr(session, 'batch', None) and session.batch.strip():
+            students_qs = students_qs.filter(batch=session.batch.strip())
+        students = students_qs.order_by('roll_number')
 
-        existing_marks = {
-            r.student_id: r.status
+        existing_records = {
+            r.student_id: r
             for r in AttendanceRecord.objects.filter(session=session)
         }
 
         roster = []
         for s in students:
+            rec = existing_records.get(s.id)
             roster.append({
                 'student_id': s.id,
+                'record_id': rec.id if rec else None,
                 'roll_number': s.roll_number,
                 'classroom_display': s.classroom_display,
                 'last_4_prn': s.last_4_prn,
                 'full_name': s.full_name,
-                'status': existing_marks.get(s.id, 'PRESENT' if state.mode == 'MODE_1_ALL_PRESENT' else 'ABSENT'),
-                'is_recorded': s.id in existing_marks
+                'status': rec.status if rec else ('PRESENT' if state.mode == 'MODE_1_ALL_PRESENT' else 'ABSENT'),
+                'is_recorded': rec is not None
             })
 
         topic_data = {}

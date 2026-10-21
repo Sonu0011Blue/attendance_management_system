@@ -18,10 +18,10 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 try:
     import django
     django.setup()
-    from apps.notifications.services import NotificationDispatcher
+    from apps.notifications.services import process_outbox_queue
     print("📬 Processing notification outbox...")
-    result = NotificationDispatcher.process_outbox()
-    print(f"✅ Outbox processed: {result}")
+    dispatched = process_outbox_queue()
+    print(f"✅ Outbox processed: {dispatched} notifications dispatched.")
 except Exception as e:
     print(f"❌ Error processing outbox: {e}", file=sys.stderr)
     sys.exit(1)

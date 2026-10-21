@@ -75,3 +75,24 @@ def test_notification_threshold_crossing_and_recovery(academic_setup, faculty_us
     state.refresh_from_db()
     assert state.is_currently_deficient is False # Reset!
     assert state.reminder_count == 0
+
+@pytest.mark.django_db
+def test_process_notification_outbox_command(academic_setup):
+    from django.core.management import call_command
+    from io import StringIO
+    student = academic_setup['students'][0]
+
+    NotificationOutbox.objects.create(
+        recipient_email=student.official_email,
+        student=student,
+        subject_line="Test Alert",
+        body_text="Test Body",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PENDING'
+    )
+
+    out = StringIO()
+    call_command('process_notification_outbox', stdout=out)
+    output = out.getvalue()
+    assert "Successfully processed outbox: 1 notification(s) dispatched." in output
+    assert NotificationOutbox.objects.filter(status='SENT').count() == 1
