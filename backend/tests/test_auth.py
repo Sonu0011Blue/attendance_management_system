@@ -82,3 +82,44 @@ def test_logout_revokes_token(auth_client_faculty, faculty_token):
     resp = auth_client_faculty.post('/api/v1/auth/logout/')
     assert resp.status_code == 200
     assert not UserToken.objects.filter(key=faculty_token.key).exists()
+
+@pytest.mark.django_db
+def test_current_user_me_endpoint(api_client, auth_client_faculty, faculty_user):
+    # Unauthenticated request fails
+    unauth_resp = api_client.get('/api/v1/auth/me/')
+    assert unauth_resp.status_code == 401
+
+    # Authenticated request succeeds
+    auth_resp = auth_client_faculty.get('/api/v1/auth/me/')
+    assert auth_resp.status_code == 200
+    assert auth_resp.data['success'] is True
+    assert auth_resp.data['user']['email'] == faculty_user.email
+    assert auth_resp.data['user']['role'] == 'FACULTY'
+
+@pytest.mark.django_db
+def test_invalid_email_format_rejected(api_client):
+    resp = api_client.post('/api/v1/auth/otp/request/', {'email': 'not-an-email'})
+    assert resp.status_code == 400
+
+@pytest.mark.django_db
+def test_unregistered_email_safe_response(api_client):
+    # Does not leak user non-existence (anti-enumeration)
+    resp = api_client.post('/api/v1/auth/otp/request/', {'email': 'unregistered.person@college.edu'})
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    # But no OTP is created
+    assert EmailOTP.objects.count() == 0
+
+@pytest.mark.django_db
+def test_invalid_otp_decrements_attempts(api_client, faculty_user):
+    EmailOTP.create_for_user(faculty_user)
+    resp = api_client.post('/api/v1/auth/otp/verify/', {
+        'email': faculty_user.email,
+        'otp': '999999'
+    })
+    assert resp.status_code == 401
+    assert resp.data['success'] is False
+    assert 'attempt(s) remaining' in resp.data['error']['message']
+    otp_obj = EmailOTP.objects.filter(user=faculty_user).order_by('-created_at').first()
+    assert otp_obj.attempts_remaining == 2
+    assert otp_obj.is_used is False

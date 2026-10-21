@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from .models import TimetableSlot, LectureSession, LectureTopic
 
 class LectureTopicSerializer(serializers.ModelSerializer):
@@ -30,9 +31,11 @@ class LectureSessionSerializer(serializers.ModelSerializer):
         model = LectureSession
         fields = '__all__'
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_session_state(self, obj):
         if hasattr(obj, 'lifecycle_state'):
             return obj.lifecycle_state.status
+        return None
         return 'DRAFT'
 
 class CancelSessionSerializer(serializers.Serializer):

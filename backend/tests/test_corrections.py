@@ -75,3 +75,46 @@ def test_faculty_correction_older_than_24h_requires_hod_approval(sample_record, 
     assert reviewed.status == 'APPROVED'
     sample_record.refresh_from_db()
     assert sample_record.status == 'PRESENT'
+
+@pytest.mark.django_db
+def test_submit_correction_api_flow(auth_client_faculty, sample_record):
+    payload = {
+        'attendance_record_id': sample_record.id,
+        'new_status': 'PRESENT',
+        'reason': 'Student was marked absent by mistake due to roll call mishearing.'
+    }
+    resp = auth_client_faculty.post('/api/v1/corrections/request/', payload, format='json')
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    assert resp.data['correction']['status'] == 'AUTO_APPLIED'
+    sample_record.refresh_from_db()
+    assert sample_record.status == 'PRESENT'
+
+@pytest.mark.django_db
+def test_review_correction_api_permissions(
+    auth_client_faculty, auth_client_hod, sample_record, faculty_user
+):
+    # Create older record requiring HOD approval
+    sample_record.created_at = timezone.now() - timedelta(hours=36)
+    sample_record.save(update_fields=['created_at'])
+
+    req = submit_correction_request(
+        record=sample_record,
+        new_status='PRESENT',
+        reason='Historical correction requiring HOD review.',
+        user=faculty_user
+    )
+    assert req.status == 'PENDING'
+
+    # Faculty cannot review -> 403 Forbidden
+    review_payload = {'approved': True, 'remarks': 'Faculty trying to self-approve.'}
+    resp_fac = auth_client_faculty.post(f'/api/v1/corrections/requests/{req.id}/review/', review_payload, format='json')
+    assert resp_fac.status_code == 403
+
+    # HOD can review -> 200 OK
+    resp_hod = auth_client_hod.post(f'/api/v1/corrections/requests/{req.id}/review/', review_payload, format='json')
+    assert resp_hod.status_code == 200
+    assert resp_hod.data['success'] is True
+    assert resp_hod.data['correction']['status'] == 'APPROVED'
+    sample_record.refresh_from_db()
+    assert sample_record.status == 'PRESENT'

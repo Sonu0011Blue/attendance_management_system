@@ -1,7 +1,7 @@
-from rest_framework import viewsets, permissions, status
+from rest_framework import viewsets, permissions, status, serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 from apps.common.permissions import IsHODOrAdminRole, IsAdminRole
 from .models import NotificationOutbox, NotificationState
 from .serializers import NotificationOutboxSerializer, NotificationStateSerializer
@@ -16,7 +16,19 @@ class NotificationOutboxViewSet(viewsets.ReadOnlyModelViewSet):
 class ProcessOutboxView(APIView):
     permission_classes = [IsAdminRole]
 
-    @extend_schema(responses={200: dict})
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer(
+                name='ProcessOutboxResponse',
+                fields={
+                    'success': serializers.BooleanField(),
+                    'message': serializers.CharField(),
+                    'dispatched_count': serializers.IntegerField()
+                }
+            )
+        }
+    )
     def post(self, request):
         count = process_outbox_queue(batch_size=50)
         return Response({

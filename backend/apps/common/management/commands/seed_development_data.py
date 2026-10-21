@@ -1,4 +1,5 @@
 from datetime import date, time
+from django.utils import timezone
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.conf import settings
@@ -7,7 +8,7 @@ from apps.academics.models import Department, Program, AcademicYear, Semester, D
 from apps.rooms.models import Room
 from apps.students.models import Student
 from apps.faculty.models import FacultyAssignment
-from apps.timetable.models import TimetableSlot
+from apps.timetable.models import TimetableSlot, LectureSession
 
 class Command(BaseCommand):
     help = "Seeds clean mock academic fixtures for DEVELOPMENT AND TESTING ONLY. Do NOT run in production."
@@ -41,6 +42,22 @@ class Command(BaseCommand):
                 email='faculty.kulkarni@college.edu',
                 defaults={'full_name': 'Prof. S. R. Kulkarni', 'role': 'FACULTY', 'department': dept, 'is_staff': False}
             )
+
+            # Collaborator default mock personas
+            faculty_patil, _ = User.objects.get_or_create(
+                email='s.patil@gcoek.ac.in',
+                defaults={'full_name': 'Prof. S. R. Patil', 'role': 'FACULTY', 'department': dept, 'is_staff': False}
+            )
+            hod_deshmukh, _ = User.objects.get_or_create(
+                email='v.deshmukh@gcoek.ac.in',
+                defaults={'full_name': 'Dr. V. M. Deshmukh', 'role': 'HOD', 'department': dept, 'is_staff': False}
+            )
+            admin_gcoek, _ = User.objects.get_or_create(
+                email='admin@gcoek.ac.in',
+                defaults={'full_name': 'GCOEK IT Administrator', 'role': 'ADMIN', 'is_staff': True, 'is_superuser': True}
+            )
+            admin_gcoek.set_password('Admin@AMS2026!')
+            admin_gcoek.save()
 
             # 3. Academic Structure
             program, _ = Program.objects.get_or_create(
@@ -126,8 +143,25 @@ class Command(BaseCommand):
                 defaults={'session_type': 'THEORY', 'is_active': True}
             )
 
+            # 8. Today's Scheduled Sessions (Ready for live faculty roll call)
+            today_date = timezone.now().date()
+            for fac in [faculty_user, faculty_patil]:
+                LectureSession.objects.get_or_create(
+                    division=div,
+                    subject=sub_dbms,
+                    faculty=fac,
+                    room=room_204,
+                    session_date=today_date,
+                    start_time=time(10, 0),
+                    defaults={
+                        'end_time': time(11, 0),
+                        'session_type': 'THEORY',
+                        'status': 'SCHEDULED'
+                    }
+                )
+
         self.stdout.write(self.style.SUCCESS("Successfully seeded development and test academic fixtures!"))
         self.stdout.write(self.style.SUCCESS("Users created:"))
-        self.stdout.write("  - Admin:   admin@college.edu (Password: Admin@AMS2026!)")
-        self.stdout.write("  - HOD:     hod.it@college.edu (Uses Email OTP)")
-        self.stdout.write("  - Faculty: faculty.kulkarni@college.edu (Uses Email OTP)")
+        self.stdout.write("  - Admin:   admin@college.edu / admin@gcoek.ac.in (Password: Admin@AMS2026!)")
+        self.stdout.write("  - HOD:     hod.it@college.edu / v.deshmukh@gcoek.ac.in (Uses Email OTP)")
+        self.stdout.write("  - Faculty: faculty.kulkarni@college.edu / s.patil@gcoek.ac.in (Uses Email OTP)")

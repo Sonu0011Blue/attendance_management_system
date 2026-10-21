@@ -28,8 +28,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -66,9 +66,13 @@ htmlcov/
 *.sqlite3
 *.db
 *.sqlite
-data/
-media/
-uploads/
+/data/
+/media/
+/uploads/
+backend/media/
+backend/data/
+!frontend/src/lib/
+!frontend/src/data/
 
 # Logs & Temporary Files
 *.log

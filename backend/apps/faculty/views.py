@@ -4,6 +4,7 @@ from .models import FacultyAssignment
 from .serializers import FacultyAssignmentSerializer
 
 class FacultyAssignmentViewSet(viewsets.ModelViewSet):
+    queryset = FacultyAssignment.objects.all()
     serializer_class = FacultyAssignmentSerializer
     filterset_fields = ['faculty', 'subject', 'division', 'academic_year', 'is_primary']
 

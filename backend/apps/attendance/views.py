@@ -1,7 +1,7 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status, permissions
-from drf_spectacular.utils import extend_schema
+from rest_framework import status, permissions, serializers
+from drf_spectacular.utils import extend_schema, inline_serializer
 from apps.timetable.models import LectureSession, LectureTopic
 from apps.students.models import Student
 from .models import AttendanceRecord, AttendanceSessionState
@@ -17,6 +17,19 @@ class SessionRosterView(APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name='SessionRosterResponse',
+                fields={
+                    'success': serializers.BooleanField(),
+                    'session': serializers.DictField(),
+                    'total_students': serializers.IntegerField(),
+                    'roster': serializers.ListField(child=serializers.DictField())
+                }
+            )
+        }
+    )
     def get(self, request, session_id):
         try:
             session = LectureSession.objects.select_related(
@@ -139,6 +152,21 @@ class StudentAttendanceMetricView(APIView):
 class DivisionAttendanceSummaryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name='DivisionAttendanceSummaryResponse',
+                fields={
+                    'success': serializers.BooleanField(),
+                    'division_id': serializers.IntegerField(),
+                    'subject_id': serializers.IntegerField(allow_null=True),
+                    'total_students': serializers.IntegerField(),
+                    'deficient_students_count': serializers.IntegerField(),
+                    'students': serializers.ListField(child=serializers.DictField())
+                }
+            )
+        }
+    )
     def get(self, request, division_id):
         subject_id = request.query_params.get('subject_id')
         sub_id = int(subject_id) if subject_id else None

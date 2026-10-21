@@ -1,83 +1,156 @@
 # College Attendance Management System (AMS)
 
-A robust, production-ready, server-authoritative institutional web platform engineered for real college operations.
+An institutional-grade, server-authoritative web platform engineered for real college operations — automating student attendance recording, curricular tracking, statutory 75% threshold compliance, and official academic document generation.
+
+[![Backend Tests](https://img.shields.io/badge/tests-29%20passed-success)](backend/tests/)
+[![Django](https://img.shields.io/badge/Django-5.2+-green.svg)](https://www.djangoproject.com/)
+[![React](https://img.shields.io/badge/React-18+-blue.svg)](https://react.dev/)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-3.0-brightgreen.svg)](schema.yml)
 
 ---
 
-## 1. System Vision & Architecture
+## 1. What the System Does
 
-The **Attendance Management System (AMS)** replaces error-prone paper registers and ad-hoc spreadsheets with a secure, auditable, and regulatory-compliant digital system. It features:
-- **Server-Authoritative Core:** Official attendance percentages, timetable rules, statutory 75% thresholds, permissions, and audit logs are computed strictly on the backend.
+The **College Attendance Management System (AMS)** replaces manual paper attendance registers and disjointed spreadsheets with a secure, auditable, and regulatory-compliant digital platform:
+
+- **Server-Authoritative Calculations:** Official attendance percentages, timetable rules, statutory 75% thresholds, permissions, and audit logs are computed strictly on the backend.
 - **Offline-First Synchronization:** Classroom attendance can be marked offline by faculty on smartphones/tablets and synchronized via idempotent, conflict-detecting APIs upon reconnection.
-- **Privacy-by-Design:** Classroom attendance rosters display only the **last 4 digits of PRN + Student Name** (e.g. `1234 — Rahul Sharma`), hiding full PRNs from routine classroom view.
-- **Passwordless Institutional Auth:** Secure Email OTP (6-digit, 10-minute expiry, rate-limited, brute-force protected) with an extensible provider abstraction ready for future Google/M365 SSO or LDAP.
-- **Multi-Format Reporting:** Generates pixel-perfect **A4 printable PDFs**, editable **Microsoft Word (`.docx`)** documents with official institutional headers and signatures, and **CSV** data exports.
+- **Privacy-by-Design:** Classroom attendance rosters display only the **Student Name + last 4 digits of PRN** (e.g. `1234 — Rahul Sharma`), shielding full PRNs from routine classroom view.
+- **Passwordless Institutional Auth:** Secure Email OTP (6-digit, 10-minute expiry, rate-limited, brute-force protected) with an extensible provider abstraction ready for institutional SSO.
+- **Multi-Format Academic Reporting:** Generates pixel-perfect **A4 printable PDFs**, editable **Microsoft Word (`.docx`)** documents with official institutional headers and signatures, and **CSV** data exports.
 
 ---
 
-## 2. Technology Stack
+## 2. Current Implementation Status
 
-- **Backend:** Python 3.11+, Django 5.2+, Django REST Framework 3.18+
-- **API Documentation:** OpenAPI 3.0 / Swagger via `drf-spectacular`
-- **Database:** PostgreSQL 15+ (Production) / SQLite (Dev & Testing)
-- **Document Engines:** `python-docx` (Native Word documents), `ReportLab` (A4 PDFs), `openpyxl` (Excel ingestion)
-- **Test Runner:** `pytest` + `pytest-django` (29 comprehensive automated tests)
-- **Deployment:** Linux VPS (Hostinger), Nginx, Gunicorn, systemd
+See the comprehensive [Project Status Matrix](PROJECT_STATUS.md) for full audit details.
+
+- **Backend:** **Production-Ready & Feature Complete** across all 13 domain apps with 29 automated tests (100% pass rate).
+- **Frontend:** **Clickable Interactive Prototype** built with React 18 + TypeScript + Vite + Tailwind CSS (`frontend/`) implementing every Faculty, HOD, and Admin screen with annotated DRF endpoint hooks.
+- **Design Mockups:** High-fidelity screen designs preserved in [`docs/09-frontend/designs/`](docs/09-frontend/designs/).
+- **API Contracts:** Fully specified and validated OpenAPI 3.0 schema ([`schema.yml`](schema.yml)).
 
 ---
 
-## 3. Directory Structure
+## 3. Technology Stack
 
-```text
-attendance_management_system/
-├── backend/
-│   ├── config/              # Project settings, URL routing, WSGI/ASGI gateways
-│   ├── apps/
-│   │   ├── common/          # Base models, custom permissions, unified error handling
-│   │   ├── accounts/        # Custom user model, Email OTP, Bearer token auth, rate limits
-│   │   ├── academics/       # Departments, programs, semesters, divisions, subjects
-│   │   ├── students/        # Student master, PRN privacy, CSV/Excel ingestion
-│   │   ├── faculty/         # Faculty workload and subject allocation
-│   │   ├── rooms/           # Classrooms, labs, and capacity management
-│   │   ├── timetable/       # Recurring slots, sessions, conflict detection, reschedule lineage
-│   │   ├── attendance/      # Roster capture, Mode 1 & 2, conservative finalization, 75% engine
-│   │   ├── corrections/     # Hybrid 24h faculty self-correction + HOD approval workflow
-│   │   ├── notifications/   # Threshold 75% alerts, cooldown throttling, email outbox worker
-│   │   ├── reports/         # A4 PDF, Word DOCX, and CSV report builders
-│   │   ├── synchronization/ # Offline sync API, UUID idempotency, conflict detection
-│   │   └── audit/           # Append-only institutional audit trail (immutable)
-│   ├── tests/               # 29 automated test cases (pytest)
-│   ├── manage.py            # Django management CLI
-│   ├── pytest.ini           # Pytest configuration
-│   └── requirements.txt     # Python backend dependencies
-│
-├── docs/                    # Complete institutional engineering documentation
-│   ├── requirements/        # Requirements baseline, ambiguity register, traceability
-│   ├── architecture/        # Architecture diagrams, tech stack, offline sync, auth, ADRs
-│   ├── database/            # Database schema design, ERD, data ownership boundaries
-│   ├── api/                 # API overview, endpoint contracts, unified error model
-│   ├── deployment/          # Deployment guide, Hostinger requirements, backup & recovery
-│   └── testing/             # Test strategy and backend test plan register
-│
-├── archive/                 # Isolated historical reference materials (v0.1 preliminary)
-├── .env.example             # Documented configuration template
-├── manage.py                # Root convenience wrapper
-├── pytest.ini               # Root test runner configuration
-└── schema.yml               # Generated OpenAPI 3.0 specification
+| Layer | Technology | Specification / Purpose |
+| :--- | :--- | :--- |
+| **Backend Framework** | **Django 5.2+ / DRF 3.18+** | Modular monolith with declarative serializers and object-level permissions. |
+| **Frontend Framework** | **React 18+ / TypeScript** | Mobile-responsive touch client with optimistic local updates. |
+| **Build & Styling** | **Vite / Tailwind CSS** | Instant local HMR and static production compilation (`dist/`). |
+| **Database** | **PostgreSQL 15+ / SQLite** | Relational integrity with ACID constraints (SQLite for local dev & testing). |
+| **Document Engines** | **python-docx & ReportLab** | Native Microsoft Word (`.docx`) and pixel-perfect A4 printable PDFs. |
+| **Data Ingestion** | **openpyxl** | Ingesting and validating college Excel (`.xlsx`) master student rosters. |
+| **Test Runner** | **pytest 9.1+ & pytest-django**| 29 automated tests verifying calculation, auth, sync, and security. |
+| **Deployment Target** | **Linux VPS (Hostinger)** | Nginx reverse proxy, Gunicorn WSGI workers, systemd supervision. |
+
+*Full evaluation and architecture trade-offs:* [Technology Stack Specification](docs/02-architecture/TECHNOLOGY_STACK.md) and [ADR-0002](docs/02-architecture/decisions/ADR-0002-technology-stack.md).
+
+---
+
+## 4. System Architecture
+
+```mermaid
+flowchart TB
+    subgraph Clients ["Client Layer"]
+        WebPWA["React 18 / TypeScript Web Client"]
+        MobileApp["Future Mobile Client (React Native / Expo)"]
+    end
+
+    subgraph Edge ["Ingress & Reverse Proxy"]
+        Nginx["Nginx (SSL Termination, Rate Limiting, Static Assets)"]
+    end
+
+    subgraph Backend ["Server-Authoritative Core (Django 5.x / DRF)"]
+        WSGI["Gunicorn WSGI Workers"]
+        AuthSvc["Passwordless Email OTP & RBAC"]
+
+        subgraph DomainModules ["Domain Subsystems"]
+            Academics["Academics (Departments, Semesters, Subjects)"]
+            Students["Students (Master & PRN Privacy Masking)"]
+            Timetable["Timetable (Slots, Sessions & 3-Way Clash Engine)"]
+            Attendance["Attendance (Rosters, Lifecycle & 75% Calculator)"]
+            Corrections["Corrections (Hybrid 24h & HOD Approval Flow)"]
+            Sync["Synchronization (Offline Idempotency & Conflict Handler)"]
+            Reports["Reports (A4 PDF, Word .docx & CSV Export)"]
+            Notifications["Notifications (Outbox Queue & Email Abstraction)"]
+            Audit["Audit (Append-Only Institutional Log)"]
+        end
+    end
+
+    subgraph Persistence ["Persistence Layer"]
+        PGDB[("PostgreSQL 15+ Relational DB")]
+    end
+
+    Clients --> Nginx --> WSGI --> AuthSvc --> DomainModules <--> PGDB
 ```
 
 ---
 
-## 4. Local Development Setup
+## 5. Main Repository Structure
 
-### 4.1 Prerequisites
-- Python 3.11 or 3.12
-- Git
+```text
+attendance-management-system/
+├── README.md                          # Primary developer entry point
+├── CONTRIBUTING.md                    # Contributor workflow and PR guidelines
+├── CHANGELOG.md                       # Project version history and milestones
+├── PROJECT_STATUS.md                  # Comprehensive subsystem audit matrix
+├── .gitignore                         # Repository git ignore rules
+├── .env.example                       # Environment configuration template
+├── requirements.txt                   # Production backend dependencies
+├── pytest.ini                         # Test runner configuration
+├── schema.yml                         # OpenAPI 3.0 API specification
+│
+├── docs/                              # Natural working order documentation
+│   ├── README.md                      # Documentation index map
+│   ├── 01-requirements/               # Requirements baseline, ambiguity register
+│   ├── 02-architecture/               # System topology, tech stack, ADRs
+│   ├── 03-database/                   # Database design, ERD, data ownership
+│   ├── 04-api/                        # REST contracts, error model
+│   ├── 05-development/                # Local setup, coding standards
+│   ├── 06-testing/                    # Test strategy, backend test plan
+│   ├── 07-deployment/                 # Hostinger guide, backup/recovery
+│   ├── 08-operations/                 # Troubleshooting, routine maintenance
+│   ├── 09-frontend/                   # React prototype architecture & design mockups
+│   └── archive/                       # Historical v0.1 drafts, restart record
+│
+├── backend/                           # Django 5.2 / DRF application source
+│   ├── manage.py                      # Django management script
+│   ├── config/                        # Settings, routing, WSGI/ASGI gateways
+│   ├── apps/                          # 13 partitioned domain applications
+│   └── tests/                         # Full automated test suite (29 tests)
+│
+├── frontend/                          # React 18 + TS + Vite + Tailwind client
+│   ├── src/                           # Pages, components, store, mock data
+│   ├── package.json                   # Client dependencies and build scripts
+│   └── vite.config.ts                 # Vite bundler configuration
+│
+└── scripts/                           # Automation and maintenance utilities
+    ├── development/                   # Dev seed scripts
+    ├── maintenance/                   # DB backup and outbox processor runners
+    └── deployment/                    # Hostinger/Ubuntu systemd setup scripts
+```
 
-### 4.2 Installation
+---
+
+## 6. Prerequisites
+
+- **Python 3.11+** or **3.12+**
+- **Node.js 18+** or **20+** and **npm 9+**
+- **Git**
+- *(Optional for dev, required for prod)* **PostgreSQL 15+** (SQLite runs out of the box for dev/testing)
+
+---
+
+## 7. Local Development Setup
+
+### 7.1 Backend Setup
 ```bash
-# 1. Clone repository and navigate to folder
-cd attendance_management_system
+# 1. Create and activate virtual environment
+python -m venv venv
+source venv/bin/activate       # On Linux / macOS
+.\venv\Scripts\Activate.ps1   # On Windows (PowerShell)
 
 # 2. Install dependencies
 pip install -r requirements.txt
@@ -85,74 +158,89 @@ pip install -r requirements.txt
 # 3. Configure environment
 cp .env.example .env
 
-# 4. Apply database migrations
+# 4. Run migrations and seed sample fixtures
 python manage.py migrate
-
-# 5. Seed clean development/test academic fixtures (OPTIONAL - DEV ONLY)
 python manage.py seed_development_data
-```
 
-### 4.3 Running the Development Server
-```bash
-python manage.py runserver 8000
+# 5. Start development server
+python manage.py runserver
 ```
-- API Base URL: `http://127.0.0.1:8000/api/v1/`
-- Interactive Swagger UI: `http://127.0.0.1:8000/api/v1/docs/`
-- ReDoc Documentation: `http://127.0.0.1:8000/api/v1/redoc/`
-- OpenAPI Raw Schema: `http://127.0.0.1:8000/api/v1/schema/`
-- Django Admin: `http://127.0.0.1:8000/admin/`
+The backend API is now running at `http://localhost:8000/api/v1/`.
+
+### 7.2 Frontend Setup
+```bash
+cd frontend
+npm install
+npm run dev
+```
+The frontend prototype will open at `http://localhost:5173/`. Use the persistent preview bar at the top to toggle between Faculty, HOD, and Admin roles.
+
+*Detailed guide:* [Local Development Setup Guide](docs/05-development/DEVELOPMENT_SETUP.md).
 
 ---
 
-## 5. Automated Testing
+## 8. Environment Configuration
 
-The backend includes 29 comprehensive test cases covering authentication, RBAC, timetable conflicts, offline synchronization, attendance calculations, conservative finalization, and document exports.
+Key settings in [`.env.example`](.env.example):
+- `DEBUG=True` (set `False` in production)
+- `SECRET_KEY`: Cryptographic signing secret
+- `DATABASE_URL`: Leave empty for SQLite, or configure `postgres://user:pass@host:5432/ams_db`
+- `EMAIL_BACKEND`: `apps.notifications.services.email.ConsoleEmailProvider` (dev) or SMTP (prod)
 
-Run all tests:
+---
+
+## 9. Running Tests
+
 ```bash
+# Run the complete test suite (from repo root)
 pytest
+
+# Run tests with short traceback
+pytest --tb=short
+
+# Run Django system checks
+python manage.py check
 ```
 
 ---
 
-## 6. Authentication Workflow (Email OTP)
+## 10. Accessing API Documentation
 
-The system uses passwordless Email OTP:
-1. **Request OTP:** `POST /api/v1/auth/otp/request/` with `{"email": "faculty@college.edu"}`
-   - Transmits a 6-digit numeric code to the institutional email.
-   - Enforces rate limiting (max 3 requests per 15 minutes).
-2. **Verify OTP:** `POST /api/v1/auth/otp/verify/` with `{"email": "...", "otp": "..."}`
-   - Returns a 64-character bearer token valid for 30 days.
-   - Brute-force protected (invalidated after 3 incorrect attempts).
-3. **Authenticated Requests:** Include `Authorization: Bearer <token>` in HTTP headers.
+With the backend running:
+- **Interactive Swagger UI:** `http://localhost:8000/api/v1/docs/`
+- **Raw OpenAPI 3.0 Schema:** `http://localhost:8000/api/v1/schema/` or view [`schema.yml`](schema.yml) directly in the repo.
+- **API Overview & Contracts:** [docs/04-api/API_CONTRACTS.md](docs/04-api/API_CONTRACTS.md)
 
 ---
 
-## 7. Key Domain Subsystems
+## 11. Core Specifications & Links
 
-### 7.1 Conservative Auto-Finalization
-When finalizing an attendance session:
-> **UNMARKED STUDENTS ARE NEVER GUESSED.**
-If any enrolled student remains unmarked, the system flags the session as `INCOMPLETE_RECORDS` and refuses to auto-fill them as Present or Absent.
-
-### 7.2 Hybrid Attendance Corrections
-- **Within 24 Hours:** Faculty who conducted the session can correct mistakes directly; changes are logged immediately in the immutable audit trail.
-- **After 24 Hours / Locked Sessions:** Automatically routes to a `CorrectionRequest` requiring formal review and approval by the Head of Department (HOD).
-
-### 7.3 Offline Attendance Synchronization
-- Offline clients generate a UUID `idempotency_key` per submission.
-- When network is restored, client posts to `/api/v1/sync/attendance/`.
-- Duplicate submissions return cached responses without double-marking.
-- Submissions against cancelled or finalized sessions return structured `409 Conflict` errors.
-
-### 7.4 75% Statutory Rules & Notifications
-- Calculation: $\text{Attendance \%} = (\text{Attended} / \text{Conducted}) \times 100$.
-- Cancelled sessions are excluded from the denominator.
-- Exactly $75.00\%$ is compliant; $< 75.00\%$ triggers an immediate warning email followed by a weekly reminder cycle (7-day cooldown).
-- When a student's percentage recovers to $\ge 75.00\%$, the deficiency state resets automatically.
+- **Requirements Baseline (v2.0):** [docs/01-requirements/REQUIREMENTS_BASELINE.md](docs/01-requirements/REQUIREMENTS_BASELINE.md)
+- **Ambiguity & Assumptions Register:** [docs/01-requirements/AMBIGUITY_REGISTER.md](docs/01-requirements/AMBIGUITY_REGISTER.md)
+- **System Architecture:** [docs/02-architecture/SYSTEM_ARCHITECTURE.md](docs/02-architecture/SYSTEM_ARCHITECTURE.md)
+- **Database Design & ERD:** [docs/03-database/DATABASE_DESIGN.md](docs/03-database/DATABASE_DESIGN.md) & [docs/03-database/ERD.md](docs/03-database/ERD.md)
+- **Frontend Specs & Designs:** [docs/09-frontend/README.md](docs/09-frontend/README.md)
+- **Production Deployment Guide:** [docs/07-deployment/DEPLOYMENT.md](docs/07-deployment/DEPLOYMENT.md)
 
 ---
 
-## 8. Deployment Overview
+## 12. Deployment Status & Hostinger Prerequisites
 
-For full production deployment instructions targeting Hostinger Linux VPS with Nginx, Gunicorn, systemd, and PostgreSQL, refer to [`docs/deployment/DEPLOYMENT.md`](docs/deployment/DEPLOYMENT.md).
+Deployment is targeted for a **Hostinger Linux KVM VPS** using Nginx, Gunicorn, and PostgreSQL 15+.<br/>
+Before production launch, college IT must verify the subscription tier and configure domain DNS and outbound SMTP.<br/>
+*Refer to:* [Hostinger Verification Checklist](docs/07-deployment/HOSTINGER_REQUIREMENTS.md) and [Backup & Disaster Recovery](docs/07-deployment/BACKUP_RECOVERY.md).
+
+---
+
+## 13. Known Limitations & Unresolved Decisions
+
+Active open items are tracked in the [Ambiguity Register](docs/01-requirements/AMBIGUITY_REGISTER.md):
+- **Hostinger Tier (AMB-01):** Pending college confirmation whether plan is KVM VPS (optimal) or Shared/Cloud (requires WSGI adaptation).
+- **Client Integration:** The React frontend runs on mock data; next milestone is wiring `frontend/src/store/AppStore.tsx` to live DRF endpoints.
+- **Student Accounts:** Intentionally excluded in this phase per institutional requirements; students receive passive automated emails only.
+
+---
+
+## 14. Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [Coding Standards](docs/05-development/CODING_STANDARDS.md) before submitting pull requests. All contributions must maintain 100% test pass rates and adhere to server-authoritative integrity.

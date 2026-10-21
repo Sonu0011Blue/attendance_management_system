@@ -43,6 +43,7 @@ class SubmitCorrectionView(APIView):
             return Response({'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': str(ve)}}, status=status.HTTP_400_BAD_REQUEST)
 
 class CorrectionRequestViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = CorrectionRequest.objects.all()
     serializer_class = CorrectionRequestSerializer
     filterset_fields = ['status', 'requested_by']
 

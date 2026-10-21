@@ -1,1 +1,28 @@
--r backend/requirements.txt
+# ==============================================================================
+# College Attendance Management System - Backend Dependencies
+# ==============================================================================
+
+# Core Framework & APIs
+Django>=5.0,<5.3
+djangorestframework>=3.15.0
+django-cors-headers>=4.3.0
+drf-spectacular>=0.27.0
+
+# Document & Data Ingestion Engines
+python-docx>=1.1.0
+reportlab>=4.0.0
+openpyxl>=3.1.0
+
+# Security & Tokens
+PyJWT>=2.8.0
+python-dotenv>=1.0.0
+
+# Optional PostgreSQL driver for production
+# psycopg[binary]>=3.1.18
+
+# Production WSGI Server
+# gunicorn>=22.0.0
+
+# Testing
+pytest>=8.0.0
+pytest-django>=4.8.0

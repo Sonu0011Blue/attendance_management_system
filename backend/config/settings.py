@@ -6,7 +6,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Security Settings
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-ams-college-2026-production-ready-dev-key')
 DEBUG = os.getenv('DEBUG', 'True') == 'True'
-ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if h.strip()]
+ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost,testserver').split(',') if h.strip()]
+
+if not DEBUG and SECRET_KEY.startswith('django-insecure-'):
+    raise ValueError("Production Security Violation: A secure, unique SECRET_KEY must be provided via environment variable when DEBUG=False.")
+
 
 # Custom User Model
 AUTH_USER_MODEL = 'accounts.User'
@@ -140,6 +144,13 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'COMPONENT_SPLIT_REQUEST': True,
+    'ENUM_NAME_OVERRIDES': {
+        'AttendanceRecordStatusEnum': 'apps.attendance.models.AttendanceRecord.STATUS_CHOICES',
+        'CorrectionRequestStatusEnum': 'apps.corrections.models.CorrectionRequest.STATUS_CHOICES',
+        'NotificationOutboxStatusEnum': 'apps.notifications.models.NotificationOutbox.STATUS_CHOICES',
+        'StudentStatusEnum': 'apps.students.models.Student.STATUS_CHOICES',
+        'LectureSessionStatusEnum': 'apps.timetable.models.LectureSession.STATUS_CHOICES',
+    },
 }
 
 # CORS Configuration
@@ -162,3 +173,17 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True') == 'True'
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', 'ams-alerts@college.edu')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'College Attendance Cell <ams-alerts@college.edu>')
+
+# Security Hardening & HTTP Response Headers
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+
+if not DEBUG:
+    SECURE_BROWSER_XSS_FILTER = True
+    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True') == 'True'
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SESSION_COOKIE_HTTPONLY = True

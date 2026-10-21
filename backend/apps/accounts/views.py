@@ -1,8 +1,8 @@
-from rest_framework import status, viewsets
+from rest_framework import status, viewsets, serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 from apps.common.permissions import IsAdminRole
 from .models import User, UserToken
 from .serializers import UserSerializer, OTPRequestSerializer, OTPVerifySerializer
@@ -84,6 +84,18 @@ class CurrentUserView(APIView):
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer(
+                name='LogoutResponse',
+                fields={
+                    'success': serializers.BooleanField(),
+                    'message': serializers.CharField(),
+                }
+            )
+        }
+    )
     def post(self, request):
         if hasattr(request, 'auth') and isinstance(request.auth, UserToken):
             request.auth.delete()

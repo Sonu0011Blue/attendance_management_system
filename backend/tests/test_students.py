@@ -44,3 +44,36 @@ def test_student_csv_import_service(academic_setup, admin_user):
     assert student1.full_name == "Rohan Kulkarni"
     assert student1.last_4_prn == "2001"
     assert student1.classroom_display == "2001 — Rohan Kulkarni"
+
+@pytest.mark.django_db
+def test_student_import_api_permissions_and_upload(
+    auth_client_admin, auth_client_faculty, academic_setup
+):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    div = academic_setup['division']
+
+    csv_data = (
+        "prn,roll_number,full_name,official_email,division\n"
+        "23060361243001,IT-31,Sameer Joshi,sameer.j@college.edu,Division A\n"
+    ).encode('utf-8')
+    upload_file = SimpleUploadedFile("roster_api.csv", csv_data, content_type="text/csv")
+
+    # Faculty forbidden -> 403
+    resp_fac = auth_client_faculty.post(
+        '/api/v1/students/import/',
+        {'file': upload_file, 'division_id': div.id},
+        format='multipart'
+    )
+    assert resp_fac.status_code == 403
+
+    # Admin allowed -> 200
+    upload_file.seek(0)
+    resp_adm = auth_client_admin.post(
+        '/api/v1/students/import/',
+        {'file': upload_file, 'division_id': div.id},
+        format='multipart'
+    )
+    assert resp_adm.status_code == 200
+    assert resp_adm.data['success'] is True
+    assert resp_adm.data['data']['imported'] == 1
+    assert Student.objects.filter(prn="23060361243001").exists()

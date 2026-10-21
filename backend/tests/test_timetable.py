@@ -139,3 +139,39 @@ def test_lecture_rescheduling_lineage(academic_setup, faculty_user):
     assert new_sess.status == 'SCHEDULED'
     assert new_sess.session_date == new_date
     assert new_sess.rescheduled_from == orig_sess
+
+@pytest.mark.django_db
+def test_lecture_sessions_api_query_and_faculty_isolation(
+    auth_client_faculty, auth_client_hod, faculty_user, other_faculty_user, academic_setup
+):
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    sess_date = date(2026, 10, 20)
+
+    # Faculty 1 session
+    s1 = LectureSession.objects.create(
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        session_date=sess_date, start_time=time(9, 0), end_time=time(10, 0),
+        status='SCHEDULED'
+    )
+    # Faculty 2 session
+    s2 = LectureSession.objects.create(
+        division=div, subject=sub, faculty=other_faculty_user, room=room,
+        session_date=sess_date, start_time=time(10, 0), end_time=time(11, 0),
+        status='SCHEDULED'
+    )
+
+    # 1. Faculty client query: only receives own sessions
+    resp_faculty = auth_client_faculty.get(f'/api/v1/timetable/sessions/?session_date={sess_date}')
+    assert resp_faculty.status_code == 200
+    faculty_session_ids = [s['id'] for s in resp_faculty.data['results']]
+    assert s1.id in faculty_session_ids
+    assert s2.id not in faculty_session_ids
+
+    # 2. HOD client query: receives all sessions
+    resp_hod = auth_client_hod.get(f'/api/v1/timetable/sessions/?session_date={sess_date}')
+    assert resp_hod.status_code == 200
+    hod_session_ids = [s['id'] for s in resp_hod.data['results']]
+    assert s1.id in hod_session_ids
+    assert s2.id in hod_session_ids
