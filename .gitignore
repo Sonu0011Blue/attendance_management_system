@@ -6,6 +6,8 @@
 .env
 .env.*
 !.env.example
+email.txt
+*.secret
 secrets/
 *.pem
 *.key

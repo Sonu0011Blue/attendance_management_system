@@ -1,7 +1,12 @@
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load local environment configuration (.env) from backend or repository root
+load_dotenv(BASE_DIR / '.env')
+load_dotenv(BASE_DIR.parent / '.env')
 
 # Security Settings
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-ams-college-2026-production-ready-dev-key')
@@ -165,14 +170,23 @@ NOTIFICATION_COOLDOWN_DAYS = int(os.getenv('NOTIFICATION_COOLDOWN_DAYS', '7'))
 FACULTY_CORRECTION_WINDOW_HOURS = int(os.getenv('FACULTY_CORRECTION_WINDOW_HOURS', '24'))
 TIMETABLE_GRACE_PERIOD_MINUTES = int(os.getenv('TIMETABLE_GRACE_PERIOD_MINUTES', '120'))
 
-# Email Provider Configuration
-EMAIL_PROVIDER = os.getenv('EMAIL_PROVIDER', 'console')
-EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.college.edu')
+# Email Provider Configuration (Resend SMTP or Institutional SMTP)
+EMAIL_PROVIDER = os.getenv('EMAIL_PROVIDER', 'console').lower()
+EMAIL_BACKEND = os.getenv(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.smtp.EmailBackend' if EMAIL_PROVIDER == 'smtp' else 'django.core.mail.backends.console.EmailBackend'
+)
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.resend.com' if EMAIL_PROVIDER == 'smtp' else 'smtp.college.edu')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
-EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True') == 'True'
-EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', 'ams-alerts@college.edu')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1', 'yes')
+EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 'yes')
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', 'resend' if EMAIL_PROVIDER == 'smtp' else 'ams-alerts@college.edu')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'College Attendance Cell <ams-alerts@college.edu>')
+
+# Production email validation: if smtp is active, verify that credentials are configured
+if EMAIL_PROVIDER == 'smtp' and not EMAIL_HOST_PASSWORD and not DEBUG:
+    raise ValueError("Production Configuration Error: EMAIL_HOST_PASSWORD must be configured when EMAIL_PROVIDER=smtp.")
 
 # Security Hardening & HTTP Response Headers
 SECURE_CONTENT_TYPE_NOSNIFF = True

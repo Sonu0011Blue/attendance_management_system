@@ -1,9 +1,13 @@
 from django.contrib import admin
 from django.urls import path, include
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView
+from apps.common.views import HealthCheckView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+
+    # Health and Readiness Probe
+    path('api/v1/health/', HealthCheckView.as_view(), name='health-check'),
 
     # OpenAPI Schema & Interactive Documentation
     path('api/v1/schema/', SpectacularAPIView.as_view(), name='schema'),

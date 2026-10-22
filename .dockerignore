@@ -1,0 +1,49 @@
+# ==============================================================================
+# Docker Build Context Ignore List
+# Prevents secrets, local databases, build caches, and node_modules from entering
+# container images during docker build.
+# ==============================================================================
+
+# Secrets & Environment (STRICT)
+.env
+.env.*
+!.env.example
+email.txt
+*.secret
+secrets/
+*.pem
+*.key
+*.crt
+
+# Local Databases & Backups
+*.sqlite3
+*.db
+*.sqlite
+backups/
+backend/backups/
+*.dump
+*.sha256
+
+# Git & IDE
+.git/
+.github/
+.idea/
+.vscode/
+
+# Python & Testing Caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+env/
+venv/
+
+# Node / Frontend Build Artefacts
+node_modules/
+frontend/node_modules/
+dist/
+build/

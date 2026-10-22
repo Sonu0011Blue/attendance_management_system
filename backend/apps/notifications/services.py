@@ -24,6 +24,11 @@ class ConsoleEmailProvider(BaseEmailProvider):
 
 class SMTPEmailProvider(BaseEmailProvider):
     def send_email(self, to_email: str, subject: str, body: str) -> bool:
+        host = getattr(settings, 'EMAIL_HOST', '')
+        password = getattr(settings, 'EMAIL_HOST_PASSWORD', '')
+        if not host or not password:
+            logger.error("SMTP delivery aborted: Missing EMAIL_HOST or EMAIL_HOST_PASSWORD configuration.")
+            raise ValueError("Email delivery error: SMTP host or credentials not configured.")
         try:
             from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'ams-alerts@college.edu')
             send_mail(
@@ -38,17 +43,11 @@ class SMTPEmailProvider(BaseEmailProvider):
             logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
             raise e
 
-_email_service: Optional[BaseEmailProvider] = None
-
 def get_email_service() -> BaseEmailProvider:
-    global _email_service
-    if _email_service is None:
-        provider_name = getattr(settings, 'EMAIL_PROVIDER', 'console').lower()
-        if provider_name == 'smtp':
-            _email_service = SMTPEmailProvider()
-        else:
-            _email_service = ConsoleEmailProvider()
-    return _email_service
+    provider_name = getattr(settings, 'EMAIL_PROVIDER', 'console').lower()
+    if provider_name == 'smtp':
+        return SMTPEmailProvider()
+    return ConsoleEmailProvider()
 
 def evaluate_threshold_for_division(division: Division, subject: Optional[Subject] = None):
     """
