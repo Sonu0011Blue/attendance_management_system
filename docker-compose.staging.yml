@@ -18,6 +18,7 @@ services:
       - ams-staging-net
 
   backend:
+    image: attendance_management_system-backend:latest
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -51,25 +52,35 @@ services:
     networks:
       - ams-staging-net
 
-  # Notification scheduler — processes the outbox queue every 60 minutes.
-  # Uses Ofelia (lightweight Docker cron job scheduler) to invoke the Django
-  # management command without an external OS cron or Celery worker.
-  # RELIAB-02: Prevents attendance deficiency notifications from stalling when
-  # administrators do not configure a host-level cron job.
-  notification-scheduler:
-    image: mcuadros/ofelia:latest
-    container_name: ams-notification-scheduler
+  # Continuous background notification worker daemon (PROD-OPS-01 / OPS-01-STG).
+  # Polls outbox every 15 seconds, dispatches emails, handles dead letters, and terminates cleanly on SIGTERM.
+  # Eliminates host docker.sock exposure and reduces notification latency from 60 minutes to <=15s.
+  notification-worker:
+    image: attendance_management_system-backend:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ams-staging-notification-worker
     restart: unless-stopped
     depends_on:
-      - backend
-    command: daemon --docker
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    labels:
-      ofelia.job-exec.process-outbox.schedule: "@every 60m"
-      ofelia.job-exec.process-outbox.container: "ams-staging-backend"
-      ofelia.job-exec.process-outbox.command: "python manage.py process_notification_outbox --batch-size 100"
-      ofelia.job-exec.process-outbox.no-overlap: "true"
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: python manage.py run_notification_worker --poll-interval 15 --batch-size 50
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings
+      DEBUG: "False"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:-change_me_in_staging_secrets}@db:5432/${POSTGRES_DB:-ams_staging}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.smtp.EmailBackend}
+      EMAIL_HOST: ${EMAIL_HOST:-smtp.resend.com}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-resend}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
+      SECRET_KEY: ${SECRET_KEY:-staging-secret-key-must-be-at-least-50-characters-long-in-prod}
     networks:
       - ams-staging-net
 

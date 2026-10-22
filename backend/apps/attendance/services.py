@@ -191,9 +191,12 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     cache_key = f"ams:stu_att:{student.id}:{subject_id or 'all'}:s{stu_ver}:d{div_ver}"
 
     if use_cache:
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cached
+        try:
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return cached
+        except Exception:
+            pass
     division = student.division
 
     # DivisionEnrollment history support (DATA-01):
@@ -292,6 +295,9 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     }
 
     if use_cache:
-        cache.set(cache_key, result, timeout=300)
+        try:
+            cache.set(cache_key, result, timeout=300)
+        except Exception:
+            pass
 
     return result

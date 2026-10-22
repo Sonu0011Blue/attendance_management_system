@@ -71,15 +71,10 @@ async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<{ data: T | null; error: ApiError | null; ok: boolean }> {
-  const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
 
   // Cross-Backend CSRF: Extract either Django 'csrftoken' or PHP/Laravel 'XSRF-TOKEN' from cookies
   if (typeof document !== 'undefined' && document.cookie) {
@@ -152,9 +147,12 @@ export const authApi = {
       body: JSON.stringify({ email: email.trim().toLowerCase(), otp: otp.trim() }),
     });
 
-    if (res.ok && res.data?.token) {
-      setToken(res.data.token);
-      setStoredUser(res.data.user);
+    if (res.ok) {
+      // SEC-01: Session authentication is delivered purely via HttpOnly ams_token cookie.
+      // Raw token is never persisted into localStorage to prevent XSS exfiltration.
+      if (res.data?.user) {
+        setStoredUser(res.data.user);
+      }
     }
     return res;
   },
@@ -466,15 +464,22 @@ export const studentsApi = {
       formData.append('division_id', String(divisionId));
     }
 
-    const token = getToken();
     const headers: Record<string, string> = {};
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+    if (typeof document !== 'undefined' && document.cookie) {
+      const djangoCsrf = document.cookie.match(/(^|;)\s*csrftoken\s*=\s*([^;]+)/);
+      const laravelCsrf = document.cookie.match(/(^|;)\s*XSRF-TOKEN\s*=\s*([^;]+)/);
+      const tokenVal = djangoCsrf?.[2] || laravelCsrf?.[2];
+      if (tokenVal) {
+        const decoded = decodeURIComponent(tokenVal);
+        if (!headers['X-CSRFToken']) headers['X-CSRFToken'] = decoded;
+        if (!headers['X-XSRF-TOKEN']) headers['X-XSRF-TOKEN'] = decoded;
+      }
     }
 
     try {
       const res = await fetch(`${API_BASE}/students/import/`, {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: formData,
       });

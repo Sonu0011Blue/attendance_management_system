@@ -108,6 +108,10 @@ def test_browser_otp_login_and_role_navigation(browser_instance, spa_server):
     page.wait_for_selector('text=lectures today', timeout=10000)
     assert 'faculty' in page.url
 
+    # SEC-01-FE: Verify raw authentication bearer token is NEVER persisted in localStorage upon login
+    stored_token = page.evaluate("() => localStorage.getItem('ams.auth.token')")
+    assert stored_token is None, f"Expected ams.auth.token to be None, got {stored_token}"
+
     # Verify prototype role switcher (PreviewBar) is completely absent in production build (TASK-P0-03)
     assert page.locator('[data-preview-bar]').count() == 0
     context.close()

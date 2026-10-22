@@ -124,6 +124,30 @@ else:
         }
     }
 
+# Cache Configuration (PERF-01-PROD)
+# In production/staging with PostgreSQL, DatabaseCache provides a shared cache backend across multi-worker Gunicorn processes.
+# In local development and unit tests without PostgreSQL, LocMemCache is preserved to keep in-memory SQLite isolation.
+CACHE_BACKEND = os.getenv('CACHE_BACKEND')
+if CACHE_BACKEND == 'db' or (DATABASE_URL and CACHE_BACKEND != 'locmem'):
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            'LOCATION': 'ams_cache_table',
+            'TIMEOUT': 300,
+            'OPTIONS': {
+                'MAX_ENTRIES': 5000,
+                'CULL_FREQUENCY': 4,
+            }
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'ams-default-locmem',
+        }
+    }
+
 # Password validation (used if administrative superuser uses password)
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},

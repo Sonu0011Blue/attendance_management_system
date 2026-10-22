@@ -71,6 +71,21 @@ export async function executeSyncOperation(
         syncError: errMsg,
         conflictDetails: errDetails,
       }));
+    } else if (errCode === 'PERMISSION_DENIED' || errCode === 'HTTP_403') {
+      // SYNC-01-FE: Terminal authorization failure (e.g. session reallocated or faculty unauthorized).
+      // Stop infinite background retries, preserve the draft in IndexedDB, and alert the faculty.
+      const authErrMsg = errMsg || 'Permission denied: Not authorized to submit attendance for this session.';
+      await updateOperation(op.operationId, {
+        status: 'failed',
+        lastErrorCategory: 'AUTH',
+        lastErrorMessage: authErrMsg,
+      });
+      patchSession(op.sessionId, (x) => ({
+        ...x,
+        pendingSync: true,
+        syncStatus: 'failed',
+        syncError: authErrMsg,
+      }));
     } else if (errCode === 'HTTP_401') {
       await updateOperation(op.operationId, {
         status: 'failed',

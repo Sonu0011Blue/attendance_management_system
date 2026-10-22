@@ -447,6 +447,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       let syncedCount = 0;
       for (const op of ops) {
+        // SYNC-01-FE: Skip terminal authorization failures and conflicts from background auto-retry storms
+        if (op.lastErrorCategory === 'AUTH' || op.status === 'conflict') {
+          continue;
+        }
         const ok = await syncSingleOperation(op);
         if (ok) syncedCount++;
       }

@@ -8,7 +8,6 @@ export const AUDIT_ROLE: Record<Role, AuditRole> = { faculty: 'Faculty', hod: 'H
 
 export const readRole = (allowDemoSeed: boolean = false): Role | null => {
   try {
-    const token = localStorage.getItem('ams.auth.token');
     const user = getCurrentUser();
     if (user && user.role) {
       const r = user.role.toLowerCase() as Role;
@@ -17,9 +16,6 @@ export const readRole = (allowDemoSeed: boolean = false): Role | null => {
     if (allowDemoSeed) {
       const r = localStorage.getItem(ROLE_KEY) as Role | null;
       return r === 'faculty' || r === 'hod' || r === 'admin' ? r : null;
-    }
-    if (!token) {
-      return null;
     }
     return null;
   } catch {

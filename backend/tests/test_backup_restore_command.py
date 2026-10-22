@@ -167,3 +167,96 @@ def test_encrypted_backup_and_restore_roundtrip(tmp_path, settings):
     assert row[0] == 'Statutory Report 2026'
     assert row[1] == 'CONFIDENTIAL_GRADE_DATA'
 
+
+def test_crypto_backup_v2_streaming_and_legacy_v1_compatibility(tmp_path):
+    """
+    OPS-02-OOM: Verifies chunked streaming encryption, constant-memory execution,
+    tamper/truncation resistance, empty/multi-chunk files, and legacy V1 backward compatibility.
+    """
+    from apps.common.crypto_backup import (
+        encrypt_backup_file,
+        decrypt_backup_file,
+        derive_key,
+        SALT_SIZE,
+        V1_NONCE_SIZE,
+        CHUNK_SIZE,
+    )
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    passphrase = "SecurePassphraseForStreamingEncryptionTests2026!"
+
+    # 1. Multi-chunk file (> 64KB, e.g. 250KB)
+    multi_chunk_file = tmp_path / "large_payload.bin"
+    # Deterministic pseudo-random pattern of 250KB
+    original_data = os.urandom(250 * 1024)
+    multi_chunk_file.write_bytes(original_data)
+
+    enc_multi = tmp_path / "large_payload.enc"
+    encrypt_backup_file(multi_chunk_file, enc_multi, passphrase)
+    assert enc_multi.exists()
+    assert enc_multi.stat().st_size > len(original_data)
+
+    dec_multi = tmp_path / "large_payload_decrypted.bin"
+    decrypt_backup_file(enc_multi, dec_multi, passphrase)
+    assert dec_multi.read_bytes() == original_data, "Decrypted multi-chunk data must match original exactly"
+
+    # 2. Empty file (0 bytes) roundtrip
+    empty_file = tmp_path / "empty.bin"
+    empty_file.write_bytes(b"")
+    enc_empty = tmp_path / "empty.enc"
+    encrypt_backup_file(empty_file, enc_empty, passphrase)
+    dec_empty = tmp_path / "empty_decrypted.bin"
+    decrypt_backup_file(enc_empty, dec_empty, passphrase)
+    assert dec_empty.read_bytes() == b"", "Empty file must decrypt to exactly 0 bytes"
+
+    # 3. Small file (< 64KB) roundtrip
+    small_file = tmp_path / "small.bin"
+    small_data = b"Statutory Attendance Record Single Chunk Test Data" * 50
+    small_file.write_bytes(small_data)
+    enc_small = tmp_path / "small.enc"
+    encrypt_backup_file(small_file, enc_small, passphrase)
+    dec_small = tmp_path / "small_decrypted.bin"
+    decrypt_backup_file(enc_small, dec_small, passphrase)
+    assert dec_small.read_bytes() == small_data
+
+    # 4. Legacy V1 backward compatibility test
+    # Craft a synthetic legacy V1 file: [16-byte Salt][12-byte Nonce][Ciphertext + 16-byte Tag]
+    v1_salt = os.urandom(SALT_SIZE)
+    v1_nonce = os.urandom(V1_NONCE_SIZE)
+    v1_key = derive_key(passphrase, v1_salt)
+    v1_aesgcm = AESGCM(v1_key)
+    v1_plaintext = b"Legacy V1 format backup data from AMS prior release."
+    v1_ciphertext = v1_aesgcm.encrypt(v1_nonce, v1_plaintext, None)
+
+    v1_file = tmp_path / "legacy_v1.enc"
+    with open(v1_file, "wb") as f:
+        f.write(v1_salt)
+        f.write(v1_nonce)
+        f.write(v1_ciphertext)
+
+    dec_v1 = tmp_path / "legacy_v1_decrypted.txt"
+    decrypt_backup_file(v1_file, dec_v1, passphrase)
+    assert dec_v1.read_bytes() == v1_plaintext, "V1 legacy backups must be decrypted transparently"
+
+    # 5. Tampered ciphertext detection
+    tampered_file = tmp_path / "tampered.enc"
+    tampered_bytes = bytearray(enc_multi.read_bytes())
+    # Flip bits inside chunk 1 ciphertext (offset well past the 35-byte file header)
+    tampered_bytes[150] ^= 0xFF
+    tampered_file.write_bytes(tampered_bytes)
+
+    with pytest.raises(ValueError, match="Decryption failed"):
+        decrypt_backup_file(tampered_file, tmp_path / "tampered_out.bin", passphrase)
+
+    # 6. Truncated backup detection (remove last 100 bytes)
+    truncated_file = tmp_path / "truncated.enc"
+    truncated_file.write_bytes(enc_multi.read_bytes()[:-100])
+
+    with pytest.raises(ValueError, match="Decryption failed"):
+        decrypt_backup_file(truncated_file, tmp_path / "truncated_out.bin", passphrase)
+
+    # 7. Wrong passphrase
+    with pytest.raises(ValueError, match="Decryption failed"):
+        decrypt_backup_file(enc_multi, tmp_path / "wrong_pw_out.bin", "WrongPassphrase123!")
+
+

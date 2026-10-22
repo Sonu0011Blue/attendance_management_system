@@ -212,3 +212,51 @@ def test_perf_02_master_data_cache_control_headers(setup_perf_env):
     res_room = client.get("/api/v1/rooms/rooms/")
     assert res_room.status_code == 200
     assert res_room.headers.get("Cache-Control") == "public, max-age=3600"
+
+
+@pytest.mark.django_db
+def test_perf_01_cross_worker_shared_cache_consistency():
+    """
+    PERF-01-PROD: Verifies that DatabaseCache ensures shared state and cache invalidation
+    across separate Gunicorn worker processes / independent cache instances without Redis.
+    """
+    from django.core.management import call_command
+    from django.core.cache.backends.db import DatabaseCache
+    from django.db import connection
+
+    table_name = "ams_test_worker_cache"
+    # Create test cache table in the test database
+    call_command("createcachetable", table_name)
+
+    # Instantiate two separate cache client instances representing Worker 1 and Worker 2
+    worker_1_cache = DatabaseCache(table_name, {"TIMEOUT": 300})
+    worker_2_cache = DatabaseCache(table_name, {"TIMEOUT": 300})
+
+    # Worker 1 computes and caches attendance calculation
+    calc_payload = {
+        "student_id": 999,
+        "overall_percentage": 85.00,
+        "is_deficient": False,
+        "total_conducted": 20,
+        "total_attended": 17,
+    }
+    cache_key = "ams:stu_att:999:all:s1:d1"
+    worker_1_cache.set(cache_key, calc_payload, timeout=300)
+
+    # Worker 2 retrieves the cached entry
+    retrieved_by_worker_2 = worker_2_cache.get(cache_key)
+    assert retrieved_by_worker_2 is not None
+    assert retrieved_by_worker_2["overall_percentage"] == 85.00
+    assert retrieved_by_worker_2["total_attended"] == 17
+
+    # Worker 1 invalidates student cache version
+    version_key = "ams:stu_ver:999"
+    worker_1_cache.set(version_key, 2, timeout=86400)
+
+    # Worker 2 sees the new version immediately
+    assert worker_2_cache.get(version_key) == 2
+
+    # Clean up test table
+    with connection.cursor() as cursor:
+        cursor.execute(f"DROP TABLE IF EXISTS {table_name}")
+
