@@ -306,6 +306,8 @@ def test_offline_sync_http_409_conflict_on_finalized_session(auth_client_faculty
     assert resp.status_code == 409
     assert resp.data['error']['code'] == 'SYNC_CONFLICT'
     assert 'already been finalized' in resp.data['error']['message']
+    assert resp.data['error']['details']['conflict_type'] == 'ALREADY_FINALIZED'
+    assert resp.data['error']['details']['resolution_path'] == 'FORMAL_CORRECTION'
 
 
 @pytest.mark.django_db
@@ -333,6 +335,8 @@ def test_offline_sync_cancelled_while_offline_returns_409_not_500(auth_client_fa
     assert resp.status_code == 409
     assert resp.data['error']['code'] == 'SYNC_CONFLICT'
     assert 'cancelled' in resp.data['error']['message'].lower()
+    assert resp.data['error']['details']['conflict_type'] == 'SESSION_CANCELLED'
+    assert resp.data['error']['details']['resolution_path'] == 'DISCARD_DRAFT'
 
 
 @pytest.mark.django_db

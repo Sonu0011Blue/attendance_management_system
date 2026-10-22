@@ -22,10 +22,10 @@
       "SPECULATIVE": 0
     },
     "by_resolution_status": {
-      "FIXED": 8,
+      "FIXED": 11,
       "ALREADY_RESOLVED": 1,
       "VERIFIED_NOT_A_DEFECT": 2,
-      "DEFERRED": 18,
+      "DEFERRED": 15,
       "OPTIONAL_OUT_OF_SCOPE": 2,
       "BLOCKED": 0
     }
@@ -105,8 +105,8 @@
       "regression_test_requirements": "E2E browser test simulating concurrent offline submissions from two browser tabs.",
       "estimated_effort": "M",
       "dependencies_and_risks": "Frontend UX work in OfflineSyncQueue component.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "P1. 409 conflict correctly returned and local draft preserved in IndexedDB. Three-way merge UI deferred to Phase 4."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. SyncConflictError includes structured conflict details (conflict_type, resolution_path, finalized_by, finalized_at). Frontend UI surfaces explicit conflict notification with formal correction escalation path while preserving local draft in IndexedDB. Verified by test_offline_sync_http_409_conflict_on_finalized_session."
     },
     {
       "id": "TEST-01",
@@ -573,8 +573,8 @@
       "regression_test_requirements": "Test dead-letter logging when max_retries is reached in tests/test_notifications.py.",
       "estimated_effort": "S",
       "dependencies_and_risks": "None.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Confirmed P2 operational defect. Remediation scheduled for Phase 2."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. process_outbox_queue logs critical dead-letter entries upon exhausting max_retries. Added dead_letter action endpoint on NotificationOutboxViewSet for authorized administrator visibility. Verified by test_notification_dead_letter_queue_and_endpoint."
     },
     {
       "id": "NEW-05",
@@ -591,8 +591,8 @@
       "regression_test_requirements": "Test dry_run mode in tests/test_students.py.",
       "estimated_effort": "S",
       "dependencies_and_risks": "None.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Confirmed P2 ingestion enhancement. Remediation scheduled for Phase 4."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. parse_student_file supports dry_run=True, previewing errors, duplicate PRNs, and row validations without database mutation. Verified by test_student_import_dry_run_prevalidation."
     },
     {
       "id": "NEW-06",

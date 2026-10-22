@@ -41,9 +41,10 @@ def enroll_student_in_division(student: Student, division: Division, start_date=
         student.save(update_fields=['division', 'updated_at'])
     return enr
 
-def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> Dict[str, Any]:
+def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry_run: bool = False) -> Dict[str, Any]:
     """
     Parses a CSV or Excel (.xlsx) file and non-destructively upserts students into the database.
+    NEW-05: Supports dry_run=True for safe pre-validation of errors, duplicates, and division mappings.
     """
     filename = getattr(file_obj, 'name', 'uploaded_roster.csv')
     content = file_obj.read()
@@ -79,6 +80,7 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
     updated_count = 0
     error_count = 0
     error_details = []
+    seen_file_prns = set()
 
     # Column aliases
     def extract_val(d, keys, default=""):
@@ -86,6 +88,75 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
             if k in d and d[k]:
                 return d[k]
         return default
+
+    # Pre-cache existing PRNs to avoid row-by-row queries
+    existing_prns = set(Student.objects.values_list('prn', flat=True))
+
+    if dry_run:
+        for idx, row in enumerate(rows, start=2):
+            prn = extract_val(row, ['prn', 'university_prn', 'registration_number', 'student_id'])
+            roll_no = extract_val(row, ['roll_number', 'roll_no', 'roll'])
+            name = extract_val(row, ['full_name', 'student_name', 'name'])
+            email = extract_val(row, ['official_email', 'email', 'college_email']).lower()
+            division_name = extract_val(row, ['division', 'division_name', 'class'])
+
+            if not prn or not roll_no or not name or not email:
+                error_count += 1
+                error_details.append({
+                    'row': idx,
+                    'error': f"Missing required fields. Required: PRN, Roll No, Full Name, Email. Got: PRN='{prn}', Roll='{roll_no}', Name='{name}', Email='{email}'"
+                })
+                continue
+
+            if prn in seen_file_prns:
+                error_count += 1
+                error_details.append({'row': idx, 'error': f"Duplicate PRN '{prn}' within uploaded file at row {idx}."})
+                continue
+            seen_file_prns.add(prn)
+
+            try:
+                validate_email(email)
+            except ValidationError:
+                error_count += 1
+                error_details.append({'row': idx, 'error': f"Invalid email format: '{email}'"})
+                continue
+
+            target_division = None
+            if default_division_id:
+                try:
+                    target_division = Division.objects.get(id=default_division_id)
+                except Division.DoesNotExist:
+                    pass
+
+            if not target_division and division_name:
+                target_division = Division.objects.filter(name__iexact=division_name).first()
+
+            if not target_division:
+                error_count += 1
+                division_info = f" '{division_name}'" if division_name else ""
+                error_details.append({
+                    'row': idx,
+                    'error': f"Target academic division{division_info} does not exist. Specify a valid division name in the CSV or select an active default division."
+                })
+                continue
+
+            if prn in existing_prns:
+                updated_count += 1
+            else:
+                imported_count += 1
+
+        return {
+            'is_dry_run': True,
+            'import_log_id': None,
+            'total_rows': total_rows,
+            'valid_rows': imported_count + updated_count,
+            'would_import': imported_count,
+            'would_update': updated_count,
+            'imported': imported_count,
+            'updated': updated_count,
+            'errors': error_count,
+            'error_details': error_details[:50]
+        }
 
     with transaction.atomic():
         import_log = StudentImportLog.objects.create(
@@ -109,6 +180,12 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
                     'error': f"Missing required fields. Required: PRN, Roll No, Full Name, Email. Got: PRN='{prn}', Roll='{roll_no}', Name='{name}', Email='{email}'"
                 })
                 continue
+
+            if prn in seen_file_prns:
+                error_count += 1
+                error_details.append({'row': idx, 'error': f"Duplicate PRN '{prn}' within uploaded file at row {idx}."})
+                continue
+            seen_file_prns.add(prn)
 
             try:
                 validate_email(email)
@@ -164,6 +241,7 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
         import_log.save()
 
     return {
+        'is_dry_run': False,
         'import_log_id': import_log.id,
         'total_rows': total_rows,
         'imported': imported_count,

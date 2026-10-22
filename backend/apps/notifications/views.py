@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status, serializers
+from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, inline_serializer
@@ -12,6 +13,20 @@ class NotificationOutboxViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NotificationOutboxSerializer
     permission_classes = [IsHODOrAdminRole]
     filterset_fields = ['status', 'notification_type', 'recipient_email']
+
+    @extend_schema(responses={200: NotificationOutboxSerializer(many=True)})
+    @action(detail=False, methods=['get'], permission_classes=[IsAdminRole])
+    def dead_letter(self, request):
+        """
+        NEW-04: Returns notifications that have exhausted all retry attempts and failed permanently.
+        """
+        exhausted = NotificationOutbox.objects.filter(status='FAILED', retry_count__gte=3).order_by('-updated_at')
+        page = self.paginate_queryset(exhausted)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self.get_serializer(exhausted, many=True)
+        return Response(serializer.data)
 
 class ProcessOutboxView(APIView):
     permission_classes = [IsAdminRole]

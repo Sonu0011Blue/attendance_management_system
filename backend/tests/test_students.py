@@ -210,3 +210,54 @@ def test_rollover_academic_year_promotes_students_and_archives_graduates(academi
 
     st_graduate.refresh_from_db()
     assert st_graduate.status == 'ARCHIVED'
+
+
+@pytest.mark.django_db
+def test_student_import_dry_run_prevalidation(academic_setup, admin_user, auth_client_admin):
+    """
+    NEW-05: Verify dry_run=True previews errors, duplicate PRNs, and counts
+    without persisting any records to the database.
+    """
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    div = academic_setup['division']
+
+    # CSV containing:
+    # Row 1: Valid new student
+    # Row 2: Duplicate PRN within the file (same as row 1)
+    # Row 3: Missing email
+    # Row 4: Non-existent division
+    csv_content = (
+        "prn,roll_number,full_name,official_email,division\n"
+        "23060361245555,IT-55,Valid Student,valid.student@college.edu,Division A\n"
+        "23060361245555,IT-55,Duplicate PRN Student,dup.student@college.edu,Division A\n"
+        "23060361246666,IT-66,No Email Student,,Division A\n"
+        "23060361247777,IT-77,Bad Div Student,bad.div@college.edu,NonExistentDiv\n"
+    )
+
+    # 1. Test via Service with dry_run=True
+    file_obj = io.BytesIO(csv_content.encode('utf-8'))
+    file_obj.name = "dry_run_test.csv"
+    res = parse_student_file(file_obj, uploaded_by=admin_user, dry_run=True)
+
+    assert res['is_dry_run'] is True
+    assert res['total_rows'] == 4
+    assert res['valid_rows'] == 1
+    assert res['would_import'] == 1
+    assert res['errors'] == 3
+    # Check that nothing was saved to DB
+    assert not Student.objects.filter(prn="23060361245555").exists()
+
+    # 2. Test via API endpoint with dry_run=True
+    upload_file = SimpleUploadedFile("api_dry_run.csv", csv_content.encode('utf-8'), content_type="text/csv")
+    resp = auth_client_admin.post(
+        '/api/v1/students/import/',
+        {'file': upload_file, 'dry_run': 'true'},
+        format='multipart'
+    )
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    assert resp.data['data']['is_dry_run'] is True
+    assert resp.data['data']['would_import'] == 1
+    assert resp.data['data']['errors'] == 3
+    assert not Student.objects.filter(prn="23060361245555").exists()
+

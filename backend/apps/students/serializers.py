@@ -27,6 +27,7 @@ class AdminStudentSerializer(serializers.ModelSerializer):
 class StudentImportSerializer(serializers.Serializer):
     file = serializers.FileField()
     division_id = serializers.IntegerField(required=False, allow_null=True)
+    dry_run = serializers.BooleanField(required=False, default=False)
 
 class StudentImportLogSerializer(serializers.ModelSerializer):
     class Meta:

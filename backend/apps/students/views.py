@@ -69,12 +69,14 @@ class StudentImportView(APIView):
         serializer.is_valid(raise_exception=True)
         file_obj = serializer.validated_data['file']
         division_id = serializer.validated_data.get('division_id')
+        dry_run = serializer.validated_data.get('dry_run', False)
 
         try:
             result = parse_student_file(
                 file_obj=file_obj,
                 default_division_id=division_id,
-                uploaded_by=request.user
+                uploaded_by=request.user,
+                dry_run=dry_run
             )
             return Response({'success': True, 'data': result}, status=status.HTTP_200_OK)
         except Exception as e:

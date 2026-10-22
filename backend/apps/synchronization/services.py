@@ -97,14 +97,28 @@ def process_offline_sync(
     if session.is_cancelled:
         raise SyncConflictError(
             "Conflict: This lecture session has been cancelled and cannot accept attendance.",
-            details={'session_id': session.id, 'status': 'CANCELLED', 'cancellation_reason': session.cancellation_reason}
+            details={
+                'session_id': session.id,
+                'status': 'CANCELLED',
+                'conflict_type': 'SESSION_CANCELLED',
+                'cancellation_reason': session.cancellation_reason,
+                'resolution_path': 'DISCARD_DRAFT'
+            }
         )
 
     state, _ = AttendanceSessionState.objects.get_or_create(session=session)
     if state.status == 'FINALIZED' and user.role == 'FACULTY':
+        finalized_by_name = state.finalized_by.full_name if state.finalized_by else 'Another faculty or administrator'
         raise SyncConflictError(
             "Conflict: This session has already been finalized and locked on the server.",
-            details={'session_id': session.id, 'finalized_at': str(state.finalized_at)}
+            details={
+                'session_id': session.id,
+                'status': 'FINALIZED',
+                'conflict_type': 'ALREADY_FINALIZED',
+                'finalized_at': str(state.finalized_at),
+                'finalized_by': finalized_by_name,
+                'resolution_path': 'FORMAL_CORRECTION'
+            }
         )
 
     try:

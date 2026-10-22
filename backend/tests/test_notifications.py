@@ -96,3 +96,49 @@ def test_process_notification_outbox_command(academic_setup):
     output = out.getvalue()
     assert "Successfully processed outbox: 1 notification(s) dispatched." in output
     assert NotificationOutbox.objects.filter(status='SENT').count() == 1
+
+@pytest.mark.django_db
+def test_notification_dead_letter_queue_and_endpoint(auth_client_admin, auth_client_faculty, academic_setup, monkeypatch):
+    """
+    NEW-04: Verify that outbox notifications exhausting max retries are logged as critical,
+    marked as permanently failed, and exposed via the admin dead_letter endpoint.
+    """
+    import logging
+    student = academic_setup['students'][0]
+
+    # Create an item with retry_count = 2 (so next failure hits max_retries = 3)
+    outbox_item = NotificationOutbox.objects.create(
+        recipient_email="invalid-student@college.edu",
+        student=student,
+        subject_line="Deficiency Notice",
+        body_text="Attendance Warning",
+        notification_type='THRESHOLD_75_WARNING',
+        status='FAILED',
+        retry_count=2
+    )
+
+    # Mock send_email to raise an SMTP exception
+    from apps.notifications.services import SMTPEmailProvider
+    def failing_send(*args, **kwargs):
+        raise Exception("SMTP 550 5.1.1 User unknown")
+    monkeypatch.setattr(SMTPEmailProvider, 'send_email', failing_send)
+
+    # Process outbox
+    dispatched = process_outbox_queue(batch_size=10, max_retries=3)
+    assert dispatched == 0
+
+    outbox_item.refresh_from_db()
+    assert outbox_item.retry_count == 3
+    assert outbox_item.status == 'FAILED'
+    assert 'User unknown' in outbox_item.error_message
+
+    # Test dead_letter endpoint: Admin has access
+    resp_adm = auth_client_admin.get('/api/v1/notifications/outbox/dead_letter/')
+    assert resp_adm.status_code == 200
+    results = resp_adm.data.get('results', resp_adm.data)
+    assert len(results) >= 1
+    assert any(r['id'] == outbox_item.id for r in results)
+
+    # Faculty is forbidden (403) from dead_letter endpoint
+    resp_fac = auth_client_faculty.get('/api/v1/notifications/outbox/dead_letter/')
+    assert resp_fac.status_code == 403

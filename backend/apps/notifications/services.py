@@ -165,5 +165,13 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3) -> int:
             outbox_item.status = 'FAILED'
             outbox_item.error_message = str(e)[:500]
             outbox_item.save(update_fields=['retry_count', 'status', 'error_message', 'updated_at'])
+            if outbox_item.retry_count >= max_retries:
+                logger.critical(
+                    "[NOTIFICATION_DEAD_LETTER] Outbox notification #%d to '%s' permanently failed after %d retries. Error: %s",
+                    outbox_item.id,
+                    outbox_item.recipient_email,
+                    outbox_item.retry_count,
+                    outbox_item.error_message
+                )
 
     return dispatched_count
