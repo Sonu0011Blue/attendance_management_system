@@ -137,10 +137,17 @@ def reschedule_lecture_session(
     """
     Reschedules a session by preserving the original session in history
     and creating a linked new scheduled session occurrence.
+    Acquires resource locks on the target schedule date to prevent race conditions.
     """
-    with transaction.atomic():
-        room_id = new_room_id or original_session.room_id
+    from .concurrency import lock_session_schedule
+    room_id = new_room_id or original_session.room_id
 
+    with lock_session_schedule(
+        new_date,
+        faculty_id=original_session.faculty_id,
+        room_id=room_id,
+        division_id=original_session.division_id
+    ):
         # Cancel original with rescheduling reason
         resched_note = f"Rescheduled to {new_date} ({new_start_time.strftime('%H:%M')}-{new_end_time.strftime('%H:%M')}). Reason: {reason or 'Schedule adjustment'}"
         cancel_lecture_session(original_session, user, resched_note)

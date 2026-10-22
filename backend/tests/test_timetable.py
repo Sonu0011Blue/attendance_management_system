@@ -701,3 +701,182 @@ def test_lecture_session_has_clean_method(academic_setup, faculty_user):
     )
     with pytest.raises(ValidationError):
         overlapping_sess.clean()
+
+
+@pytest.mark.django_db
+def test_adjacent_intervals_half_open_semantics(auth_client_hod, faculty_user, academic_setup):
+    """
+    DATA-03: Half-open interval semantics [start_time, end_time).
+    Adjacent sessions where end_time == next.start_time must be strictly valid.
+    """
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    sess_date = "2026-12-15"
+
+    # Session 1: 09:00 - 10:00
+    res1 = auth_client_hod.post('/api/v1/timetable/sessions/', {
+        'division': div.id, 'subject': sub.id, 'faculty': faculty_user.id, 'room': room.id,
+        'session_date': sess_date, 'start_time': '09:00:00', 'end_time': '10:00:00',
+        'session_type': 'THEORY', 'status': 'SCHEDULED'
+    }, format='json')
+    assert res1.status_code == 201
+
+    # Session 2: 10:00 - 11:00 (Starts exactly when Session 1 ends -> strictly adjacent, not overlapping)
+    res2 = auth_client_hod.post('/api/v1/timetable/sessions/', {
+        'division': div.id, 'subject': sub.id, 'faculty': faculty_user.id, 'room': room.id,
+        'session_date': sess_date, 'start_time': '10:00:00', 'end_time': '11:00:00',
+        'session_type': 'THEORY', 'status': 'SCHEDULED'
+    }, format='json')
+    assert res2.status_code == 201
+
+
+@pytest.mark.django_db
+def test_room_conflict_across_different_faculty_members(
+    auth_client_hod, faculty_user, other_faculty_user, academic_setup
+):
+    """
+    DATA-03: Room collision between two different faculty members must be rejected.
+    """
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    sess_date = "2026-12-16"
+
+    # Faculty 1 books room: 14:00 - 16:00
+    res1 = auth_client_hod.post('/api/v1/timetable/sessions/', {
+        'division': div.id, 'subject': sub.id, 'faculty': faculty_user.id, 'room': room.id,
+        'session_date': sess_date, 'start_time': '14:00:00', 'end_time': '16:00:00',
+        'session_type': 'THEORY', 'status': 'SCHEDULED'
+    }, format='json')
+    assert res1.status_code == 201
+
+    # Faculty 2 attempts overlapping booking in same room: 15:00 - 17:00
+    res2 = auth_client_hod.post('/api/v1/timetable/sessions/', {
+        'division': div.id, 'subject': sub.id, 'faculty': other_faculty_user.id, 'room': room.id,
+        'session_date': sess_date, 'start_time': '15:00:00', 'end_time': '17:00:00',
+        'session_type': 'THEORY', 'status': 'SCHEDULED'
+    }, format='json')
+    assert res2.status_code == 400
+    conflicts = res2.data.get('error', {}).get('details', {}).get('conflicts', [])
+    assert any(c['type'] == 'ROOM_CONFLICT' for c in conflicts)
+
+
+@pytest.mark.django_db
+def test_inactive_timetable_slots_do_not_block_active_slots(academic_setup, faculty_user):
+    """
+    DATA-03: An inactive slot (is_active=False) does not conflict with a newly created active slot.
+    """
+    from apps.timetable.models import TimetableSlot
+    from apps.timetable.services import find_slot_conflicts
+
+    ay = academic_setup['academic_year']
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+
+    # Inactive slot
+    TimetableSlot.objects.create(
+        academic_year=ay, division=div, subject=sub, faculty=faculty_user, room=room,
+        day_of_week=2, start_time=time(10, 0), end_time=time(11, 0),
+        session_type='THEORY', is_active=False
+    )
+
+    # Active slot query on same day and time
+    conflicts = find_slot_conflicts(
+        academic_year_id=ay.id, day_of_week=2,
+        start_time=time(10, 0), end_time=time(11, 0),
+        faculty_id=faculty_user.id, division_id=div.id, room_id=room.id
+    )
+    assert len(conflicts) == 0
+
+
+def test_advisory_lock_id_deterministic_and_within_pg_bigint_range():
+    """
+    DATA-03: compute_advisory_lock_id must deterministically produce 64-bit signed integers
+    within PostgreSQL's bigint range (-2^63 to 2^63 - 1).
+    """
+    from apps.timetable.concurrency import compute_advisory_lock_id
+
+    min_bigint = -9223372036854775808
+    max_bigint = 9223372036854775807
+
+    lock1 = compute_advisory_lock_id("FACULTY", 42, "2026-10-22")
+    lock2 = compute_advisory_lock_id("FACULTY", 42, "2026-10-22")
+    lock3 = compute_advisory_lock_id("ROOM", 42, "2026-10-22")
+    lock4 = compute_advisory_lock_id("FACULTY", 43, "2026-10-22")
+
+    # Deterministic
+    assert lock1 == lock2
+    # Distinct across resource types and IDs
+    assert lock1 != lock3
+    assert lock1 != lock4
+    # Within valid PostgreSQL bigint bounds
+    for lk in [lock1, lock2, lock3, lock4]:
+        assert min_bigint <= lk <= max_bigint
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_overlapping_inserts_initially_empty_schedule(
+    academic_setup, faculty_user, other_faculty_user
+):
+    """
+    DATA-03: Concurrency test simulating simultaneous requests to insert overlapping sessions
+    for the same faculty on an initially completely empty date.
+    Under lock_session_schedule, the two operations are serialized:
+    The first creates the session, while the second detects the conflict and raises ValidationError.
+    """
+    import threading
+    from apps.timetable.concurrency import lock_session_schedule
+    from apps.timetable.services import find_timetable_conflicts
+    from django.core.exceptions import ValidationError
+
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    other_room = academic_setup['room_lab']
+    sess_date = date(2026, 12, 20)
+
+    # Confirm initially empty schedule
+    assert not LectureSession.objects.filter(session_date=sess_date).exists()
+
+    results = []
+    errors = []
+
+    def insert_worker(start_t, end_t, target_room):
+        try:
+            with lock_session_schedule(sess_date, faculty_id=faculty_user.id, room_id=target_room.id):
+                # Under the acquired lock, conflict check is evaluated
+                conflicts = find_timetable_conflicts(
+                    session_date=sess_date,
+                    start_time=start_t,
+                    end_time=end_t,
+                    faculty_id=faculty_user.id,
+                    division_id=div.id,
+                    room_id=target_room.id,
+                )
+                if conflicts:
+                    raise ValidationError("Schedule conflict detected")
+
+                sess = LectureSession.objects.create(
+                    division=div, subject=sub, faculty=faculty_user, room=target_room,
+                    session_date=sess_date, start_time=start_t, end_time=end_t,
+                    session_type='THEORY', status='SCHEDULED'
+                )
+                results.append(sess.id)
+        except Exception as e:
+            errors.append(e)
+
+    # Launch two concurrent threads with overlapping times: 10:00-12:00 vs 11:00-13:00
+    t1 = threading.Thread(target=insert_worker, args=(time(10, 0), time(12, 0), room))
+    t2 = threading.Thread(target=insert_worker, args=(time(11, 0), time(13, 0), other_room))
+
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    # Exactly ONE session must have succeeded, and the other must have failed with ValidationError
+    assert len(results) == 1, f"Expected exactly 1 successful insert, got {len(results)}"
+    assert len(errors) == 1, f"Expected exactly 1 rejected insert, got {len(errors)}"
+    assert isinstance(errors[0], ValidationError)

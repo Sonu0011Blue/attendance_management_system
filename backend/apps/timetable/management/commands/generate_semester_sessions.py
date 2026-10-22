@@ -5,6 +5,7 @@ across an entire semester calendar window.
 from datetime import datetime, timedelta, date
 from django.core.management.base import BaseCommand, CommandError
 from apps.timetable.models import TimetableSlot, LectureSession
+from apps.timetable.concurrency import lock_session_schedule
 from apps.academics.models import AcademicYear
 
 class Command(BaseCommand):
@@ -142,19 +143,20 @@ class Command(BaseCommand):
                         t2 = datetime.combine(date.min, slot.end_time)
                         duration = max(15, int((t2 - t1).total_seconds() // 60))
 
-                        LectureSession.objects.create(
-                            slot=slot,
-                            division=slot.division,
-                            subject=slot.subject,
-                            faculty=slot.faculty,
-                            room=slot.room,
-                            session_date=curr,
-                            start_time=slot.start_time,
-                            end_time=slot.end_time,
-                            duration_minutes=duration,
-                            session_type=slot.session_type,
-                            status='SCHEDULED'
-                        )
+                        with lock_session_schedule(curr, faculty_id=slot.faculty_id, room_id=slot.room_id, division_id=slot.division_id):
+                            LectureSession.objects.create(
+                                slot=slot,
+                                division=slot.division,
+                                subject=slot.subject,
+                                faculty=slot.faculty,
+                                room=slot.room,
+                                session_date=curr,
+                                start_time=slot.start_time,
+                                end_time=slot.end_time,
+                                duration_minutes=duration,
+                                session_type=slot.session_type,
+                                status='SCHEDULED'
+                            )
                     created_count += 1
 
             curr += timedelta(days=1)
