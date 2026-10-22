@@ -81,11 +81,15 @@ async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  // SEC-01: Attach CSRF token from cookie if available for secure cookie session requests
+  // Cross-Backend CSRF: Extract either Django 'csrftoken' or PHP/Laravel 'XSRF-TOKEN' from cookies
   if (typeof document !== 'undefined' && document.cookie) {
-    const match = document.cookie.match(/(^|;)\s*csrftoken\s*=\s*([^;]+)/);
-    if (match && match[2] && !headers['X-CSRFToken']) {
-      headers['X-CSRFToken'] = decodeURIComponent(match[2]);
+    const djangoCsrf = document.cookie.match(/(^|;)\s*csrftoken\s*=\s*([^;]+)/);
+    const laravelCsrf = document.cookie.match(/(^|;)\s*XSRF-TOKEN\s*=\s*([^;]+)/);
+    const tokenVal = djangoCsrf?.[2] || laravelCsrf?.[2];
+    if (tokenVal) {
+      const decoded = decodeURIComponent(tokenVal);
+      if (!headers['X-CSRFToken']) headers['X-CSRFToken'] = decoded;
+      if (!headers['X-XSRF-TOKEN']) headers['X-XSRF-TOKEN'] = decoded;
     }
   }
 
