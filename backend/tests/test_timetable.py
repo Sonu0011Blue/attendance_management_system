@@ -880,3 +880,86 @@ def test_concurrent_overlapping_inserts_initially_empty_schedule(
     assert len(results) == 1, f"Expected exactly 1 successful insert, got {len(results)}"
     assert len(errors) == 1, f"Expected exactly 1 rejected insert, got {len(errors)}"
     assert isinstance(errors[0], ValidationError)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_cross_connection_advisory_locks_stress_test(
+    academic_setup, faculty_user
+):
+    """
+    DATA-03: Multi-Connection Concurrency Stress Test.
+    Simulates 5 distinct database clients simultaneously requesting overlapping sessions
+    for the same faculty on an initially empty schedule.
+    Verifies that advisory locks serialize the requests across distinct database connections:
+    Exactly 1 succeeds, 4 detect the conflict and cleanly raise ValidationError. Zero deadlocks.
+    """
+    import threading
+    from django.db import connection, connections
+    from apps.timetable.concurrency import lock_session_schedule
+    from apps.timetable.services import find_timetable_conflicts
+    from django.core.exceptions import ValidationError
+
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    sess_date = date(2026, 12, 28)
+
+    assert not LectureSession.objects.filter(session_date=sess_date).exists()
+
+    successful_inserts = []
+    conflict_errors = []
+
+    # 5 overlapping time intervals
+    test_intervals = [
+        (time(9, 0), time(11, 0)),
+        (time(9, 30), time(10, 30)),
+        (time(10, 0), time(12, 0)),
+        (time(10, 30), time(11, 30)),
+        (time(9, 15), time(10, 45)),
+    ]
+
+    def concurrent_worker(start_t, end_t, worker_idx):
+        # Open separate connection for this thread
+        connection.close()
+        try:
+            with lock_session_schedule(sess_date, faculty_id=faculty_user.id, room_id=room.id):
+                conflicts = find_timetable_conflicts(
+                    session_date=sess_date,
+                    start_time=start_t,
+                    end_time=end_t,
+                    faculty_id=faculty_user.id,
+                    division_id=div.id,
+                    room_id=room.id,
+                )
+                if conflicts:
+                    raise ValidationError(f"Worker {worker_idx}: Schedule collision detected")
+
+                sess = LectureSession.objects.create(
+                    division=div, subject=sub, faculty=faculty_user, room=room,
+                    session_date=sess_date, start_time=start_t, end_time=end_t,
+                    session_type='THEORY', status='SCHEDULED'
+                )
+                successful_inserts.append(sess.id)
+        except ValidationError as ve:
+            conflict_errors.append(ve)
+        except Exception as ex:
+            conflict_errors.append(ex)
+        finally:
+            connection.close()
+
+    threads = [
+        threading.Thread(target=concurrent_worker, args=(st, et, i))
+        for i, (st, et) in enumerate(test_intervals)
+    ]
+
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    # Invariant: Under advisory serialization, exactly 1 succeeds, 4 are rejected
+    assert len(successful_inserts) == 1, f"Expected 1 insert, got {len(successful_inserts)}"
+    assert len(conflict_errors) == 4, f"Expected 4 conflict rejections, got {len(conflict_errors)}"
+    assert all(isinstance(err, ValidationError) for err in conflict_errors)
+    assert LectureSession.objects.filter(session_date=sess_date).count() == 1
+
