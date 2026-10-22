@@ -3,7 +3,9 @@ from .models import AttendanceRecord, AttendanceSessionState
 
 class AttendanceRecordItemSerializer(serializers.Serializer):
     student_id = serializers.IntegerField()
-    status = serializers.ChoiceField(choices=['PRESENT', 'ABSENT'])
+    # Use the model's STATUS_CHOICES so drf-spectacular maps this field to the shared
+    # AttendanceRecordStatusEnum, eliminating the auto-generated "StatusCecEnum" collision.
+    status = serializers.ChoiceField(choices=AttendanceRecord.STATUS_CHOICES)
 
 class SubmitAttendanceSerializer(serializers.Serializer):
     mode = serializers.ChoiceField(

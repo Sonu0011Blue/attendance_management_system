@@ -1,11 +1,14 @@
 from rest_framework import serializers
 from .models import CorrectionRequest
+from apps.attendance.models import AttendanceRecord
 
 class SubmitCorrectionSerializer(serializers.Serializer):
     attendance_record_id = serializers.IntegerField(required=False, allow_null=True)
     session_id = serializers.IntegerField(required=False, allow_null=True)
     student_id = serializers.IntegerField(required=False, allow_null=True)
-    new_status = serializers.ChoiceField(choices=['PRESENT', 'ABSENT'])
+    # Use the model's STATUS_CHOICES so drf-spectacular maps this field to the shared
+    # AttendanceRecordStatusEnum, eliminating the auto-generated "NewStatusEnum" collision.
+    new_status = serializers.ChoiceField(choices=AttendanceRecord.STATUS_CHOICES)
     reason = serializers.CharField(min_length=3, max_length=500)
 
     def validate(self, attrs):
