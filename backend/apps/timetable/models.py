@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from apps.common.models import TimeStampedModel
 
 class TimetableSlot(TimeStampedModel):
@@ -51,6 +52,38 @@ class TimetableSlot(TimeStampedModel):
                 name='unique_slot_room_timeslot'
             ),
         ]
+
+    def clean(self):
+        """
+        DATA-03: Model-level interval overlap check for TimetableSlot.
+        Called by full_clean() and the serializer's validate() via find_slot_conflicts().
+        Raises ValidationError if the slot overlaps with an existing active slot
+        for the same faculty, division, or room on the same day_of_week.
+        """
+        from .services import find_slot_conflicts
+        if not all([
+            self.academic_year_id, self.day_of_week is not None,
+            self.start_time, self.end_time, self.faculty_id,
+            self.division_id, self.room_id
+        ]):
+            return  # Incomplete data; let field validators fire first
+
+        if self.start_time >= self.end_time:
+            raise ValidationError({"end_time": "End time must be strictly after start time."})
+
+        conflicts = find_slot_conflicts(
+            academic_year_id=self.academic_year_id,
+            day_of_week=self.day_of_week,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            faculty_id=self.faculty_id,
+            division_id=self.division_id,
+            room_id=self.room_id,
+            exclude_slot_id=self.pk,
+        )
+        if conflicts:
+            messages = [c['message'] for c in conflicts]
+            raise ValidationError({"non_field_errors": messages})
 
     def __str__(self):
         return f"{self.get_day_of_week_display()} {self.start_time.strftime('%H:%M')}-{self.end_time.strftime('%H:%M')} | {self.subject.code} ({self.division.name})"
@@ -128,6 +161,39 @@ class LectureSession(TimeStampedModel):
 
     def __str__(self):
         return f"{self.session_date} {self.start_time.strftime('%H:%M')} | {self.subject.code} - {self.division.name} ({self.status})"
+
+    def clean(self):
+        """
+        DATA-03: Model-level interval overlap check for LectureSession.
+        Raises ValidationError if the session overlaps with an existing non-cancelled
+        session for the same faculty, division, or room on the same date.
+        """
+        from .services import find_timetable_conflicts
+        if not all([
+            self.session_date, self.start_time, self.end_time,
+            self.faculty_id, self.division_id, self.room_id,
+        ]):
+            return  # Incomplete data; let field validators fire first
+
+        if self.start_time >= self.end_time:
+            raise ValidationError({"end_time": "End time must be strictly after start time."})
+
+        # Only enforce for non-cancelled sessions
+        if self.status == 'CANCELLED':
+            return
+
+        conflicts = find_timetable_conflicts(
+            session_date=self.session_date,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            faculty_id=self.faculty_id,
+            division_id=self.division_id,
+            room_id=self.room_id,
+            exclude_session_id=self.pk,
+        )
+        if conflicts:
+            messages = [c['message'] for c in conflicts]
+            raise ValidationError({"non_field_errors": messages})
 
     @property
     def is_cancelled(self) -> bool:

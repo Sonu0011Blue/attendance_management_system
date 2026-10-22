@@ -595,3 +595,109 @@ def test_timetable_database_unique_constraints_prevent_double_booking(academic_s
     )
     assert cancelled_sess.id is not None
 
+
+
+@pytest.mark.django_db
+def test_interval_overlap_detected_via_application_layer(
+    auth_client_hod, faculty_user, other_faculty_user, academic_setup
+):
+    """
+    DATA-03: Verify that overlapping intervals with DIFFERENT start_times are caught
+    by the application-layer serializer validation (find_timetable_conflicts).
+
+    The DB UniqueConstraint only prevents identical (date, faculty, start_time) pairs.
+    This test confirms the serializer catches the harder case: e.g., 10:00-12:00 vs 11:00-12:00.
+    """
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    other_room = academic_setup['room_lab']
+    sess_date = "2026-12-10"
+
+    # Create first session: 10:00 - 12:00
+    payload1 = {
+        'division': div.id,
+        'subject': sub.id,
+        'faculty': faculty_user.id,
+        'room': room.id,
+        'session_date': sess_date,
+        'start_time': '10:00:00',
+        'end_time': '12:00:00',
+        'session_type': 'THEORY',
+        'status': 'SCHEDULED',
+    }
+    resp1 = auth_client_hod.post('/api/v1/timetable/sessions/', payload1, format='json')
+    assert resp1.status_code == 201, f"First session creation failed: {resp1.data}"
+
+    # Attempt to create overlapping session for SAME FACULTY: 11:00 - 13:00 (different start_time)
+    payload2 = {
+        'division': div.id,
+        'subject': sub.id,
+        'faculty': faculty_user.id,      # same faculty
+        'room': other_room.id,            # different room (so room constraint doesn't trigger first)
+        'session_date': sess_date,
+        'start_time': '11:00:00',         # different start_time — bypasses DB UniqueConstraint
+        'end_time': '13:00:00',
+        'session_type': 'THEORY',
+        'status': 'SCHEDULED',
+    }
+    resp2 = auth_client_hod.post('/api/v1/timetable/sessions/', payload2, format='json')
+    assert resp2.status_code == 400, (
+        f"Expected 400 for overlapping interval (different start_time). Got {resp2.status_code}: {resp2.data}"
+    )
+
+    # Non-overlapping session for same faculty: 12:00 - 13:00 (starts exactly at end of first session)
+    payload3 = {
+        'division': div.id,
+        'subject': sub.id,
+        'faculty': faculty_user.id,
+        'room': other_room.id,
+        'session_date': sess_date,
+        'start_time': '12:00:00',  # starts exactly at end of first session — NOT overlapping
+        'end_time': '13:00:00',
+        'session_type': 'THEORY',
+        'status': 'SCHEDULED',
+    }
+    resp3 = auth_client_hod.post('/api/v1/timetable/sessions/', payload3, format='json')
+    assert resp3.status_code == 201, (
+        f"Adjacent non-overlapping session must be accepted. Got {resp3.status_code}: {resp3.data}"
+    )
+
+
+@pytest.mark.django_db
+def test_lecture_session_has_clean_method(academic_setup, faculty_user):
+    """
+    DATA-03: LectureSession.clean() must exist and raise ValidationError on interval overlap
+    at the ORM model level even if start_time differs.
+    """
+    from django.core.exceptions import ValidationError
+    from apps.timetable.models import LectureSession, TimetableSlot
+
+    assert hasattr(LectureSession, 'clean'), (
+        "LectureSession must have a clean() method for ORM-level overlap enforcement (DATA-03)"
+    )
+    assert hasattr(TimetableSlot, 'clean'), (
+        "TimetableSlot must have a clean() method for ORM-level overlap enforcement (DATA-03)"
+    )
+
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    other_room = academic_setup['room_lab']
+    sess_date = date(2026, 12, 11)
+
+    # Base session: 10:00 - 12:00
+    LectureSession.objects.create(
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        session_date=sess_date, start_time=time(10, 0), end_time=time(12, 0),
+        status='SCHEDULED'
+    )
+
+    # Overlapping session instance: 11:00 - 13:00 for same faculty
+    overlapping_sess = LectureSession(
+        division=div, subject=sub, faculty=faculty_user, room=other_room,
+        session_date=sess_date, start_time=time(11, 0), end_time=time(13, 0),
+        status='SCHEDULED'
+    )
+    with pytest.raises(ValidationError):
+        overlapping_sess.clean()

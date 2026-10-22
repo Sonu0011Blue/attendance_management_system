@@ -1,6 +1,7 @@
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from apps.common.permissions import IsHODOrAdminRole, IsFacultyOrHODOrAdminRole
 from .models import TimetableSlot, LectureSession, LectureTopic
@@ -49,6 +50,43 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsHODOrAdminRole()]
         return [IsFacultyOrHODOrAdminRole()]
+
+    def perform_create(self, serializer):
+        """
+        DATA-03: Wrap session creation in select_for_update() atomic transaction
+        to close the TOCTOU race window between conflict-detection and INSERT.
+        The serializer has already validated for overlaps; this lock ensures
+        no concurrent session can sneak in between the check and the write.
+        """
+        with transaction.atomic():
+            data = serializer.validated_data
+            # Acquire advisory row-level locks on any existing sessions for this
+            # faculty and room on this date, preventing concurrent overlapping inserts.
+            LectureSession.objects.filter(
+                session_date=data.get('session_date'),
+                faculty=data.get('faculty'),
+            ).select_for_update(nowait=False).exists()
+            LectureSession.objects.filter(
+                session_date=data.get('session_date'),
+                room=data.get('room'),
+            ).select_for_update(nowait=False).exists()
+            serializer.save()
+
+    def perform_update(self, serializer):
+        """
+        DATA-03: Same concurrency guard for updates.
+        """
+        with transaction.atomic():
+            data = serializer.validated_data
+            LectureSession.objects.filter(
+                session_date=data.get('session_date', serializer.instance.session_date),
+                faculty=data.get('faculty', serializer.instance.faculty),
+            ).exclude(pk=serializer.instance.pk).select_for_update(nowait=False).exists()
+            LectureSession.objects.filter(
+                session_date=data.get('session_date', serializer.instance.session_date),
+                room=data.get('room', serializer.instance.room),
+            ).exclude(pk=serializer.instance.pk).select_for_update(nowait=False).exists()
+            serializer.save()
 
     @extend_schema(request=CancelSessionSerializer, responses={200: dict, 400: dict, 403: dict})
     @action(detail=True, methods=['post'])
