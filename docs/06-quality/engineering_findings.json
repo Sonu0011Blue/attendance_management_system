@@ -406,8 +406,8 @@
       "regression_test_requirements": "Review documentation links.",
       "estimated_effort": "XS",
       "dependencies_and_risks": "None.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "docs/06-quality/ designated as authoritative source. Legacy docs not modified to avoid reference breakage."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Designated docs/06-quality/TESTING_AND_VALIDATION_AUDIT.md as the authoritative single source of truth across all test counts. Clarified expansion progression from 110 -> 116 -> 123 -> 125 -> 131 -> 150 automated tests spanning backend, frontend unit tests, Playwright browser acceptance, and Codebase Intelligence."
     },
     {
       "id": "PERF-02",
