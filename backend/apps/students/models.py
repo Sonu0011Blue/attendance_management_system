@@ -69,3 +69,39 @@ class StudentImportLog(TimeStampedModel):
 
     def __str__(self):
         return f"Import {self.file_name} ({self.imported_count} imported, {self.error_count} errors)"
+
+class DivisionEnrollment(TimeStampedModel):
+    """
+    DATA-01: Authoritative historical division enrollment tracking.
+    Enables exact statutory attendance calculation denominators scoped to the student's
+    actual enrollment dates when mid-semester division transfers occur.
+    """
+    student = models.ForeignKey(
+        'students.Student',
+        on_delete=models.CASCADE,
+        related_name='enrollments'
+    )
+    division = models.ForeignKey(
+        'academics.Division',
+        on_delete=models.CASCADE,
+        related_name='enrollments'
+    )
+    academic_year = models.ForeignKey(
+        'academics.AcademicYear',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='enrollments'
+    )
+    start_date = models.DateField(db_index=True)
+    end_date = models.DateField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ['-start_date']
+        indexes = [
+            models.Index(fields=['student', 'division']),
+        ]
+
+    def __str__(self):
+        end = self.end_date.isoformat() if self.end_date else 'present'
+        return f"{self.student.classroom_display} -> {self.division.name} ({self.start_date} to {end})"

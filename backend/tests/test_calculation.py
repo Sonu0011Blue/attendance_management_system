@@ -780,3 +780,82 @@ def test_lab_batch_transfer_within_same_division(academic_setup, faculty_user):
     assert metrics['total_attended'] == 5
     assert metrics['overall_percentage'] == 83.33
     assert metrics['is_deficient'] is False
+
+
+@pytest.mark.django_db
+def test_division_enrollment_history_scopes_denominators(academic_setup, faculty_user):
+    """
+    DATA-01: Verify that when DivisionEnrollment records are present, statutory calculation
+    scopes session denominators strictly to the intervals of active enrollment.
+    """
+    from apps.academics.models import Division
+    from apps.students.models import Student, DivisionEnrollment
+    from apps.students.services import enroll_student_in_division
+
+    div_a = Division.objects.create(name='Division Alpha', semester=academic_setup['semester'])
+    div_b = Division.objects.create(name='Division Beta', semester=academic_setup['semester'])
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+
+    student = Student.objects.create(
+        prn='23060361247777',
+        roll_number='ENR-01',
+        full_name='Enrollment Test Student',
+        official_email='enrollment.student@gcoek.ac.in',
+        division=div_a
+    )
+
+    # 1. Enrolled in Div A for August (2026-08-01 to 2026-08-31)
+    enroll_student_in_division(student, div_a, start_date=date(2026, 8, 1))
+
+    # Conduct 4 sessions in Div A in August (Attended 3)
+    for i in range(1, 5):
+        s = LectureSession.objects.create(
+            division=div_a, subject=sub, faculty=faculty_user, room=room,
+            session_date=date(2026, 8, i), start_time=time(9, 0), end_time=time(10, 0), status='CONDUCTED'
+        )
+        AttendanceRecord.objects.create(
+            session=s, student=student,
+            status='PRESENT' if i <= 3 else 'ABSENT',
+            marked_by=faculty_user
+        )
+
+    # Div B conducts 4 sessions in August (before student enrolled in Div B!)
+    for i in range(1, 5):
+        LectureSession.objects.create(
+            division=div_b, subject=sub, faculty=faculty_user, room=room,
+            session_date=date(2026, 8, i), start_time=time(9, 0), end_time=time(10, 0), status='CONDUCTED'
+        )
+
+    # 2. Transfer student to Div B on 2026-09-01
+    enroll_student_in_division(student, div_b, start_date=date(2026, 9, 1))
+
+    # Div A conducts 3 sessions in September (after student transferred out of Div A!)
+    for i in range(1, 4):
+        LectureSession.objects.create(
+            division=div_a, subject=sub, faculty=faculty_user, room=room,
+            session_date=date(2026, 9, i), start_time=time(9, 0), end_time=time(10, 0), status='CONDUCTED'
+        )
+
+    # Div B conducts 6 sessions in September (Attended all 6)
+    for i in range(1, 7):
+        s = LectureSession.objects.create(
+            division=div_b, subject=sub, faculty=faculty_user, room=room,
+            session_date=date(2026, 9, i), start_time=time(9, 0), end_time=time(10, 0), status='CONDUCTED'
+        )
+        AttendanceRecord.objects.create(
+            session=s, student=student,
+            status='PRESENT',
+            marked_by=faculty_user
+        )
+
+    # 3. Calculate metrics:
+    # Denominator should be: 4 (Div A August) + 6 (Div B September) = 10 sessions.
+    # Numerator should be: 3 (Div A August) + 6 (Div B September) = 9 sessions.
+    # Percentage = 9 / 10 = 90.00%.
+    metrics = calculate_student_attendance(student, subject_id=sub.id)
+    assert metrics['total_conducted'] == 10
+    assert metrics['total_attended'] == 9
+    assert metrics['overall_percentage'] == 90.00
+    assert metrics['is_deficient'] is False
+

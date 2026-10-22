@@ -456,3 +456,108 @@ def test_faculty_retrieve_other_faculty_session_returns_403(auth_client_faculty,
     assert resp.status_code == 403
     assert resp.data['error']['code'] == 'PERMISSION_DENIED'
     assert resp.data['error']['message'] == 'You are not assigned to this session.'
+
+
+@pytest.mark.django_db
+def test_faculty_division_boundary_on_summary_and_metrics(auth_client_faculty, academic_setup, faculty_user):
+    """
+    NEW-01: Verify Faculty is denied access (HTTP 403) to DivisionAttendanceSummaryView
+    and StudentAttendanceMetricView for unassigned divisions.
+    """
+    from datetime import date, time
+    from apps.academics.models import Division
+    from apps.timetable.models import LectureSession
+    from apps.students.models import Student
+
+    # Give faculty an assignment in academic_setup['division']
+    LectureSession.objects.create(
+        division=academic_setup['division'],
+        subject=academic_setup['subject_theory'],
+        faculty=faculty_user,
+        room=academic_setup['room_class'],
+        session_date=date(2026, 11, 10),
+        start_time=time(10, 0),
+        end_time=time(11, 0),
+        status='SCHEDULED'
+    )
+
+    other_div = Division.objects.create(name='Division Unassigned', semester=academic_setup['semester'])
+    other_student = Student.objects.create(
+        prn='23060361249999',
+        roll_number='UN-01',
+        full_name='Unassigned Student',
+        official_email='unassigned.student@gcoek.ac.in',
+        division=other_div
+    )
+
+    # 1. Division summary for unassigned division -> 403
+    resp_sum = auth_client_faculty.get(f'/api/v1/attendance/divisions/{other_div.id}/summary/')
+    assert resp_sum.status_code == 403
+    assert resp_sum.data['error']['code'] == 'PERMISSION_DENIED'
+
+    # 2. Student metric for student in unassigned division -> 403
+    resp_met = auth_client_faculty.get(f'/api/v1/attendance/students/{other_student.id}/metrics/')
+    assert resp_met.status_code == 403
+    assert resp_met.data['error']['code'] == 'PERMISSION_DENIED'
+
+    # 3. Accessing student in assigned division -> 200
+    assigned_student = academic_setup['students'][0]
+    resp_assigned = auth_client_faculty.get(f'/api/v1/attendance/students/{assigned_student.id}/metrics/')
+    assert resp_assigned.status_code == 200
+    assert resp_assigned.data['success'] is True
+
+
+@pytest.mark.django_db
+def test_hod_departmental_isolation_on_corrections_and_summaries(auth_client_hod, academic_setup, faculty_user):
+    """
+    NEW-02: Verify HOD cannot approve corrections or inspect division metrics
+    for divisions outside their academic department.
+    """
+    from datetime import date, time
+    from apps.academics.models import Department, Program, Semester, Division
+    from apps.timetable.models import LectureSession
+    from apps.attendance.models import AttendanceRecord, AttendanceSessionState
+    from apps.corrections.models import CorrectionRequest
+    from apps.students.models import Student
+
+    # Create foreign department
+    foreign_dept = Department.objects.create(name='Civil Engineering', code='CIVIL')
+    foreign_prog = Program.objects.create(name='B.Tech Civil', department=foreign_dept)
+    foreign_sem = Semester.objects.create(program=foreign_prog, academic_year=academic_setup['academic_year'], semester_number=3)
+    foreign_div = Division.objects.create(name='Div CE-A', semester=foreign_sem)
+    foreign_student = Student.objects.create(
+        prn='23060361248888',
+        roll_number='CE-01',
+        full_name='Civil Student',
+        official_email='civil.student@gcoek.ac.in',
+        division=foreign_div
+    )
+
+    foreign_session = LectureSession.objects.create(
+        division=foreign_div,
+        subject=academic_setup['subject_theory'],
+        faculty=faculty_user,
+        room=academic_setup['room_class'],
+        session_date=date(2026, 11, 14),
+        start_time=time(10, 0),
+        end_time=time(11, 0),
+        status='CONDUCTED'
+    )
+    rec = AttendanceRecord.objects.create(session=foreign_session, student=foreign_student, status='ABSENT', marked_by=faculty_user)
+    corr = CorrectionRequest.objects.create(
+        attendance_record=rec,
+        requested_by=faculty_user,
+        new_status='PRESENT',
+        reason='Foreign correction test'
+    )
+
+    # HOD review on foreign department correction -> 403 Forbidden
+    resp_rev = auth_client_hod.post(f'/api/v1/corrections/requests/{corr.id}/review/', {'approved': True, 'remarks': 'Denied'})
+    assert resp_rev.status_code == 403
+    assert resp_rev.data['error']['code'] == 'PERMISSION_DENIED'
+
+    # HOD division summary on foreign department division -> 403 Forbidden
+    resp_sum = auth_client_hod.get(f'/api/v1/attendance/divisions/{foreign_div.id}/summary/')
+    assert resp_sum.status_code == 403
+    assert resp_sum.data['error']['code'] == 'PERMISSION_DENIED'
+

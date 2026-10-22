@@ -126,12 +126,14 @@ class SubmitSessionAttendanceView(APIView):
             )
 
         try:
+            client_ip = request.META.get('REMOTE_ADDR', '')
             res = record_roster_attendance(
                 session=session,
                 records_data=data['records'],
                 user=request.user,
                 mode=data.get('mode', 'MODE_1_ALL_PRESENT'),
-                finalize=data.get('finalize', False)
+                finalize=data.get('finalize', False),
+                client_ip=client_ip
             )
             return Response(res, status=status.HTTP_200_OK)
         except ValueError as ve:
@@ -140,15 +142,31 @@ class SubmitSessionAttendanceView(APIView):
                 'error': {'code': 'VALIDATION_ERROR', 'message': str(ve)}
             }, status=status.HTTP_400_BAD_REQUEST)
 
+from apps.reports.views import check_and_get_division_for_user
+
 class StudentAttendanceMetricView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(responses={200: AttendanceCalculationSerializer})
     def get(self, request, student_id):
         try:
-            student = Student.objects.select_related('division').get(id=student_id)
+            student = Student.objects.select_related('division__semester__program').get(id=student_id)
         except Student.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Student not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        # Faculty boundary check: faculty can only view metrics of students in divisions they teach
+        user = request.user
+        if getattr(user, 'role', None) == 'FACULTY':
+            if not student.division_id:
+                return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'Student has no division assigned.'}}, status=status.HTTP_403_FORBIDDEN)
+            _, err_code = check_and_get_division_for_user(user, student.division_id)
+            if err_code:
+                return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance metrics for this student.'}}, status=status.HTTP_403_FORBIDDEN)
+        elif getattr(user, 'role', None) == 'HOD' and getattr(user, 'department_id', None):
+            # HOD can only view students within their academic department
+            student_dept_id = getattr(getattr(getattr(student.division, 'semester', None), 'program', None), 'department_id', None)
+            if student_dept_id and student_dept_id != user.department_id:
+                return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance metrics for students in another department.'}}, status=status.HTTP_403_FORBIDDEN)
 
         subject_id = request.query_params.get('subject_id')
         metrics = calculate_student_attendance(student, subject_id=int(subject_id) if subject_id else None)
@@ -173,6 +191,20 @@ class DivisionAttendanceSummaryView(APIView):
         }
     )
     def get(self, request, division_id):
+        # RBAC division boundary validation (NEW-01)
+        division, err_code = check_and_get_division_for_user(request.user, division_id)
+        if err_code == 'NOT_FOUND':
+            return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Division not found.'}}, status=status.HTTP_404_NOT_FOUND)
+        if err_code == 'PERMISSION_DENIED':
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance summary for this division.'}}, status=status.HTTP_403_FORBIDDEN)
+
+        # Departmental boundary validation for HODs
+        user = request.user
+        if getattr(user, 'role', None) == 'HOD' and getattr(user, 'department_id', None):
+            div_dept_id = getattr(getattr(division.semester, 'program', None), 'department_id', None)
+            if div_dept_id and div_dept_id != user.department_id:
+                return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance summary for another department.'}}, status=status.HTTP_403_FORBIDDEN)
+
         subject_id = request.query_params.get('subject_id')
         sub_id = int(subject_id) if subject_id else None
 

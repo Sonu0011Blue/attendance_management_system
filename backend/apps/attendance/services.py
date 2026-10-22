@@ -11,7 +11,8 @@ def record_roster_attendance(
     records_data: List[Dict[str, Any]],
     user,
     mode: str = 'MODE_1_ALL_PRESENT',
-    finalize: bool = False
+    finalize: bool = False,
+    client_ip: str = ""
 ) -> Dict[str, Any]:
     """
     Submits attendance records for a session and manages session state.
@@ -89,6 +90,19 @@ def record_roster_attendance(
                 session.status = 'CONDUCTED'
                 session.save(update_fields=['status', 'updated_at'])
 
+                # Log immutable audit entry for primary attendance finalization (NEW-03)
+                from apps.audit.services import log_audit_entry
+                log_audit_entry(
+                    actor=user,
+                    action_type='SESSION_FINALIZATION',
+                    entity_name='AttendanceSessionState',
+                    entity_id=session.id,
+                    old_values={'status': 'DRAFT'},
+                    new_values={'status': 'FINALIZED', 'total_marked': total_recorded, 'mode': mode},
+                    reason=f"Primary roster attendance finalized for session {session.id}",
+                    client_ip=client_ip
+                )
+
                 # Evaluate threshold warnings after the transaction safely commits
                 from apps.notifications.services import evaluate_threshold_for_division
                 div_ref = session.division
@@ -97,6 +111,18 @@ def record_roster_attendance(
         else:
             state.status = 'DRAFT'
             state.save(update_fields=['status', 'mode', 'updated_at'])
+
+            from apps.audit.services import log_audit_entry
+            log_audit_entry(
+                actor=user,
+                action_type='SESSION_DRAFT_SAVE',
+                entity_name='AttendanceSessionState',
+                entity_id=session.id,
+                old_values={'status': 'DRAFT'},
+                new_values={'status': 'DRAFT', 'total_marked': total_recorded, 'mode': mode},
+                reason=f"Primary roster attendance saved as draft for session {session.id}",
+                client_ip=client_ip
+            )
 
     return {
         'success': True,
@@ -119,24 +145,42 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     """
     division = student.division
 
-    # Base sessions conducted for this student's current division
-    if division:
+    # DivisionEnrollment history support (DATA-01):
+    enrollments = list(student.enrollments.select_related('division').all()) if hasattr(student, 'enrollments') else []
+    if enrollments:
+        enrollment_q = Q()
+        for enr in enrollments:
+            sub_q = Q(division=enr.division, session_date__gte=enr.start_date)
+            if enr.end_date:
+                sub_q &= Q(session_date__lte=enr.end_date)
+            enrollment_q |= sub_q
+
         base_sessions = LectureSession.objects.filter(
-            division=division,
+            enrollment_q,
             status='CONDUCTED'
         )
-        # Lineage resilience: also include historical conducted sessions from OTHER divisions
-        # where this student actually has an attendance record (prior to an administrative transfer)
+        # Ensure any recorded historical sessions outside the intervals are also preserved
         recorded_historical = LectureSession.objects.filter(
             attendance_records__student=student,
             status='CONDUCTED'
-        ).exclude(division=division)
+        ).exclude(id__in=base_sessions.values_list('id', flat=True))
     else:
-        base_sessions = LectureSession.objects.none()
-        recorded_historical = LectureSession.objects.filter(
-            attendance_records__student=student,
-            status='CONDUCTED'
-        )
+        # Base sessions conducted for this student's current division
+        if division:
+            base_sessions = LectureSession.objects.filter(
+                division=division,
+                status='CONDUCTED'
+            )
+            recorded_historical = LectureSession.objects.filter(
+                attendance_records__student=student,
+                status='CONDUCTED'
+            ).exclude(division=division)
+        else:
+            base_sessions = LectureSession.objects.none()
+            recorded_historical = LectureSession.objects.filter(
+                attendance_records__student=student,
+                status='CONDUCTED'
+            )
 
     if subject_id:
         base_sessions = base_sessions.filter(subject_id=subject_id)

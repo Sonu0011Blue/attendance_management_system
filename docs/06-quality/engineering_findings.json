@@ -22,10 +22,10 @@
       "SPECULATIVE": 0
     },
     "by_resolution_status": {
-      "FIXED": 4,
+      "FIXED": 8,
       "ALREADY_RESOLVED": 1,
       "VERIFIED_NOT_A_DEFECT": 2,
-      "DEFERRED": 22,
+      "DEFERRED": 18,
       "OPTIONAL_OUT_OF_SCOPE": 2,
       "BLOCKED": 0
     }
@@ -86,8 +86,8 @@
       "regression_test_requirements": "Test mid-semester division transitions across 3 consecutive divisions with partial session conduction.",
       "estimated_effort": "L",
       "dependencies_and_risks": "Requires schema migration and retrofitting calculate_student_attendance service.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Union query captures all sessions with explicit attendance records. Edge case only for sessions finalized without student record before transfer. Downgraded to P2. DivisionEnrollment model deferred to Phase 5."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. DivisionEnrollment model implemented in apps.students with interval tracking (start_date, end_date). calculate_student_attendance scopes session denominators strictly within active enrollment windows while preserving explicit historical attendance marks. Verified by test_division_enrollment_history_scopes_denominators."
     },
     {
       "id": "RELIAB-01",
@@ -517,8 +517,8 @@
       "regression_test_requirements": "Add automated tests in tests/test_rbac.py verifying that Faculty receives HTTP 403 Forbidden when requesting division summary or student metrics for an unassigned division.",
       "estimated_effort": "S",
       "dependencies_and_risks": "Low risk; strictly enforces existing institutional RBAC policy.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Confirmed P1 authorization defect. Must be remediated in Phase 1 before multi-department faculty access is provisioned."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. check_and_get_division_for_user applied to DivisionAttendanceSummaryView and StudentAttendanceMetricView, strictly enforcing division teaching assignment boundary for faculty and department isolation for HODs. Verified with negative and positive RBAC tests."
     },
     {
       "id": "NEW-02",
@@ -535,8 +535,8 @@
       "regression_test_requirements": "Add tests in tests/test_rbac.py verifying an HOD cannot approve corrections for divisions outside their department.",
       "estimated_effort": "XS",
       "dependencies_and_risks": "Low risk; aligns HOD permissions with departmental structure.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Confirmed P1 multi-tenancy defect. Must be remediated in Phase 1."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. ReviewCorrectionView and ListCorrectionRequestsView enforce department-level verification for HOD reviewers, preventing foreign department correction reviews. Verified by test_hod_departmental_isolation_on_corrections_and_summaries."
     },
     {
       "id": "NEW-03",
@@ -554,8 +554,8 @@
       "regression_test_requirements": "Verify AuditEntry creation upon attendance submission in tests/test_attendance.py.",
       "estimated_effort": "XS",
       "dependencies_and_risks": "Low risk; adds one audit table write per finalized session.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Confirmed P2 audit gap. Remediation scheduled for Phase 1."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. record_roster_attendance logs immutable AuditEntry for SESSION_FINALIZATION and SESSION_DRAFT_SAVE within the atomic transaction. Verified by test_primary_attendance_marking_emits_immutable_audit_entry."
     },
     {
       "id": "NEW-04",

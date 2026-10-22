@@ -5,7 +5,41 @@ from django.db import transaction
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from apps.academics.models import Division
-from .models import Student, StudentImportLog
+from .models import Student, StudentImportLog, DivisionEnrollment
+
+def enroll_student_in_division(student: Student, division: Division, start_date=None, academic_year=None) -> DivisionEnrollment:
+    """
+    DATA-01: Manages student division enrollment intervals for accurate statutory attendance calculations.
+    Closes any open enrollment for another division and opens a new interval.
+    """
+    from django.utils import timezone
+    effective_start = start_date or timezone.now().date()
+
+    # Check if student is already enrolled in this exact division with no end_date
+    current_enr = DivisionEnrollment.objects.filter(student=student, division=division, end_date__isnull=True).first()
+    if current_enr:
+        return current_enr
+
+    # Close prior active enrollments (day before effective transfer start)
+    import datetime
+    prior_end = effective_start - datetime.timedelta(days=1)
+    student.enrollments.filter(end_date__isnull=True).update(end_date=prior_end)
+
+    ay = academic_year
+    if not ay and hasattr(division, 'semester') and division.semester:
+        ay = getattr(division.semester, 'academic_year', None)
+
+    enr = DivisionEnrollment.objects.create(
+        student=student,
+        division=division,
+        academic_year=ay,
+        start_date=effective_start,
+        end_date=None
+    )
+    if student.division_id != division.id:
+        student.division = division
+        student.save(update_fields=['division', 'updated_at'])
+    return enr
 
 def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> Dict[str, Any]:
     """
@@ -117,8 +151,11 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None) -> 
 
             if created:
                 imported_count += 1
+                enroll_student_in_division(student, target_division)
             else:
                 updated_count += 1
+                if not student.enrollments.filter(division=target_division, end_date__isnull=True).exists():
+                    enroll_student_in_division(student, target_division)
 
         import_log.imported_count = imported_count
         import_log.updated_count = updated_count

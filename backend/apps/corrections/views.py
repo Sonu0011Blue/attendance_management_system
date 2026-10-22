@@ -60,11 +60,13 @@ class CorrectionRequestViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = CorrectionRequest.objects.all().select_related(
-            'attendance_record__student', 'attendance_record__session',
+            'attendance_record__student', 'attendance_record__session__division__semester__program',
             'requested_by', 'reviewed_by'
         )
         if user.role == 'FACULTY':
             return qs.filter(requested_by=user)
+        elif user.role == 'HOD' and user.department_id:
+            return qs.filter(attendance_record__session__division__semester__program__department_id=user.department_id)
         return qs
 
 class ReviewCorrectionView(APIView):
@@ -74,10 +76,20 @@ class ReviewCorrectionView(APIView):
     def post(self, request, pk):
         try:
             correction = CorrectionRequest.objects.select_related(
-                'attendance_record__session__division', 'attendance_record__session__subject'
+                'attendance_record__session__division__semester__program', 'attendance_record__session__subject'
             ).get(id=pk)
         except CorrectionRequest.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Correction request not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        # Departmental isolation for HODs (NEW-02)
+        if request.user.role == 'HOD' and request.user.department_id:
+            session = correction.attendance_record.session
+            session_dept_id = getattr(getattr(getattr(session.division, 'semester', None), 'program', None), 'department_id', None)
+            if session_dept_id and session_dept_id != request.user.department_id:
+                return Response({
+                    'success': False,
+                    'error': {'code': 'PERMISSION_DENIED', 'message': 'You cannot review correction requests for divisions outside your department.'}
+                }, status=status.HTTP_403_FORBIDDEN)
 
         serializer = ReviewCorrectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
