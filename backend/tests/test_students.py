@@ -100,6 +100,42 @@ def test_import_student_invalid_division_rejected_without_fallback(academic_setu
 
 
 @pytest.mark.django_db
+def test_student_csv_import_prn_duplicate_upsert(academic_setup, admin_user):
+    """
+    Verify that importing a student with an existing PRN updates the existing record
+    instead of throwing a duplicate key error or creating a duplicate row.
+    """
+    div = academic_setup['division']
+    initial_csv = (
+        "prn,roll_number,full_name,official_email,division,batch\n"
+        "23060361249999,IT-99,Initial Name,initial@college.edu,Division A,B1\n"
+    )
+    res1 = parse_student_file(io.BytesIO(initial_csv.encode('utf-8')), default_division_id=div.id, uploaded_by=admin_user)
+    assert res1['imported'] == 1
+    assert res1['updated'] == 0
+
+    student = Student.objects.get(prn="23060361249999")
+    assert student.full_name == "Initial Name"
+    assert student.batch == "B1"
+
+    update_csv = (
+        "prn,roll_number,full_name,official_email,division,batch\n"
+        "23060361249999,IT-99-UPDATED,Updated Name,updated@college.edu,Division A,B2\n"
+    )
+    res2 = parse_student_file(io.BytesIO(update_csv.encode('utf-8')), default_division_id=div.id, uploaded_by=admin_user)
+    assert res2['imported'] == 0
+    assert res2['updated'] == 1
+    assert res2['errors'] == 0
+
+    student.refresh_from_db()
+    assert student.full_name == "Updated Name"
+    assert student.roll_number == "IT-99-UPDATED"
+    assert student.official_email == "updated@college.edu"
+    assert student.batch == "B2"
+    assert Student.objects.filter(prn="23060361249999").count() == 1
+
+
+@pytest.mark.django_db
 def test_rollover_academic_year_promotes_students_and_archives_graduates(academic_setup):
     """
     TASK-P3-01: Academic Year rollover promotes active student cohorts to the next semester/division

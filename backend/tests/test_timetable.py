@@ -260,3 +260,288 @@ def test_generate_semester_sessions_command(academic_setup, faculty_user):
     output = out.getvalue()
     assert "2 session(s) instantiated" in output
     assert LectureSession.objects.filter(slot=slot).count() == 2
+
+    # Blackout date exclusion: exclude second Monday (2026-11-09 as college holiday)
+    LectureSession.objects.filter(slot=slot).delete()
+    out2 = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02',
+        end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_dates='2026-11-09',
+        stdout=out2
+    )
+    output2 = out2.getvalue()
+    assert "1 session(s) instantiated" in output2
+    assert "1 blackout date(s) excluded" in output2
+    assert LectureSession.objects.filter(slot=slot).count() == 1
+    assert not LectureSession.objects.filter(slot=slot, session_date='2026-11-09').exists()
+
+
+@pytest.mark.django_db
+def test_generate_sessions_multiple_comma_separated_dates(academic_setup, faculty_user):
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0, # Monday
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+    out = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_dates='2026-11-02, 2026-11-09',
+        stdout=out
+    )
+    assert LectureSession.objects.filter(slot=slot).count() == 0
+    assert "0 session(s) instantiated" in out.getvalue()
+    assert "2 blackout date(s) excluded" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_generate_sessions_exclusion_file_with_comments_and_blank_lines(academic_setup, faculty_user, tmp_path):
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0,
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+
+    holidays_file = tmp_path / "holidays.txt"
+    holidays_file.write_text(
+        "# Official College Holiday Schedule\n\n"
+        "2026-11-02\n"
+        "# Mid-term examination preparation\n"
+        "   \n"
+        "2026-11-09\n"
+        "# End of list\n",
+        encoding="utf-8"
+    )
+
+    out = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_file=str(holidays_file),
+        stdout=out
+    )
+    assert LectureSession.objects.filter(slot=slot).count() == 0
+    assert "2 blackout date(s) excluded" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_generate_sessions_invalid_date_format_in_exclude_dates(academic_setup):
+    from django.core.management import call_command, CommandError
+    ay = academic_setup['academic_year']
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command(
+            'generate_semester_sessions',
+            start_date='2026-11-02', end_date='2026-11-15',
+            academic_year_id=ay.id,
+            exclude_dates='not-a-date'
+        )
+    assert "Invalid date in --exclude-dates" in str(exc_info.value)
+
+
+@pytest.mark.django_db
+def test_generate_sessions_impossible_date_in_exclude_dates(academic_setup):
+    from django.core.management import call_command, CommandError
+    ay = academic_setup['academic_year']
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command(
+            'generate_semester_sessions',
+            start_date='2026-11-02', end_date='2026-11-15',
+            academic_year_id=ay.id,
+            exclude_dates='2026-13-01'
+        )
+    assert "Invalid date in --exclude-dates" in str(exc_info.value)
+
+
+@pytest.mark.django_db
+def test_generate_sessions_duplicate_exclusion_dates(academic_setup, faculty_user):
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0,
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+    out = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_dates='2026-11-09, 2026-11-09, 2026-11-09',
+        stdout=out
+    )
+    # 2026-11-02 is generated; 2026-11-09 is excluded once without error
+    assert LectureSession.objects.filter(slot=slot).count() == 1
+    assert "1 session(s) instantiated" in out.getvalue()
+    assert "1 blackout date(s) excluded" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_generate_sessions_empty_exclusion_file(academic_setup, faculty_user, tmp_path):
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0,
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+
+    empty_file = tmp_path / "empty_blackout.txt"
+    empty_file.write_text("", encoding="utf-8")
+
+    out = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_file=str(empty_file),
+        stdout=out
+    )
+    assert LectureSession.objects.filter(slot=slot).count() == 2
+    assert "2 session(s) instantiated" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_generate_sessions_missing_exclusion_file(academic_setup):
+    from django.core.management import call_command, CommandError
+    ay = academic_setup['academic_year']
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command(
+            'generate_semester_sessions',
+            start_date='2026-11-02', end_date='2026-11-15',
+            academic_year_id=ay.id,
+            exclude_file='non_existent_file_path_123.txt'
+        )
+    assert "Blackout dates file not found" in str(exc_info.value)
+
+
+@pytest.mark.django_db
+def test_generate_sessions_start_and_end_date_exclusion(academic_setup, faculty_user):
+    from django.core.management import call_command
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0,
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+
+    # 1. Start-date exclusion (2026-11-02 excluded)
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_dates='2026-11-02'
+    )
+    assert LectureSession.objects.filter(slot=slot).count() == 1
+    assert LectureSession.objects.filter(slot=slot).first().session_date == date(2026, 11, 9)
+
+    # Clean up
+    LectureSession.objects.filter(slot=slot).delete()
+
+    # 2. End-date exclusion (2026-11-09 excluded)
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-09',
+        academic_year_id=ay.id,
+        exclude_dates='2026-11-09'
+    )
+    assert LectureSession.objects.filter(slot=slot).count() == 1
+    assert LectureSession.objects.filter(slot=slot).first().session_date == date(2026, 11, 2)
+
+
+@pytest.mark.django_db
+def test_generate_sessions_repeated_execution_idempotency(academic_setup, faculty_user):
+    from django.core.management import call_command
+    from io import StringIO
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0,
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+
+    # Run 1
+    out1 = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        stdout=out1
+    )
+    assert "2 session(s) instantiated" in out1.getvalue()
+    assert LectureSession.objects.filter(slot=slot).count() == 2
+
+    # Run 2 (repeated)
+    out2 = StringIO()
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        stdout=out2
+    )
+    assert "0 session(s) instantiated" in out2.getvalue()
+    assert "2 existing session(s) skipped" in out2.getvalue()
+    assert LectureSession.objects.filter(slot=slot).count() == 2
+
+
+@pytest.mark.django_db
+def test_generate_sessions_preserves_existing_sessions_on_excluded_dates(academic_setup, faculty_user):
+    from django.core.management import call_command
+    from apps.timetable.models import TimetableSlot
+
+    ay = academic_setup['academic_year']
+    slot = TimetableSlot.objects.create(
+        academic_year=ay, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'], day_of_week=0,
+        start_time=time(9, 0), end_time=time(10, 0), session_type='THEORY', is_active=True
+    )
+
+    # Manually existing session on 2026-11-02
+    existing_sess = LectureSession.objects.create(
+        slot=slot, division=academic_setup['division'], subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'],
+        session_date=date(2026, 11, 2), start_time=time(9, 0), end_time=time(10, 0),
+        duration_minutes=60, session_type='THEORY', status='SCHEDULED'
+    )
+
+    # Run generation with 2026-11-02 in exclude-dates
+    call_command(
+        'generate_semester_sessions',
+        start_date='2026-11-02', end_date='2026-11-15',
+        academic_year_id=ay.id,
+        exclude_dates='2026-11-02'
+    )
+
+    # Pre-existing session on 2026-11-02 must be preserved untouched!
+    assert LectureSession.objects.filter(id=existing_sess.id).exists()
+    # And 2026-11-09 is created
+    assert LectureSession.objects.filter(slot=slot, session_date=date(2026, 11, 9)).exists()
+    assert LectureSession.objects.filter(slot=slot).count() == 2

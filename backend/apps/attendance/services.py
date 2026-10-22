@@ -110,29 +110,52 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     Server-authoritative attendance percentage calculation.
     Statutory rule: exactly 75.00% is compliant; < 75.00% is deficient.
     Cancelled sessions are excluded from both numerator and denominator.
+
+    Zero-session convention:
+    When total_conducted == 0 (e.g. semester just started or no conducted sessions exist yet),
+    overall_percentage, theory_percentage, and lab_percentage default to 100.00% and is_deficient is False.
+    This neutral default prevents penalizing or flagging newly enrolled students before classes take place.
+    Consumers should inspect total_conducted == 0 to distinguish 'no eligible sessions yet' from genuine 100% attendance.
     """
     division = student.division
 
-    # Sessions conducted for this division
-    base_sessions = LectureSession.objects.filter(
-        division=division,
-        status='CONDUCTED'
-    )
+    # Base sessions conducted for this student's current division
+    if division:
+        base_sessions = LectureSession.objects.filter(
+            division=division,
+            status='CONDUCTED'
+        )
+        # Lineage resilience: also include historical conducted sessions from OTHER divisions
+        # where this student actually has an attendance record (prior to an administrative transfer)
+        recorded_historical = LectureSession.objects.filter(
+            attendance_records__student=student,
+            status='CONDUCTED'
+        ).exclude(division=division)
+    else:
+        base_sessions = LectureSession.objects.none()
+        recorded_historical = LectureSession.objects.filter(
+            attendance_records__student=student,
+            status='CONDUCTED'
+        )
+
     if subject_id:
         base_sessions = base_sessions.filter(subject_id=subject_id)
+        recorded_historical = recorded_historical.filter(subject_id=subject_id)
 
-    # Theory sessions apply to entire division
-    theory_sessions = base_sessions.filter(session_type='THEORY')
+    # Theory sessions apply to current division plus recorded historical sessions from other divisions
+    theory_sessions = (base_sessions.filter(session_type='THEORY') | recorded_historical.filter(session_type='THEORY')).distinct()
     theory_conducted = theory_sessions.count()
 
-    # Lab sessions: only count lab sessions matching student's batch (or general lab if batch is empty)
+    # Lab sessions: count lab sessions matching student's batch in current division plus recorded historical lab sessions from other divisions,
+    # as well as any lab sessions in the current division where the student has an explicit attendance record (e.g. prior batch enrollment)
     student_batch = getattr(student, 'batch', '') or ''
     if student_batch:
-        lab_sessions = base_sessions.filter(session_type='LAB').filter(
-            Q(batch=student_batch) | Q(batch='')
+        div_lab_sessions = base_sessions.filter(session_type='LAB').filter(
+            Q(batch=student_batch) | Q(batch='') | Q(attendance_records__student=student)
         )
     else:
-        lab_sessions = base_sessions.filter(session_type='LAB')
+        div_lab_sessions = base_sessions.filter(session_type='LAB')
+    lab_sessions = (div_lab_sessions | recorded_historical.filter(session_type='LAB')).distinct()
     lab_conducted = lab_sessions.count()
 
     # Total conducted for this student is theory + their lab sessions

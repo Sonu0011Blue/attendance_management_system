@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Check, ChevronLeft, CloudOff, Loader, Lock, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, CloudOff, Loader, Lock, X } from 'lucide-react';
 import type { Mark, MarkMode } from '../../types';
 import { CLASSES, PERIODS } from '../../data/catalog';
 import { rosterFor } from '../../data/sessions';
@@ -165,6 +165,11 @@ export default function MarkAttendance() {
 
       <div className="flex-1 bg-surface md:mx-auto md:w-full md:max-w-3xl md:border-x md:border-line md:bg-white">
         <div className="space-y-3 px-3 pt-3 md:px-5 md:pt-5">
+          {session?.syncStatus === 'conflict' && (
+            <Banner tone="red" icon={<AlertTriangle className="h-5 w-5" />}>
+              <span className="font-semibold">Sync Conflict Detected</span> — {session.syncError || 'This session was modified on the server while offline. Your local draft has been safely retained.'}
+            </Banner>
+          )}
           {readOnly ? (
             <Banner tone="info" icon={<Lock className="h-4 w-4" />}
               action={session.status !== 'cancelled' && <ButtonLink size="sm" to={`/faculty/corrections?new=${session.id}`}>Request correction</ButtonLink>}>

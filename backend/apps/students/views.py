@@ -16,6 +16,37 @@ class StudentViewSet(viewsets.ModelViewSet):
     filterset_fields = ['division', 'status']
     search_fields = ['roll_number', 'full_name', 'prn']
 
+    def get_queryset(self):
+        user = getattr(self.request, 'user', None)
+        qs = Student.objects.all().select_related('division')
+
+        # Filter by query parameters
+        req = getattr(self, 'request', None)
+        if req:
+            div_param = req.query_params.get('division')
+            if div_param:
+                qs = qs.filter(division_id=div_param)
+            status_param = req.query_params.get('status')
+            if status_param:
+                qs = qs.filter(status=status_param)
+
+        if user and getattr(user, 'role', None) == 'FACULTY':
+            from apps.faculty.models import FacultyAssignment
+            from apps.timetable.models import LectureSession, TimetableSlot
+
+            assigned_div_ids = set(
+                FacultyAssignment.objects.filter(faculty=user).values_list('division_id', flat=True)
+            ) | set(
+                LectureSession.objects.filter(faculty=user).values_list('division_id', flat=True)
+            ) | set(
+                TimetableSlot.objects.filter(faculty=user).values_list('division_id', flat=True)
+            )
+            if assigned_div_ids:
+                return qs.filter(division_id__in=assigned_div_ids)
+            elif getattr(user, 'department', None):
+                return qs.filter(division__semester__program__department=user.department)
+        return qs
+
     def get_serializer_class(self):
         # Faculty receives privacy-protected classroom serializer (no full PRN)
         user = getattr(self.request, 'user', None)

@@ -17,11 +17,10 @@ openpyxl>=3.1.0
 PyJWT>=2.8.0
 python-dotenv>=1.0.0
 
-# Optional PostgreSQL driver for production
-# psycopg[binary]>=3.1.18
-
-# Production WSGI Server
-# gunicorn>=22.0.0
+# Production Database & WSGI Drivers
+psycopg2-binary>=2.9.9
+gunicorn>=22.0.0
+# whitenoise>=6.6.0  # Optional for standalone static file serving if not offloaded to Nginx reverse proxy
 
 # Testing
 pytest>=8.0.0

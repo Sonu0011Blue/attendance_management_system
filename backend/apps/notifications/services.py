@@ -68,6 +68,9 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
     for sub in subjects:
         for st in students:
             metrics = calculate_student_attendance(st, subject_id=sub.id)
+            if metrics['total_conducted'] == 0:
+                continue
+
             overall_pct = metrics['overall_percentage']
             is_deficient = overall_pct < threshold
 

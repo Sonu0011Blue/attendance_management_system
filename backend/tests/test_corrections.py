@@ -138,3 +138,38 @@ def test_submit_correction_api_by_session_and_student_id(auth_client_faculty, sa
     assert resp.data['correction']['status'] == 'AUTO_APPLIED'
     sample_record.refresh_from_db()
     assert sample_record.status == 'PRESENT'
+
+
+@pytest.mark.django_db
+def test_correction_approval_touches_lecture_session_updated_at(sample_record, faculty_user, hod_user):
+    """
+    Phase 7 / Gap finding: Verify that approving a correction request touches
+    the parent lecture_session.updated_at timestamp.
+    """
+    import time
+    session = sample_record.session
+    initial_updated_at = session.updated_at
+
+    sample_record.created_at = timezone.now() - timedelta(hours=48)
+    sample_record.save(update_fields=['created_at'])
+
+    req = submit_correction_request(
+        record=sample_record,
+        new_status='PRESENT',
+        reason="Administrative reconciliation after paper roster verification.",
+        user=faculty_user
+    )
+    assert req.status == 'PENDING'
+
+    # Ensure a measurable timestamp tick
+    time.sleep(0.05)
+
+    review_correction_request(
+        correction=req,
+        approved=True,
+        reviewer=hod_user,
+        remarks="Approved after physical audit."
+    )
+
+    session.refresh_from_db()
+    assert session.updated_at > initial_updated_at

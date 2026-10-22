@@ -258,3 +258,133 @@ def test_offline_sync_concurrency_race_returns_idempotent_result(scheduled_sessi
     assert AttendanceRecord.objects.filter(session=scheduled_session).count() == len(students)
     assert SyncIdempotencyLog.objects.filter(idempotency_key=key).count() == 1
     assert LectureTopic.objects.filter(session=scheduled_session).count() == 1
+
+
+@pytest.mark.django_db
+def test_offline_sync_http_401_anonymous_rejected_no_db_modification(api_client, scheduled_session, academic_setup):
+    """
+    1. HTTP 401 during sync: Anonymous request is rejected; no records or logs are created in DB.
+    """
+    from apps.attendance.models import AttendanceRecord
+    students = academic_setup['students']
+    records = [{'student_id': s.id, 'status': 'PRESENT'} for s in students]
+    key = str(uuid.uuid4())
+
+    resp = api_client.post('/api/v1/sync/attendance/', {
+        'idempotency_key': key,
+        'session_id': scheduled_session.id,
+        'records': records,
+        'finalize': True
+    }, format='json')
+
+    assert resp.status_code == 401
+    assert not SyncIdempotencyLog.objects.filter(idempotency_key=key).exists()
+    assert AttendanceRecord.objects.filter(session=scheduled_session).count() == 0
+
+
+@pytest.mark.django_db
+def test_offline_sync_http_409_conflict_on_finalized_session(auth_client_faculty, scheduled_session, academic_setup, faculty_user):
+    """
+    2. HTTP 409 conflict: Syncing to an already finalized session returns HTTP 409 with details.
+    """
+    from apps.attendance.models import AttendanceSessionState
+    state, _ = AttendanceSessionState.objects.get_or_create(session=scheduled_session)
+    state.status = 'FINALIZED'
+    state.save()
+
+    students = academic_setup['students']
+    records = [{'student_id': s.id, 'status': 'PRESENT'} for s in students]
+    key = str(uuid.uuid4())
+
+    resp = auth_client_faculty.post('/api/v1/sync/attendance/', {
+        'idempotency_key': key,
+        'session_id': scheduled_session.id,
+        'records': records,
+        'finalize': True
+    }, format='json')
+
+    assert resp.status_code == 409
+    assert resp.data['error']['code'] == 'SYNC_CONFLICT'
+    assert 'already been finalized' in resp.data['error']['message']
+
+
+@pytest.mark.django_db
+def test_offline_sync_cancelled_while_offline_returns_409_not_500(auth_client_faculty, scheduled_session, academic_setup, hod_user):
+    """
+    4. Session cancelled while offline returns 409 conflict, not 500 server error.
+    """
+    from apps.timetable.services import cancel_lecture_session
+    # HOD cancels session while faculty was offline marking attendance
+    cancel_lecture_session(scheduled_session, hod_user, reason="Emergency college closure")
+    scheduled_session.refresh_from_db()
+    assert scheduled_session.is_cancelled is True
+
+    students = academic_setup['students']
+    records = [{'student_id': s.id, 'status': 'PRESENT'} for s in students]
+    key = str(uuid.uuid4())
+
+    resp = auth_client_faculty.post('/api/v1/sync/attendance/', {
+        'idempotency_key': key,
+        'session_id': scheduled_session.id,
+        'records': records,
+        'finalize': True
+    }, format='json')
+
+    assert resp.status_code == 409
+    assert resp.data['error']['code'] == 'SYNC_CONFLICT'
+    assert 'cancelled' in resp.data['error']['message'].lower()
+
+
+@pytest.mark.django_db
+def test_offline_sync_partial_sync_batch_independence(auth_client_faculty, scheduled_session, academic_setup, faculty_user, hod_user):
+    """
+    6. Partial sync: If item 1 succeeds and item 2 fails (e.g. cancelled),
+    item 1 remains committed and is not rolled back.
+    """
+    from apps.attendance.models import AttendanceRecord, AttendanceSessionState
+    from apps.timetable.models import LectureSession
+    from apps.timetable.services import cancel_lecture_session
+
+    # Create session 2 for the same faculty
+    session_2 = LectureSession.objects.create(
+        division=academic_setup['division'],
+        subject=academic_setup['subject_theory'],
+        faculty=faculty_user,
+        room=academic_setup['room_class'],
+        session_date=date(2026, 10, 21),
+        start_time=time(11, 0),
+        end_time=time(12, 0),
+        status='SCHEDULED'
+    )
+    # Session 2 is cancelled by HOD
+    cancel_lecture_session(session_2, hod_user, reason="Guest lecture")
+
+    students = academic_setup['students']
+    records = [{'student_id': s.id, 'status': 'PRESENT'} for s in students]
+
+    # Item 1 syncs successfully
+    key1 = str(uuid.uuid4())
+    resp1 = auth_client_faculty.post('/api/v1/sync/attendance/', {
+        'idempotency_key': key1,
+        'session_id': scheduled_session.id,
+        'records': records,
+        'finalize': True
+    }, format='json')
+    assert resp1.status_code == 200
+    assert resp1.data['success'] is True
+
+    # Item 2 fails due to cancellation (409)
+    key2 = str(uuid.uuid4())
+    resp2 = auth_client_faculty.post('/api/v1/sync/attendance/', {
+        'idempotency_key': key2,
+        'session_id': session_2.id,
+        'records': records,
+        'finalize': True
+    }, format='json')
+    assert resp2.status_code == 409
+
+    # Verify Item 1 remains intact in database
+    scheduled_session.refresh_from_db()
+    assert scheduled_session.status == 'CONDUCTED'
+    assert AttendanceSessionState.objects.get(session=scheduled_session).status == 'FINALIZED'
+    assert AttendanceRecord.objects.filter(session=scheduled_session).count() == len(students)

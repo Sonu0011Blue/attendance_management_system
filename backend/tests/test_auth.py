@@ -139,3 +139,69 @@ def test_trusted_proxy_ip_handling_anti_spoofing(rf):
     # Case 2: Trusted reverse proxy (127.0.0.1 / Nginx) forwarding real client IP
     req_trusted = rf.get('/', REMOTE_ADDR='127.0.0.1', HTTP_X_FORWARDED_FOR='203.0.113.195, 10.0.0.1')
     assert get_client_ip(req_trusted) == '203.0.113.195' # Honored!
+
+
+@pytest.mark.django_db
+def test_clean_expired_tokens_command(faculty_user):
+    """
+    Tests that clean_expired_tokens management command purges expired UserTokens,
+    stale EmailOTPs, and old OTPRateLimits while preserving active/recent ones.
+    """
+    from datetime import timedelta
+    from io import StringIO
+    from django.core.management import call_command
+    from django.utils import timezone
+    from apps.accounts.models import UserToken, EmailOTP, OTPRateLimit
+
+    now = timezone.now()
+
+    # Create active and expired tokens
+    active_tok = UserToken.objects.create(key='active_token_123', user=faculty_user, expires_at=now + timedelta(days=10))
+    expired_tok = UserToken.objects.create(key='expired_token_456', user=faculty_user, expires_at=now - timedelta(days=1))
+
+    # Create recent and stale OTPs
+    recent_otp = EmailOTP.objects.create(
+        user=faculty_user, otp_hash='h1', salt='s1',
+        attempts_remaining=3, is_used=False,
+        expires_at=now + timedelta(minutes=5)
+    )
+    stale_otp = EmailOTP.objects.create(
+        user=faculty_user, otp_hash='h2', salt='s2',
+        attempts_remaining=0, is_used=True,
+        expires_at=now - timedelta(days=10)
+    )
+
+    # Create recent and old rate-limit entries
+    recent_rl = OTPRateLimit.objects.create(identifier='recent_user@gcoek.ac.in')
+    old_rl = OTPRateLimit.objects.create(identifier='old_user@gcoek.ac.in')
+    OTPRateLimit.objects.filter(pk=old_rl.pk).update(requested_at=now - timedelta(days=5))
+
+    # 1. Dry run should report counts without deleting
+    out_dry = StringIO()
+    call_command('clean_expired_tokens', dry_run=True, stdout=out_dry)
+    assert "[DRY-RUN]" in out_dry.getvalue()
+    assert UserToken.objects.filter(key=expired_tok.key).exists()
+    assert EmailOTP.objects.filter(pk=stale_otp.pk).exists()
+
+    # 2. Execution should delete expired and retain active
+    out_exec = StringIO()
+    call_command('clean_expired_tokens', stdout=out_exec)
+    val = out_exec.getvalue()
+    assert "Purged 1 expired token(s)" in val
+    assert "1 stale OTP(s)" in val
+
+    assert not UserToken.objects.filter(key=expired_tok.key).exists()
+    assert UserToken.objects.filter(key=active_tok.key).exists()
+    assert not EmailOTP.objects.filter(pk=stale_otp.pk).exists()
+    assert EmailOTP.objects.filter(pk=recent_otp.pk).exists()
+    assert not OTPRateLimit.objects.filter(pk=old_rl.pk).exists()
+    assert OTPRateLimit.objects.filter(pk=recent_rl.pk).exists()
+
+    # 3. Idempotent: repeated run should cleanly purge 0 records and leave active records intact
+    out_idem = StringIO()
+    call_command('clean_expired_tokens', stdout=out_idem)
+    val_idem = out_idem.getvalue()
+    assert "Purged 0 expired token(s)" in val_idem
+    assert "0 stale OTP(s)" in val_idem
+    assert UserToken.objects.filter(key=active_tok.key).exists()
+    assert EmailOTP.objects.filter(pk=recent_otp.pk).exists()

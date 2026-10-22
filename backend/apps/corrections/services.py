@@ -37,6 +37,7 @@ def submit_correction_request(
             orig_status = record.status
             record.status = new_status
             record.save(update_fields=['status', 'updated_at'])
+            record.session.save(update_fields=['updated_at'])
 
             req = CorrectionRequest.objects.create(
                 attendance_record=record,
@@ -101,6 +102,7 @@ def review_correction_request(
             orig_status = record.status
             record.status = correction.new_status
             record.save(update_fields=['status', 'updated_at'])
+            record.session.save(update_fields=['updated_at'])
 
             log_audit_entry(
                 actor=reviewer,

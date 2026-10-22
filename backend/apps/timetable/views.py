@@ -32,11 +32,22 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
         qs = LectureSession.objects.all().select_related(
             'division', 'subject', 'faculty', 'room', 'topic_log'
         )
-        if user and getattr(user, 'role', None) == 'FACULTY':
+        if self.action in ['list'] and user and getattr(user, 'role', None) == 'FACULTY':
             return qs.filter(faculty=user)
         return qs
 
+    def retrieve(self, request, *args, **kwargs):
+        session = self.get_object()
+        if request.user.role == 'FACULTY' and session.faculty != request.user:
+            return Response({
+                'success': False,
+                'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not assigned to this session.'}
+            }, status=status.HTTP_403_FORBIDDEN)
+        return super().retrieve(request, *args, **kwargs)
+
     def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsHODOrAdminRole()]
         return [IsFacultyOrHODOrAdminRole()]
 
     @extend_schema(request=CancelSessionSerializer, responses={200: dict, 400: dict, 403: dict})

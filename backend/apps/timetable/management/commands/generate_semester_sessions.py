@@ -35,6 +35,20 @@ class Command(BaseCommand):
             action='store_true',
             help='Simulate generation without writing records to the database'
         )
+        parser.add_argument(
+            '--exclude-dates',
+            type=str,
+            required=False,
+            default="",
+            help='Comma-separated holiday or blackout dates in YYYY-MM-DD format (e.g. 2026-11-01,2026-11-02)'
+        )
+        parser.add_argument(
+            '--exclude-file',
+            type=str,
+            required=False,
+            default="",
+            help='Path to a text file containing holiday or blackout dates in YYYY-MM-DD format (one per line)'
+        )
 
     def handle(self, *args, **options):
         try:
@@ -45,6 +59,31 @@ class Command(BaseCommand):
 
         if start_date > end_date:
             raise CommandError(f"Start date ({start_date}) cannot be after end date ({end_date}).")
+
+        exclude_dates = set()
+        raw_exclude = options.get('exclude_dates', '')
+        if raw_exclude:
+            for d_str in raw_exclude.split(','):
+                d_str = d_str.strip()
+                if d_str:
+                    try:
+                        exclude_dates.add(datetime.strptime(d_str, '%Y-%m-%d').date())
+                    except ValueError as ve:
+                        raise CommandError(f"Invalid date in --exclude-dates: '{d_str}'. Must be YYYY-MM-DD.")
+
+        exclude_file = options.get('exclude_file', '')
+        if exclude_file:
+            try:
+                with open(exclude_file, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith('#'):
+                            try:
+                                exclude_dates.add(datetime.strptime(line, '%Y-%m-%d').date())
+                            except ValueError:
+                                raise CommandError(f"Invalid date in --exclude-file: '{line}'. Must be YYYY-MM-DD.")
+            except FileNotFoundError:
+                raise CommandError(f"Blackout dates file not found: {exclude_file}")
 
         year_id = options.get('academic_year_id')
         if year_id:
@@ -69,6 +108,7 @@ class Command(BaseCommand):
         dry_run = options.get('dry_run', False)
         created_count = 0
         skipped_count = 0
+        blackout_skipped_count = 0
 
         curr = start_date
         total_days = (end_date - start_date).days + 1
@@ -76,6 +116,11 @@ class Command(BaseCommand):
         self.stdout.write(f"Generating sessions for {len(active_slots)} slots over {total_days} days ({start_date} to {end_date})...")
 
         while curr <= end_date:
+            if curr in exclude_dates:
+                blackout_skipped_count += 1
+                curr += timedelta(days=1)
+                continue
+
             weekday = curr.weekday() # 0 = Monday, 6 = Sunday
             matching_slots = [s for s in active_slots if s.day_of_week == weekday]
 
@@ -117,6 +162,6 @@ class Command(BaseCommand):
         mode_str = "[DRY-RUN] " if dry_run else ""
         self.stdout.write(
             self.style.SUCCESS(
-                f"{mode_str}Complete: {created_count} session(s) instantiated, {skipped_count} existing session(s) skipped."
+                f"{mode_str}Complete: {created_count} session(s) instantiated, {skipped_count} existing session(s) skipped, {blackout_skipped_count} blackout date(s) excluded."
             )
         )
