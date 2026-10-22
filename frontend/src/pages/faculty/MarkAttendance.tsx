@@ -222,7 +222,7 @@ export default function MarkAttendance() {
           {visible.map((s) => {
             const m = markOf(s.prn);
             return (
-              <li key={s.prn}>
+              <li key={s.prn} style={{ contentVisibility: 'auto', containIntrinsicSize: '68px' }}>
                 <button
                   type="button"
                   onClick={() => tap(s.prn)}

@@ -7,25 +7,21 @@ import { SEED_STUDENTS, computeStats, type StudentStat } from '../data/students'
 import { SEED_SLOTS } from '../data/timetable';
 import { EXTERNAL_SESSIONS, SEED_AUDIT, SEED_CORRECTIONS, seedSessions } from '../data/sessions';
 import { fmtDayMonth, hoursBetween, sessionStart } from '../lib/format';
-import { correctionsApi, syncApi, timetableApi, authApi, attendanceApi, clearAuth, getCurrentUser } from '../lib/api';
+import { correctionsApi, timetableApi, attendanceApi, getCurrentUser } from '../lib/api';
 import {
   savePendingOperation,
   getAllPendingOperations,
-  updateOperation,
-  deleteOperation,
   generateOperationId,
   withSyncLock,
-  clearOfflineDatabase,
   type PendingAttendanceOperation,
 } from '../lib/offlineStorage';
+import { useAuthSlice, AUDIT_ROLE } from './slices/authSlice';
+import { executeSyncOperation } from './slices/syncSlice';
 
 /**
  * Robust Client Store with Durable IndexedDB Persistence & Live DRF Sync.
  * Ensures attendance marks survive tab closures, page reloads, and network drops.
  */
-
-const ROLE_KEY = 'ams.role';
-const AUDIT_ROLE: Record<Role, AuditRole> = { faculty: 'Faculty', hod: 'HOD', admin: 'Admin' };
 
 // Gating of mock data: In production mode, prevent fabricated seeds from impersonating live institutional records
 const IS_DEV = import.meta.env.DEV;
@@ -41,31 +37,6 @@ function stamp(): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${TODAY}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-
-const readRole = (): Role | null => {
-  try {
-    const token = localStorage.getItem('ams.auth.token');
-    const user = getCurrentUser();
-    if (user && user.role) {
-      const r = user.role.toLowerCase() as Role;
-      if (r === 'faculty' || r === 'hod' || r === 'admin') {
-        return r;
-      }
-    }
-    // Only in development prototype mode allow unauthenticated mock role switching
-    if (ALLOW_DEMO_SEED) {
-      const r = localStorage.getItem(ROLE_KEY);
-      return r === 'faculty' || r === 'hod' || r === 'admin' ? r : null;
-    }
-    // In production mode, strictly reject any mock role without an authoritative token
-    if (!token) {
-      return null;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-};
 
 export const sessionLabel = (s: Pick<LectureSession, 'subject' | 'classKey' | 'date' | 'period'> & { batch?: string }) =>
   `${s.subject} · ${CLASSES[s.classKey].label}${s.batch ? ` · ${s.batch}` : ''} · ${fmtDayMonth(s.date)} ${PERIODS[s.period].start}`;
@@ -122,7 +93,7 @@ function toClassKey(name?: string): ClassKey {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<Role | null>(readRole);
+  const { role, signIn, signOut } = useAuthSlice(ALLOW_DEMO_SEED);
   const [students, setStudents] = useState<Student[]>(ALLOW_DEMO_SEED ? SEED_STUDENTS : []);
   const [slots, setSlots] = useState<Slot[]>(ALLOW_DEMO_SEED ? SEED_SLOTS : []);
   const [sessions, setSessions] = useState<LectureSession[]>(() =>
@@ -143,32 +114,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAudit((prev) => [{ id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: stamp(), actor, role: actorRole, action, entity, old, next }, ...prev]),
     [actor, actorRole],
   );
-
-  const signIn = useCallback((r: Role) => {
-    setRole(r);
-    try { localStorage.setItem(ROLE_KEY, r); } catch { /* storage unavailable */ }
-  }, []);
-  const signOut = useCallback(async (options?: { discardUnsynced?: boolean }): Promise<{ serverRevoked: boolean; error?: string }> => {
-    const user = getCurrentUser();
-    const currentUserEmail = user?.email;
-    let logoutResult: { ok: boolean; error?: string } = { ok: true };
-    try {
-      logoutResult = await authApi.logout();
-    } catch (e: any) {
-      clearAuth();
-      logoutResult = { ok: false, error: e?.message || 'Network unreachable' };
-    }
-    if (options?.discardUnsynced) {
-      try {
-        await clearOfflineDatabase(currentUserEmail);
-      } catch (e) {
-        console.warn('Could not clear offline database:', e);
-      }
-    }
-    setRole(null);
-    try { localStorage.removeItem(ROLE_KEY); } catch { /* storage unavailable */ }
-    return { serverRevoked: logoutResult.ok, error: logoutResult.error };
-  }, []);
 
   const patchSession = (id: string, patch: (s: LectureSession) => LectureSession) =>
     setSessions((prev) => prev.map((s) => (s.id === id ? patch(s) : s)));
@@ -403,110 +348,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (s) log(offline ? 'Draft saved (offline)' : 'Draft saved', sessionLabel(s), '—', `Draft · ${Object.values(marks).filter((m) => m !== 'unmarked').length} marked`);
   };
 
-  // Sync a single pending operation against the DRF backend
-  const syncSingleOperation = async (op: PendingAttendanceOperation): Promise<boolean> => {
-    try {
-      await updateOperation(op.operationId, { status: 'syncing', lastAttemptAt: stamp() });
-      patchSession(op.sessionId, (x) => ({ ...x, syncStatus: 'syncing' }));
-
-      const numericSessionId = Number(op.sessionId);
-      if (!numericSessionId || isNaN(numericSessionId) || numericSessionId <= 0) {
-        await updateOperation(op.operationId, {
-          status: 'failed',
-          lastErrorCategory: 'VALIDATION',
-          lastErrorMessage: `Invalid backend session ID "${op.sessionId}". Server requires an authoritative integer session ID.`,
-        });
-        patchSession(op.sessionId, (x) => ({
-          ...x,
-          pendingSync: true,
-          syncStatus: 'failed',
-          syncError: `Invalid session ID "${op.sessionId}".`,
-        }));
-        return false;
-      }
-      const res = await syncApi.syncAttendance({
-        idempotency_key: op.operationId,
-        session_id: numericSessionId,
-        records: op.records,
-        structured_topic: op.structured_topic,
-        finalize: op.finalize,
-        mode: op.mode,
-      });
-
-      if (res.ok && res.data && res.data.success) {
-        await deleteOperation(op.operationId);
-        patchSession(op.sessionId, (x) => ({
-          ...x,
-          pendingSync: false,
-          syncStatus: 'synced',
-          syncError: undefined,
-          draftSavedAt: stamp(),
-        }));
-        return true;
-      }
-
-      const err = res.error;
-      const errCode = err?.code || '';
-      const errDetails = (err?.details as Record<string, any>)?.error?.details || {};
-      const errMsg = err?.message || 'Sync failed.';
-
-      if (errCode === 'SYNC_CONFLICT' || errCode === 'HTTP_409') {
-        await updateOperation(op.operationId, {
-          status: 'conflict',
-          lastErrorCategory: 'CONFLICT',
-          lastErrorMessage: errMsg,
-          conflictDetails: errDetails,
-        });
-        patchSession(op.sessionId, (x) => ({
-          ...x,
-          pendingSync: true,
-          syncStatus: 'conflict',
-          syncError: errMsg,
-          conflictDetails: errDetails,
-        }));
-      } else if (errCode === 'HTTP_401') {
-        await updateOperation(op.operationId, {
-          status: 'failed',
-          lastErrorCategory: 'AUTH',
-          lastErrorMessage: 'Authentication token expired. Please re-authenticate.',
-        });
-        patchSession(op.sessionId, (x) => ({
-          ...x,
-          pendingSync: true,
-          syncStatus: 'failed',
-          syncError: 'Authentication expired.',
-        }));
-      } else {
-        await updateOperation(op.operationId, {
-          status: 'failed',
-          lastErrorCategory: 'NETWORK',
-          lastErrorMessage: errMsg,
-          retryCount: op.retryCount + 1,
-        });
-        patchSession(op.sessionId, (x) => ({
-          ...x,
-          pendingSync: true,
-          syncStatus: 'failed',
-          syncError: errMsg,
-        }));
-      }
-      return false;
-    } catch (unexpectedErr: any) {
-      await updateOperation(op.operationId, {
-        status: 'failed',
-        lastErrorCategory: 'NETWORK',
-        lastErrorMessage: unexpectedErr?.message || 'Network unreachable',
-        retryCount: op.retryCount + 1,
-      });
-      patchSession(op.sessionId, (x) => ({
-        ...x,
-        pendingSync: true,
-        syncStatus: 'failed',
-        syncError: unexpectedErr?.message || 'Network unreachable',
-      }));
-      return false;
-    }
-  };
+  // Sync a single pending operation against the DRF backend via syncSlice
+  const syncSingleOperation = (op: PendingAttendanceOperation): Promise<boolean> =>
+    executeSyncOperation(op, patchSession, stamp);
 
   // POST /api/v1/attendance/sessions/{id}/submit/
   // Guarantees durable IndexedDB persistence before presenting "Saved offline"
