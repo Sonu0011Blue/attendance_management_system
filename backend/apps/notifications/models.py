@@ -40,7 +40,8 @@ class NotificationOutbox(TimeStampedModel):
     STATUS_CHOICES = [
         ('PENDING', 'Pending Transmission'),
         ('SENT', 'Transmitted Successfully'),
-        ('FAILED', 'Transmission Failed'),
+        ('FAILED', 'Transmission Failed (Retrying)'),
+        ('FAILED_PERMANENT', 'Permanently Failed / Dead-Letter'),
     ]
 
     recipient_email = models.EmailField(db_index=True)

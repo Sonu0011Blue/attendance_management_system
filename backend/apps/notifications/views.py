@@ -1,3 +1,4 @@
+from django.db import models
 from rest_framework import viewsets, permissions, status, serializers
 from rest_framework.decorators import action
 from rest_framework.views import APIView
@@ -20,7 +21,9 @@ class NotificationOutboxViewSet(viewsets.ReadOnlyModelViewSet):
         """
         NEW-04: Returns notifications that have exhausted all retry attempts and failed permanently.
         """
-        exhausted = NotificationOutbox.objects.filter(status='FAILED', retry_count__gte=3).order_by('-updated_at')
+        exhausted = NotificationOutbox.objects.filter(
+            models.Q(status='FAILED_PERMANENT') | models.Q(status='FAILED', retry_count__gte=3)
+        ).order_by('-updated_at')
         page = self.paginate_queryset(exhausted)
         if page is not None:
             serializer = self.get_serializer(page, many=True)

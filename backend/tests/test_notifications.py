@@ -129,7 +129,7 @@ def test_notification_dead_letter_queue_and_endpoint(auth_client_admin, auth_cli
 
     outbox_item.refresh_from_db()
     assert outbox_item.retry_count == 3
-    assert outbox_item.status == 'FAILED'
+    assert outbox_item.status in ['FAILED', 'FAILED_PERMANENT']
     assert 'User unknown' in outbox_item.error_message
 
     # Test dead_letter endpoint: Admin has access
@@ -142,3 +142,39 @@ def test_notification_dead_letter_queue_and_endpoint(auth_client_admin, auth_cli
     # Faculty is forbidden (403) from dead_letter endpoint
     resp_fac = auth_client_faculty.get('/api/v1/notifications/outbox/dead_letter/')
     assert resp_fac.status_code == 403
+
+
+@pytest.mark.django_db
+def test_run_notification_worker_daemon_bounded_run(academic_setup):
+    """
+    PROD-OPS-01: Verify that run_notification_worker daemon executes bounded sweeps,
+    processes outbox records, and terminates cleanly when max_iterations is reached.
+    """
+    from django.core.management import call_command
+    from io import StringIO
+    student = academic_setup['students'][0]
+
+    NotificationOutbox.objects.create(
+        recipient_email=student.official_email,
+        student=student,
+        subject_line="Worker Test Alert",
+        body_text="Worker Test Body",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PENDING'
+    )
+
+    out = StringIO()
+    call_command(
+        'run_notification_worker',
+        poll_interval=1,
+        batch_size=10,
+        max_retries=3,
+        max_iterations=1,
+        stdout=out
+    )
+    output = out.getvalue()
+    assert "Starting AMS Notification Worker" in output
+    assert "Dispatched 1 notification(s)" in output
+    assert "AMS Notification Worker cleanly stopped." in output
+    assert NotificationOutbox.objects.filter(status='SENT').count() == 1
+

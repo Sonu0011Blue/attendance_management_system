@@ -1,0 +1,22 @@
+[Unit]
+Description=AMS Background Notification Worker (GCOE Kolhapur)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=amsuser
+Group=amsgroup
+WorkingDirectory=/app/backend
+ExecStart=/app/venv/bin/python manage.py run_notification_worker --poll-interval 15 --batch-size 100 --max-retries 3
+Restart=always
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ams-notification-worker
+Environment="DJANGO_SETTINGS_MODULE=config.settings"
+
+[Install]
+WantedBy=multi-user.target

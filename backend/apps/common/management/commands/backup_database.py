@@ -38,6 +38,17 @@ class Command(BaseCommand):
             action='store_true',
             help="Skip generating .sha256 checksum file."
         )
+        parser.add_argument(
+            '--encrypt',
+            action='store_true',
+            help="Encrypt backup file with AES-256-GCM (PROD-OPS-02)."
+        )
+        parser.add_argument(
+            '--passphrase',
+            type=str,
+            default=None,
+            help="Passphrase for AES-256-GCM encryption (or use BACKUP_ENCRYPTION_KEY env var)."
+        )
 
     def handle(self, *args, **options):
         db_conf = settings.DATABASES.get('default', {})
@@ -114,6 +125,19 @@ class Command(BaseCommand):
                 raise CommandError(f"pg_dump failed with error: {e.stderr}")
         else:
             raise CommandError(f"Unsupported database engine for backup: {engine}")
+
+        passphrase = options.get('passphrase') or os.getenv('BACKUP_ENCRYPTION_KEY') or os.getenv('BACKUP_GPG_PASSPHRASE')
+        should_encrypt = options.get('encrypt') or bool(passphrase)
+
+        if should_encrypt:
+            if not passphrase:
+                raise CommandError("Encryption requested but no passphrase provided via --passphrase or BACKUP_ENCRYPTION_KEY.")
+            from apps.common.crypto_backup import encrypt_backup_file
+            enc_file = target_file.with_name(target_file.name + '.enc')
+            self.stdout.write(f"🔒 Encrypting backup with AES-256-GCM to {enc_file}...")
+            encrypt_backup_file(target_file, enc_file, passphrase)
+            target_file.unlink()  # Remove unencrypted plain dump
+            target_file = enc_file
 
         checksum = compute_sha256(target_file)
         self.stdout.write(self.style.SUCCESS(f"Backup created: {target_file} ({target_file.stat().st_size} bytes)"))

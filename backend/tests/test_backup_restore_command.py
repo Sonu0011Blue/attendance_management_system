@@ -96,3 +96,74 @@ def test_restore_checksum_mismatch_fails(tmp_path, settings):
             input_file=str(backup_file),
             target_db=str(target_restored),
         )
+
+
+@pytest.mark.django_db
+def test_encrypted_backup_and_restore_roundtrip(tmp_path, settings):
+    """
+    PROD-OPS-02: Verify AES-256-GCM encrypted backup creation, checksumming,
+    tamper detection, and clean decryption restore roundtrip with synthetic data.
+    """
+    dummy_db = tmp_path / "enc_source.sqlite3"
+    conn = sqlite3.connect(str(dummy_db))
+    conn.execute("CREATE TABLE institutional_records (id INT PRIMARY KEY, title TEXT, secret_data TEXT);")
+    conn.execute("INSERT INTO institutional_records VALUES (1, 'Statutory Report 2026', 'CONFIDENTIAL_GRADE_DATA');")
+    conn.commit()
+    conn.close()
+
+    settings.DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': dummy_db,
+        }
+    }
+
+    backup_file = tmp_path / "secure_backup.dump"
+    passphrase = "InstituTional_Str0ng_Secret_Passphrase_2026!"
+
+    # 1. Create encrypted backup
+    call_command(
+        'backup_database',
+        output_file=str(backup_file),
+        encrypt=True,
+        passphrase=passphrase
+    )
+
+    enc_file = tmp_path / "secure_backup.dump.enc"
+    assert enc_file.exists()
+    assert not backup_file.exists(), "Unencrypted plain dump must be purged after encryption"
+
+    # Verify that reading directly as SQLite fails (it's encrypted binary)
+    with pytest.raises(sqlite3.DatabaseError):
+        test_conn = sqlite3.connect(str(enc_file))
+        test_conn.execute("SELECT * FROM institutional_records;")
+
+    # 2. Test restore with wrong passphrase fails
+    target_restored = tmp_path / "restored_fail.sqlite3"
+    with pytest.raises(CommandError, match="Decryption failed"):
+        call_command(
+            'restore_database',
+            input_file=str(enc_file),
+            target_db=str(target_restored),
+            passphrase="WRONG_PASSPHRASE"
+        )
+
+    # 3. Test restore with correct passphrase succeeds
+    target_success = tmp_path / "restored_success.sqlite3"
+    call_command(
+        'restore_database',
+        input_file=str(enc_file),
+        target_db=str(target_success),
+        passphrase=passphrase
+    )
+
+    # Verify recovered data
+    res_conn = sqlite3.connect(str(target_success))
+    cursor = res_conn.cursor()
+    cursor.execute("SELECT title, secret_data FROM institutional_records WHERE id=1;")
+    row = cursor.fetchone()
+    res_conn.close()
+    assert row is not None
+    assert row[0] == 'Statutory Report 2026'
+    assert row[1] == 'CONFIDENTIAL_GRADE_DATA'
+
