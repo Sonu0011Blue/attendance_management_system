@@ -1,0 +1,617 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "audit_version": "1.1.0",
+  "audit_date": "2026-10-22",
+  "independent_review_date": "2026-10-22",
+  "repository": "Sonu0011Blue/attendance_management_system",
+  "target_branch": "main",
+  "baseline_commit": "839e081",
+  "summary": {
+    "total_findings": 31,
+    "by_severity": {
+      "P0": 0,
+      "P1": 6,
+      "P2": 15,
+      "P3": 8,
+      "P4": 2
+    },
+    "by_confidence": {
+      "CONFIRMED": 26,
+      "STRONGLY INDICATED": 5,
+      "NEEDS RUNTIME VERIFICATION": 0,
+      "SPECULATIVE": 0
+    },
+    "by_resolution_status": {
+      "FIXED": 4,
+      "ALREADY_RESOLVED": 1,
+      "VERIFIED_NOT_A_DEFECT": 2,
+      "DEFERRED": 22,
+      "OPTIONAL_OUT_OF_SCOPE": 2,
+      "BLOCKED": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "SEC-01",
+      "category": "Security and Privacy",
+      "title": "LocalStorage Bearer Token Storage Exposes Session to Potential XSS Exfiltration",
+      "severity": "P1",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "frontend/src/lib/api.ts",
+        "frontend/src/store/AppStore.tsx",
+        "backend/apps/accounts/views.py"
+      ],
+      "description": "API tokens returned by /api/v1/auth/otp/verify/ are stored in window.localStorage. Although current XSS mitigation headers (CSP, nosniff, DENY) and React JSX escaping are active, any third-party script or frontend dependency compromise can read localStorage tokens.",
+      "impact": "Session token compromise if an XSS vulnerability occurs in any client dependency or DOM injection pathway.",
+      "remediation": "Transition authentication tokens to HttpOnly, SameSite=Strict cookies with CSRF token protection, retaining localStorage only for non-sensitive UI settings.",
+      "regression_test_requirements": "Add automated test verifying cookie headers, SameSite flags, and CSRF token transmission on all mutating requests.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Requires updating frontend fetch credentials mode and backend CORS credentials allowlist.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "HttpOnly cookie migration is architecturally substantial. Deferred to Phase 1. Current risk is narrow given limited production dependencies."
+    },
+    {
+      "id": "SEC-02",
+      "category": "Security and Privacy",
+      "title": "Production Secret Key Must Be Injected via Environment Variables",
+      "severity": "P1",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/config/settings.py:12-18",
+        "docker-compose.staging.yml:33"
+      ],
+      "description": "Django settings fall back to a development secret key with prefix 'django-insecure-'. The codebase contains an explicit guard that raises ValueError if DEBUG=False and the secret key is insecure. However, production deployment scripts must ensure operators provide a cryptographically secure 50+ character key.",
+      "impact": "Application startup failure in production if SECRET_KEY is not explicitly set; security compromise if DEBUG is left True with default key.",
+      "remediation": "Include a strict .env check in deployment startup scripts and docker entrypoint to fail fast if SECRET_KEY is omitted.",
+      "regression_test_requirements": "Verify check_deploy and settings test when DEBUG=False without custom key.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None. Low risk.",
+      "resolution_status": "ALREADY_RESOLVED",
+      "resolution_notes": "settings.py raises ValueError when DEBUG=False and SECRET_KEY starts with django-insecure-. Verified in source."
+    },
+    {
+      "id": "DATA-01",
+      "category": "Database Design and Data Integrity",
+      "title": "Lack of Explicit DivisionEnrollmentHistory Table for Academic Division Transfers",
+      "severity": "P1",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/students/models.py:Student",
+        "backend/apps/attendance/services.py:calculate_student_attendance"
+      ],
+      "description": "When a student changes divisions mid-semester, the system updates student.division directly. The attendance calculation uses a union query on attendance_records to preserve prior records. However, if a student transfers but had unrecorded sessions or absences before transferring, the historical enrollment dates are not recorded in a dedicated join model.",
+      "impact": "If sessions were conducted during the student's prior enrollment period where attendance was not taken, the denominator might under-count prior eligible sessions.",
+      "remediation": "Create a DivisionEnrollment model tracking student, division, academic_year, start_date, and end_date to provide authoritative historical denominator scoping.",
+      "regression_test_requirements": "Test mid-semester division transitions across 3 consecutive divisions with partial session conduction.",
+      "estimated_effort": "L",
+      "dependencies_and_risks": "Requires schema migration and retrofitting calculate_student_attendance service.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Union query captures all sessions with explicit attendance records. Edge case only for sessions finalized without student record before transfer. Downgraded to P2. DivisionEnrollment model deferred to Phase 5."
+    },
+    {
+      "id": "RELIAB-01",
+      "category": "Reliability and Failure Recovery",
+      "title": "Offline Attendance Sync Defaulting to First-Write-Wins on Concurrent Submissions",
+      "severity": "P1",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/synchronization/services.py:process_offline_sync",
+        "frontend/src/store/AppStore.tsx:syncSingleOperation"
+      ],
+      "description": "When two faculty members mark attendance for the same session offline (e.g. co-teachers or substitution), the first to sync succeeds and finalizes the session. The second sync returns HTTP 409 Conflict. While 409 prevents corruption, the second user's local draft remains in conflict state without an automated three-way merge UI.",
+      "impact": "Secondary faculty must manually review conflict and submit a formal correction request via HOD workflow.",
+      "remediation": "Provide an interactive conflict reconciliation modal in the frontend displaying side-by-side roster differences with option to merge marks before final submission.",
+      "regression_test_requirements": "E2E browser test simulating concurrent offline submissions from two browser tabs.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Frontend UX work in OfflineSyncQueue component.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P1. 409 conflict correctly returned and local draft preserved in IndexedDB. Three-way merge UI deferred to Phase 4."
+    },
+    {
+      "id": "TEST-01",
+      "category": "Testing Quality and Test Gaps",
+      "title": "Absence of Isolated Frontend Component and Unit Tests",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "frontend/package.json",
+        "frontend/src/components/"
+      ],
+      "description": "Frontend testing is limited to TypeScript static analysis (tsc --noEmit) and backend-driven Playwright browser tests. There is no Vitest or Jest setup for isolated React component testing, hook testing, or mock API testing.",
+      "impact": "Refactoring UI components or custom hooks risks subtle UI regressions that are only caught late in full-stack Playwright or manual testing.",
+      "remediation": "Install Vitest, @testing-library/react, and @testing-library/user-event in frontend/package.json; add test scripts for critical state and forms.",
+      "regression_test_requirements": "Add 20+ component unit tests for AttendanceGrid, OfflineQueue, and DeficiencyBadge.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Low risk; purely additive developer tooling.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P2. Vitest + React Testing Library addition deferred to Phase 2."
+    },
+    {
+      "id": "TEST-02",
+      "category": "Testing Quality and Test Gaps",
+      "title": "Playwright Browser Acceptance Tests Excluded from GitHub Actions CI Workflow",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        ".github/workflows/ci.yml:47",
+        "backend/tests/test_browser_acceptance.py"
+      ],
+      "description": "In .github/workflows/ci.yml, pytest is invoked with --ignore=tests/test_browser_acceptance.py --ignore=tests/test_live_browser_integration.py to avoid Playwright browser installation time in GitHub Actions runners.",
+      "impact": "Pull requests on GitHub CI do not execute real browser verification of the offline IndexedDB queue, 409 conflict handling, or role navigation.",
+      "remediation": "Add a dedicated ci-browser job in GitHub Actions with playwright install --with-deps chromium to run browser tests automatically on PRs to main.",
+      "regression_test_requirements": "Validate GitHub Actions execution with Playwright job enabled.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Slightly increases CI run time (by approx 90 seconds).",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Playwright CI matrix job deferred to Phase 2."
+    },
+    {
+      "id": "TEST-03",
+      "category": "Testing Quality and Test Gaps",
+      "title": "Absence of Python Code Coverage Tooling in Local Development Environment",
+      "severity": "P3",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "requirements.txt",
+        "backend/pytest.ini"
+      ],
+      "description": "pytest-cov and coverage.py are not installed in the python environment, precluding automated line and branch coverage metrics generation.",
+      "impact": "Engineers cannot automatically detect untested code branches during local test runs.",
+      "remediation": "Add pytest-cov to requirements.txt and configure [coverage:run] in pytest.ini with minimum branch coverage thresholds.",
+      "regression_test_requirements": "Run pytest --cov=apps --cov-report=term-missing.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "FIXED",
+      "resolution_notes": "pytest-cov>=4.1.0 added to requirements.txt. Coverage stanzas added to pytest.ini. Measured 86% line coverage."
+    },
+    {
+      "id": "ARCH-01",
+      "category": "Architecture and Software Design",
+      "title": "Directory Junction Symlink Resolution Rollup Build Warning/Error in Vite",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "frontend/vite.config.ts"
+      ],
+      "description": "When the project is accessed via a Windows directory junction or Unix symlink, Vite's Rollup bundler resolves paths to the canonical target, causing path mismatch errors when calculating relative chunk paths unless preserveSymlinks is explicitly set.",
+      "impact": "npm run build fails if invoked from inside a directory junction pointing to the workspace root.",
+      "remediation": "Add resolve: { preserveSymlinks: true } to frontend/vite.config.ts.",
+      "regression_test_requirements": "Build frontend from both canonical path and junction path.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "Low risk; standard Vite configuration.",
+      "resolution_status": "VERIFIED_NOT_A_DEFECT",
+      "resolution_notes": "Investigated and tested in isolation. The repository contains no internal directory junctions or symlinks; Vite builds cleanly and identically without preserveSymlinks. Setting was reverted to clean baseline."
+    },
+    {
+      "id": "ARCH-02",
+      "category": "Architecture and Software Design",
+      "title": "Monolithic Context Provider State Management in AppStore.tsx",
+      "severity": "P2",
+      "confidence": "STRONGLY INDICATED",
+      "affected_components": [
+        "frontend/src/store/AppStore.tsx"
+      ],
+      "description": "AppStore.tsx manages user authentication, offline sync queue, IndexedDB transactions, roster caching, and timetable queries within a single 500+ line React context.",
+      "impact": "Any state change (e.g. offline queue tick) triggers re-renders across consumers unless memoized; testing individual slices of state is cumbersome.",
+      "remediation": "Refactor AppStore into modular React contexts or a lightweight store (Zustand) separating AuthContext, AttendanceContext, and SyncContext.",
+      "regression_test_requirements": "Full E2E regression check of authentication, attendance marking, and offline sync.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Requires careful regression testing of all frontend pages.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P2 frontend refactoring. Deferred to Phase 3."
+    },
+    {
+      "id": "DATA-02",
+      "category": "Database Design and Data Integrity",
+      "title": "Student CSV Import Lacks Batch Chunking for High-Volume Roster Ingestion",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/students/services.py:import_students_from_csv"
+      ],
+      "description": "Student CSV import processes records row-by-row inside a transaction. While upsert logic prevents duplicates and invalid divisions are rejected, importing files with >5,000 students could hold a database lock for several seconds on SQLite or PostgreSQL.",
+      "impact": "Potential lock contention or request timeout during massive annual college admissions onboarding.",
+      "remediation": "Implement batching (e.g. chunk size 500) using bulk_create and bulk_update with update_conflicts=True on PostgreSQL.",
+      "regression_test_requirements": "Benchmark import with 10,000 synthetic rows under concurrent reads.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Low risk; bulk operations are well-supported in Django 5.x.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P2. bulk_create batch import deferred to Phase 4."
+    },
+    {
+      "id": "DATA-03",
+      "category": "Database Design and Data Integrity",
+      "title": "Database-Level Exclusion Constraints Absent for Faculty and Room Timetable Clashes",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/timetable/models.py:TimetableSlot",
+        "backend/apps/timetable/services.py:validate_slot_conflicts"
+      ],
+      "description": "Faculty and room double-booking prevention is enforced at the application layer in validate_slot_conflicts(). If concurrent transactions insert overlapping slots simultaneously, a race condition could permit conflicting timetable slots.",
+      "impact": "Faculty member or classroom could theoretically be double-booked during concurrent administrative timetable editing.",
+      "remediation": "In PostgreSQL, add an ExclusionConstraint using TSRANGE or btree_gist for (room, day_of_week, time_range) and (faculty, day_of_week, time_range).",
+      "regression_test_requirements": "Concurrent insertion test in PostgreSQL staging.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Exclusion constraints require PostgreSQL btree_gist extension and are not supported in SQLite.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Requires PostgreSQL btree_gist extension. Deferred to Phase 4 production infrastructure."
+    },
+    {
+      "id": "PERF-01",
+      "category": "Performance and Scalability",
+      "title": "Dynamic Statutory Attendance Aggregation Across Entire Lecture History",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/attendance/services.py:calculate_student_attendance",
+        "backend/apps/reports/services.py:generate_monthly_report_data"
+      ],
+      "description": "Every call to calculate_student_attendance issues aggregation queries across all historical conducted lectures. While reports optimize this with prefetch_related, querying metrics for an entire college (e.g. 3,000 students) on dashboard load would trigger significant database load.",
+      "impact": "Increased CPU and database query latency during peak semester-end dashboard access.",
+      "remediation": "Implement a materialized daily summary table (DailyAttendanceSummary) or caching of finalized attendance percentages.",
+      "regression_test_requirements": "Benchmark calculation runtime with 500,000 attendance records.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Requires cache invalidation when corrections are approved.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Materialized rollup requires background task infrastructure. Deferred to Phase 4."
+    },
+    {
+      "id": "RELIAB-02",
+      "category": "Reliability and Failure Recovery",
+      "title": "Notification Outbox Requires External Scheduler for Automatic Background Processing",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/notifications/management/commands/process_notification_outbox.py",
+        "backend/apps/notifications/services.py"
+      ],
+      "description": "Attendance deficiency alerts are written to the NotificationOutbox table with status PENDING. Dispatching these emails requires invoking process_notification_outbox management command or hitting the /api/v1/notifications/outbox/process/ endpoint. There is no built-in daemon or cron job configured in the default container.",
+      "impact": "Deficiency emails will remain in PENDING state indefinitely unless an external cron or scheduler triggers the worker.",
+      "remediation": "Add an OS cron job in deployment or a lightweight background scheduler container (e.g. Ofelia or APScheduler) to run the command hourly.",
+      "regression_test_requirements": "Test automated dispatch from outbox with mocked SMTP backend.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Requires adding a scheduler service to docker-compose.staging.yml.",
+      "resolution_status": "FIXED",
+      "resolution_notes": "notification-scheduler Ofelia container added to docker-compose.staging.yml. Scheduled @every 60m with no-overlap: true."
+    },
+    {
+      "id": "DEVOPS-01",
+      "category": "Deployment, DevOps, and CI/CD",
+      "title": "Hostinger Shared Hosting Incompatibility with AMS Architecture",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "deploy/nginx/staging.conf",
+        "docker-compose.staging.yml",
+        "backend/Dockerfile"
+      ],
+      "description": "Hostinger standard shared web hosting only supports Apache/PHP and does not support persistent Python WSGI daemons (Gunicorn), Docker containers, PostgreSQL 15, or background task runners.",
+      "impact": "Attempting to deploy the system to Hostinger shared hosting will fail completely.",
+      "remediation": "Mandate an unmanaged or managed Cloud VPS (e.g. Hostinger KVM VPS, DigitalOcean Droplet, AWS EC2) running Ubuntu 22.04/24.04 LTS.",
+      "regression_test_requirements": "Deploy via Docker Compose on standard Ubuntu Linux VPS.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Requires institutional procurement of VPS infrastructure.",
+      "resolution_status": "VERIFIED_NOT_A_DEFECT",
+      "resolution_notes": "Correct architectural constraint documented. Staging compose targets Linux VPS correctly."
+    },
+    {
+      "id": "CI-01",
+      "category": "Deployment, DevOps, and CI/CD",
+      "title": "GitHub Actions CI Omits Frontend Typechecking and Production Compilation",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        ".github/workflows/ci.yml"
+      ],
+      "description": "The CI workflow validates Python, Django, migrations, and codebase intelligence, but does not invoke npm run typecheck or npm run build for the React frontend.",
+      "impact": "TypeScript typing errors or broken JSX syntax could be merged into main without failing the GitHub Actions pull request gate.",
+      "remediation": "Add a frontend-ci job in .github/workflows/ci.yml running setup-node, npm ci, npm run typecheck, and npm run build.",
+      "regression_test_requirements": "Verify CI triggers and fails on deliberate TypeScript error.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "FIXED",
+      "resolution_notes": "frontend-build job added to .github/workflows/ci.yml. Runs npm ci, npm run typecheck, npm run build on Node.js 20 with lockfile caching."
+    },
+    {
+      "id": "CBINT-01",
+      "category": "Codebase Intelligence System",
+      "title": "Static AST Shotgun Analysis Classifies Dynamic Queryset Filters as Heuristic",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "scripts/codebase/shotgun.py",
+        "scripts/codebase/indexer.py"
+      ],
+      "description": "Django REST Framework ViewSets dynamically build querysets inside get_queryset() methods using request context. The static AST parser detects static model references accurately but labels dynamic filter dependencies as HEURISTIC with lower confidence score.",
+      "impact": "Shotgun impact analysis provides comprehensive entity coverage but flags some runtime query pathways with moderate confidence.",
+      "remediation": "Add custom DRF AST visitor to inspect get_queryset() return expressions and serializer_class attributes.",
+      "regression_test_requirements": "Run scripts/codebase/validate.py against all ViewSets.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Low risk; internal developer tooling improvement.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P2 internal tooling improvement. Deferred to Phase 3."
+    },
+    {
+      "id": "PROD-01",
+      "category": "Product Capabilities",
+      "title": "Absence of Student Attendance Grievance and Leave Application Portal",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/attendance/views.py",
+        "frontend/src/pages/StudentDashboard.tsx"
+      ],
+      "description": "Students can inspect their attendance percentage and deficiency warning status, but there is no mechanism for students to submit institutional leave applications (medical, sports, academic) or contest erroneous absences directly in the app.",
+      "impact": "Students must physically approach faculty or HOD for manual correction requests.",
+      "remediation": "Build a StudentGrievance model and UI workflow allowing students to attach medical certificates or OD forms for faculty/HOD verification.",
+      "regression_test_requirements": "Test grievance submission, approval, and automated attendance record recalculation.",
+      "estimated_effort": "L",
+      "dependencies_and_risks": "Requires institutional policy definition for permissible leave categories.",
+      "resolution_status": "OPTIONAL_OUT_OF_SCOPE",
+      "resolution_notes": "P2 product feature requiring college policy definition."
+    },
+    {
+      "id": "PROD-02",
+      "category": "Product Capabilities",
+      "title": "Attendance Correction Approval Window Does Not Account for Institutional Holidays",
+      "severity": "P3",
+      "confidence": "STRONGLY INDICATED",
+      "affected_components": [
+        "backend/apps/corrections/services.py:FACULTY_CORRECTION_WINDOW_HOURS"
+      ],
+      "description": "Faculty members can auto-correct attendance within 24 hours of session conduction. After 24 hours, HOD approval is mandatory. If attendance is marked on Friday afternoon, the 24-hour window expires on Saturday afternoon during the weekend.",
+      "impact": "Weekend and public holiday closures force faculty to seek formal HOD intervention for routine Monday morning corrections.",
+      "remediation": "Calculate the correction window using business working hours or institutional calendar blackout dates.",
+      "regression_test_requirements": "Test correction submission on Friday at 5 PM expiring Monday morning.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Requires integrating AcademicCalendar / TimetableBlackout dates into correction logic.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P3. Holiday-aware window requires timetable blackout calendar. Deferred to Phase 1.3."
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security and Privacy",
+      "title": "Spectacular OpenAPI Choice Set Collision Warnings for Status Enum Fields",
+      "severity": "P3",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/config/settings.py:152-158",
+        "apps/timetable/models.py",
+        "apps/attendance/models.py"
+      ],
+      "description": "Django deployment check produces drf_spectacular.W001 warnings because multiple domain models utilize status fields with different choice sets, resulting in auto-generated enum names such as StatusCecEnum and NewStatusEnum.",
+      "impact": "Cosmetic warning during deployment checks; does not affect runtime execution or API functionality.",
+      "remediation": "Add explicit mappings in SPECTACULAR_SETTINGS['ENUM_NAME_OVERRIDES'] for all domain status choices.",
+      "regression_test_requirements": "Run python manage.py check --deploy to verify 0 drf_spectacular warnings.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "FIXED",
+      "resolution_notes": "Inline ChoiceField in attendance/serializers.py and corrections/serializers.py updated to use AttendanceRecord.STATUS_CHOICES tuples. spectacular --validate exits 0 with 0 warnings."
+    },
+    {
+      "id": "DOC-01",
+      "category": "Documentation and Developer Workflow",
+      "title": "Legacy Documentation Mentions Outdated Test Counts from Earlier Milestones",
+      "severity": "P3",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "docs/01-requirements/",
+        "docs/05-development/"
+      ],
+      "description": "Historical documentation and previous audit summaries in earlier folders cite 110 or 116 tests, whereas the verified test suite has expanded to 131 tests.",
+      "impact": "Confusion for incoming developers regarding the true scope of the test suite.",
+      "remediation": "Consolidate documentation references to point to docs/06-quality/TESTING_AND_VALIDATION_AUDIT.md as the authoritative test registry.",
+      "regression_test_requirements": "Review documentation links.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "docs/06-quality/ designated as authoritative source. Legacy docs not modified to avoid reference breakage."
+    },
+    {
+      "id": "PERF-02",
+      "category": "Performance and Scalability",
+      "title": "Absence of HTTP Cache Headers for Static Master Data (Departments, Rooms)",
+      "severity": "P3",
+      "confidence": "STRONGLY INDICATED",
+      "affected_components": [
+        "backend/apps/academics/views.py",
+        "backend/apps/rooms/views.py"
+      ],
+      "description": "Academic master data (departments, programs, rooms) rarely changes during a semester. Currently, endpoints return Cache-Control: max-age=0, causing client apps to re-fetch identical data repeatedly.",
+      "impact": "Slightly higher API request volume on backend during initial app load.",
+      "remediation": "Add conditional HTTP ETag or Cache-Control headers (e.g. max-age=3600) to read-only master data endpoints.",
+      "regression_test_requirements": "Verify 304 Not Modified responses on subsequent GET requests.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P3. Cache-Control headers deferred to Phase 4."
+    },
+    {
+      "id": "PROD-03",
+      "category": "Product Capabilities",
+      "title": "Single Sign-On (SSO / OAuth2 / Google Workspace) Integration Absence",
+      "severity": "P4",
+      "confidence": "STRONGLY INDICATED",
+      "affected_components": [
+        "backend/apps/accounts/views.py"
+      ],
+      "description": "The current authentication mechanism is passwordless Email OTP. While secure and simple, modern colleges frequently use institutional Google Workspace or Microsoft 365 SAML/OAuth2 accounts.",
+      "impact": "Users must wait for OTP email delivery instead of single-click authentication.",
+      "remediation": "Implement django-allauth or custom OAuth2 callback for Google/Microsoft institutional email domains.",
+      "regression_test_requirements": "OAuth2 callback unit and mock tests.",
+      "estimated_effort": "M",
+      "dependencies_and_risks": "Optional future feature; non-blocking for staging.",
+      "resolution_status": "OPTIONAL_OUT_OF_SCOPE",
+      "resolution_notes": "P4 institutional SSO. Out of current scope."
+    },
+    {
+      "id": "DOC-02",
+      "category": "Documentation and Developer Workflow",
+      "title": "PostgreSQL Backup and Recovery Procedure Needs Dedicated Runbook",
+      "severity": "P4",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "docs/04-deployment/"
+      ],
+      "description": "While scripts/backup_ams.py exists and supports SQLite and PostgreSQL via pg_dump, a step-by-step disaster recovery runbook for non-technical college IT staff is not yet written.",
+      "impact": "Delays in recovery during emergency server migration or hardware crash.",
+      "remediation": "Create docs/04-deployment/DISASTER_RECOVERY_RUNBOOK.md with copy-paste commands for restore verification.",
+      "regression_test_requirements": "Dry-run verification of the runbook instructions on staging container.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P4 disaster recovery runbook. Deferred to Phase 0.2."
+    },
+    {
+      "id": "FE-01",
+      "category": "Frontend Performance and UX",
+      "title": "Large Student Rosters Rendered Without Virtualized Scrolling",
+      "severity": "P3",
+      "confidence": "STRONGLY INDICATED",
+      "affected_components": [
+        "frontend/src/pages/AttendanceMarking.tsx",
+        "frontend/src/components/attendance/StudentRosterTable.tsx"
+      ],
+      "description": "Rosters with 80+ students render full DOM elements for each row. On low-powered mobile devices or older faculty tablets, DOM manipulation during bulk marking can cause minor scroll latency.",
+      "impact": "Sub-optimal touch response on low-end mobile devices during rapid attendance marking.",
+      "remediation": "Integrate a lightweight virtualization library (@tanstack/react-virtual) for rosters exceeding 60 rows.",
+      "regression_test_requirements": "Verify rendering performance and DOM node count on 100+ student rosters.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P3 UX enhancement. Deferred to Phase 4."
+    },
+    {
+      "id": "DEP-01",
+      "category": "Supply Chain and Technical Debt",
+      "title": "Python Dependency Constraints and Lockfile Pinning",
+      "severity": "P3",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "requirements.txt"
+      ],
+      "description": "Dependencies utilize open upper bounds (Django>=5.0,<5.3, djangorestframework>=3.15.0). While modern and stable, production deployments require lockfile verification (pip-tools or poetry.lock) to guarantee 100% reproducible container builds across environments.",
+      "impact": "Potential minor upstream patch regression during automated container rebuilds.",
+      "remediation": "Generate requirements.lock with pinned SHA-256 hashes for production container builds.",
+      "regression_test_requirements": "Verify container build reproducibility using pinned lockfile.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "P3 dependency management. Deferred to Phase 4."
+    },
+    {
+      "id": "NEW-01",
+      "category": "Authorization and Access Control",
+      "title": "Missing Faculty Division Boundary Verification in Division Summary and Student Metrics Endpoints",
+      "severity": "P1",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/attendance/views.py:DivisionAttendanceSummaryView",
+        "backend/apps/attendance/views.py:StudentAttendanceMetricView"
+      ],
+      "description": "DivisionAttendanceSummaryView and StudentAttendanceMetricView only require permissions.IsAuthenticated without scoping division access for faculty.",
+      "impact": "Information disclosure across academic divisions; faculty can view student rosters and attendance deficiencies of divisions they do not teach.",
+      "remediation": "Apply check_and_get_division_for_user in DivisionAttendanceSummaryView and verify student division assignment against faculty teaching assignments in StudentAttendanceMetricView.",
+      "regression_test_requirements": "Add automated tests in tests/test_rbac.py verifying that Faculty receives HTTP 403 Forbidden when requesting division summary or student metrics for an unassigned division.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "Low risk; strictly enforces existing institutional RBAC policy.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Confirmed P1 authorization defect. Must be remediated in Phase 1 before multi-department faculty access is provisioned."
+    },
+    {
+      "id": "NEW-02",
+      "category": "Authorization and Multi-Tenancy",
+      "title": "HOD Correction Request Review View Lacks Departmental Isolation Check",
+      "severity": "P1",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/corrections/views.py:ReviewCorrectionView"
+      ],
+      "description": "ReviewCorrectionView enforces IsHODOrAdminRole at the view level, but does not verify whether the pending CorrectionRequest belongs to a division within the reviewing HOD academic department.",
+      "impact": "Cross-departmental administrative boundary violation; unauthorized HOD modification of foreign academic records.",
+      "remediation": "In ReviewCorrectionView.post, verify that if request.user.role == HOD, correction.attendance_record.session.division.semester.program.department == request.user.department.",
+      "regression_test_requirements": "Add tests in tests/test_rbac.py verifying an HOD cannot approve corrections for divisions outside their department.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "Low risk; aligns HOD permissions with departmental structure.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Confirmed P1 multi-tenancy defect. Must be remediated in Phase 1."
+    },
+    {
+      "id": "NEW-03",
+      "category": "Compliance and Auditability",
+      "title": "Primary Attendance Marking and Roster Submission Does Not Emit AuditEntry Records",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/attendance/views.py:SubmitSessionAttendanceView",
+        "backend/apps/attendance/services.py:record_roster_attendance"
+      ],
+      "description": "While corrections and offline sync emit immutable AuditEntry records, the primary real-time attendance marking endpoint does not call log_audit_entry.",
+      "impact": "Statutory audit gap for routine attendance marking; inability to verify original submission metadata in legal inquiries.",
+      "remediation": "Add log_audit_entry call inside record_roster_attendance when finalize=True or when initial marks are persisted.",
+      "regression_test_requirements": "Verify AuditEntry creation upon attendance submission in tests/test_attendance.py.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "Low risk; adds one audit table write per finalized session.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Confirmed P2 audit gap. Remediation scheduled for Phase 1."
+    },
+    {
+      "id": "NEW-04",
+      "category": "Operational Reliability and Scheduler",
+      "title": "Notification Outbox Worker Has No Dead-Letter Queue or Alerting for Exhausted Retries",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/notifications/services.py:process_outbox_queue",
+        "backend/apps/notifications/models.py:NotificationOutbox"
+      ],
+      "description": "When an outbox notification fails 3 consecutive times, process_outbox_queue marks it FAILED without dead-letter alerting or administrator notification.",
+      "impact": "Silent failure of legal statutory notifications if SMTP fails repeatedly for a student inbox.",
+      "remediation": "Add a management command or check in process_outbox_queue that logs a CRITICAL logger error or sends an admin summary when items reach max_retries.",
+      "regression_test_requirements": "Test dead-letter logging when max_retries is reached in tests/test_notifications.py.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Confirmed P2 operational defect. Remediation scheduled for Phase 2."
+    },
+    {
+      "id": "NEW-05",
+      "category": "Data Integrity and Bulk Ingestion",
+      "title": "Student CSV/Excel Ingestion Lacks Atomic Row Isolation and Pre-Validation Dry-Run",
+      "severity": "P2",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/apps/students/services.py:parse_student_file"
+      ],
+      "description": "parse_student_file runs inside a single transaction.atomic block. An unhandled exception rolls back the entire batch. There is also no dry-run parameter for pre-validation.",
+      "impact": "Operational friction during annual enrollment imports; administrators cannot preview validation errors without committing changes.",
+      "remediation": "Add dry_run=False parameter to parse_student_file and provide atomic savepoints or chunked sub-transactions for large imports.",
+      "regression_test_requirements": "Test dry_run mode in tests/test_students.py.",
+      "estimated_effort": "S",
+      "dependencies_and_risks": "None.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Confirmed P2 ingestion enhancement. Remediation scheduled for Phase 4."
+    },
+    {
+      "id": "NEW-06",
+      "category": "API Performance and DoS Protection",
+      "title": "Absence of DRF View-Level Rate Throttling on Public and Heavy Aggregation Endpoints",
+      "severity": "P3",
+      "confidence": "CONFIRMED",
+      "affected_components": [
+        "backend/config/settings.py:REST_FRAMEWORK",
+        "backend/apps/attendance/views.py:DivisionAttendanceSummaryView"
+      ],
+      "description": "REST_FRAMEWORK has no DEFAULT_THROTTLE_CLASSES or DEFAULT_THROTTLE_RATES configured. Heavy dynamic calculation endpoints can be requested in rapid loops without rate limiting.",
+      "impact": "Potential denial-of-service or database starvation during peak semester examination periods.",
+      "remediation": "Configure rest_framework.throttling.UserRateThrottle and AnonRateThrottle in settings.py with reasonable institutional limits.",
+      "regression_test_requirements": "Add throttle limit verification test in tests/test_attendance.py.",
+      "estimated_effort": "XS",
+      "dependencies_and_risks": "Low risk; standard DRF configuration.",
+      "resolution_status": "DEFERRED",
+      "resolution_notes": "Confirmed P3 operational security gap. Remediation scheduled for Phase 1."
+    }
+  ]
+}
