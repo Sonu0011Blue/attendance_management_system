@@ -10,6 +10,21 @@ jobs:
   validate-and-test:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: ams_ci_test
+          POSTGRES_USER: ams_user
+          POSTGRES_PASSWORD: ams_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
     - name: Checkout Code
       uses: actions/checkout@v4
@@ -29,7 +44,7 @@ jobs:
       run: |
         python scripts/codebase/validate.py
 
-    - name: Django System Checks
+    - name: Django System Checks & OpenAPI Schema Validation
       env:
         DEBUG: "True"
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
@@ -37,14 +52,24 @@ jobs:
         cd backend
         python manage.py check
         python manage.py makemigrations --check --dry-run
+        python manage.py spectacular --validate
 
-    - name: Run Backend Regression Suite
+    - name: Run Backend Regression Suite (SQLite in-memory)
       env:
         DEBUG: "True"
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
       run: |
         cd backend
         python -m pytest tests/ -q --ignore=tests/test_browser_acceptance.py --ignore=tests/test_live_browser_integration.py
+
+    - name: Run Timetable Concurrency & PostgreSQL Advisory Lock Suite
+      env:
+        DEBUG: "True"
+        SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
+        DATABASE_URL: "postgres://ams_user:ams_ci_password@localhost:5432/ams_ci_test"
+      run: |
+        cd backend
+        python -m pytest tests/test_timetable.py -v
 
   frontend-build:
     name: Frontend Typecheck, Unit Tests & Production Build
