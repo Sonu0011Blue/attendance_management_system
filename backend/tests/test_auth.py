@@ -205,3 +205,68 @@ def test_clean_expired_tokens_command(faculty_user):
     assert "0 stale OTP(s)" in val_idem
     assert UserToken.objects.filter(key=active_tok.key).exists()
     assert EmailOTP.objects.filter(pk=recent_otp.pk).exists()
+
+
+@pytest.mark.django_db
+def test_cookie_based_authentication_and_session_lifecycle(api_client, faculty_user):
+    """
+    SEC-01: Verify HttpOnly session cookie authentication lifecycle:
+    1. OTP verification sets ams_token cookie with HttpOnly=True and SameSite='Lax'.
+    2. Authenticated requests succeed using ONLY the cookie without any Authorization header.
+    3. Logout clears the cookie and revokes the token from the database.
+    """
+    known_otp = EmailOTP.create_for_user(faculty_user)
+
+    # 1. Verify OTP
+    verify_resp = api_client.post('/api/v1/auth/otp/verify/', {
+        'email': faculty_user.email,
+        'otp': known_otp
+    })
+    assert verify_resp.status_code == 200
+    assert 'ams_token' in verify_resp.cookies
+    cookie = verify_resp.cookies['ams_token']
+    assert cookie['httponly'] is True
+    assert cookie['samesite'].lower() == 'lax'
+    token_val = cookie.value
+
+    # 2. Access /api/v1/auth/me/ using ONLY the cookie (no Authorization header)
+    api_client.credentials()  # Clear any default auth headers
+    api_client.cookies['ams_token'] = token_val
+
+    me_resp = api_client.get('/api/v1/auth/me/')
+    assert me_resp.status_code == 200
+    assert me_resp.data['user']['email'] == faculty_user.email
+    assert me_resp.data['user']['role'] == 'FACULTY'
+
+    # 3. Logout revokes token and deletes cookie
+    logout_resp = api_client.post('/api/v1/auth/logout/')
+    assert logout_resp.status_code == 200
+    assert not UserToken.objects.filter(key=token_val).exists()
+    # Cookie should be expired / cleared
+    assert logout_resp.cookies['ams_token'].value == '' or logout_resp.cookies['ams_token']['max-age'] == 0
+
+
+@pytest.mark.django_db
+def test_cookie_csrf_protection_on_state_modifying_requests(faculty_user):
+    """
+    SEC-01: Verify CSRF defense enforcement on cookie-authenticated unsafe requests.
+    A state-changing request (POST) using cookie auth without a valid CSRF token is rejected.
+    """
+    from rest_framework.test import APIClient
+    token = UserToken.generate(faculty_user)
+
+    # Setup client with CSRF enforcement and cookie auth ONLY
+    client = APIClient(enforce_csrf_checks=True)
+    client.cookies['ams_token'] = token.key
+
+    # Direct POST without CSRF token must be rejected with 403 Forbidden
+    client_csrf = client.post('/api/v1/auth/logout/')
+    assert client_csrf.status_code == 403
+    assert 'CSRF' in str(client_csrf.data)
+
+    # Bearer token via Authorization header bypasses CSRF check (machine API client)
+    header_client = APIClient(enforce_csrf_checks=True)
+    header_client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.key}')
+    resp_header = header_client.post('/api/v1/auth/logout/')
+    assert resp_header.status_code == 200
+

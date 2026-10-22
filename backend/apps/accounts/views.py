@@ -69,11 +69,26 @@ class OTPVerifyView(APIView):
 
         if success and user:
             user_data = UserSerializer(user).data
-            return Response({
+            resp = Response({
                 'success': True,
                 'token': token_or_err,
                 'user': user_data
             }, status=status.HTTP_200_OK)
+
+            # SEC-01: Set HttpOnly, Secure, SameSite session cookie
+            # Supports modern browser SPA sessions protected against XSS token exfiltration
+            resp.set_cookie(
+                'ams_token',
+                token_or_err,
+                max_age=getattr(settings, 'AUTH_COOKIE_MAX_AGE', 60 * 60 * 24 * 30),
+                httponly=True,
+                secure=not settings.DEBUG,
+                samesite='Lax',
+                path='/'
+            )
+            from django.middleware.csrf import get_token
+            get_token(request)
+            return resp
         else:
             return Response({
                 'success': False,
@@ -111,7 +126,13 @@ class LogoutView(APIView):
     def post(self, request):
         if hasattr(request, 'auth') and isinstance(request.auth, UserToken):
             request.auth.delete()
-        return Response({'success': True, 'message': 'Logged out successfully.'})
+        elif 'ams_token' in request.COOKIES:
+            UserToken.objects.filter(key=request.COOKIES['ams_token']).delete()
+
+        resp = Response({'success': True, 'message': 'Logged out successfully.'})
+        # SEC-01: Clear the HttpOnly session cookie upon logout
+        resp.delete_cookie('ams_token', path='/')
+        return resp
 
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all().select_related('department')

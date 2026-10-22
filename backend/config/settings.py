@@ -13,8 +13,26 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-ams-college-2026-productio
 DEBUG = os.getenv('DEBUG', 'True') == 'True'
 ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost,testserver').split(',') if h.strip()]
 
-if not DEBUG and SECRET_KEY.startswith('django-insecure-'):
-    raise ValueError("Production Security Violation: A secure, unique SECRET_KEY must be provided via environment variable when DEBUG=False.")
+# PROD-ENV-01: Comprehensive Production Environment & Security Validation
+if not DEBUG:
+    INSECURE_KEY_PREFIXES = ('django-insecure-', 'change_me', 'your-secret-key')
+    if any(SECRET_KEY.startswith(prefix) for prefix in INSECURE_KEY_PREFIXES) or len(SECRET_KEY) < 50:
+        raise ValueError(
+            "Production Security Violation (PROD-ENV-01): A cryptographically strong, unique SECRET_KEY "
+            "with minimum length 50 must be configured via environment variable when DEBUG=False."
+        )
+
+    if not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
+        raise ValueError(
+            "Production Security Violation (PROD-ENV-01): ALLOWED_HOSTS cannot be empty or contain wildcard '*' "
+            "in production mode. Specify explicit institutional domain names."
+        )
+
+    cors_origins = [o.strip() for o in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
+    if '*' in cors_origins:
+        raise ValueError(
+            "Production Security Violation (PROD-ENV-01): CORS_ALLOWED_ORIGINS cannot contain wildcard '*' when DEBUG=False."
+        )
 
 
 # Custom User Model
@@ -51,6 +69,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'apps.common.logging_middleware.RequestCorrelationLoggingMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -213,3 +232,46 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
     SESSION_COOKIE_HTTPONLY = True
+
+# Structured Logging & Observability (IMPR-LOG-01)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {
+        'correlation_id': {
+            '()': 'apps.common.logging_middleware.SensitiveDataFilter',
+        },
+    },
+    'formatters': {
+        'structured': {
+            'format': '%(asctime)s [%(levelname)s] [%(correlation_id)s] %(name)s: %(message)s',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+        },
+        'simple': {
+            'format': '%(levelname)s %(message)s',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'structured',
+            'filters': ['correlation_id'],
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': os.getenv('DJANGO_LOG_LEVEL', 'INFO'),
+    },
+    'loggers': {
+        'django.request': {
+            'handlers': ['console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'apps': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}

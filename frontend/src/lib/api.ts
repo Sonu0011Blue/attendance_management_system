@@ -81,10 +81,22 @@ async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  // SEC-01: Attach CSRF token from cookie if available for secure cookie session requests
+  if (typeof document !== 'undefined' && document.cookie) {
+    const match = document.cookie.match(/(^|;)\s*csrftoken\s*=\s*([^;]+)/);
+    if (match && match[2] && !headers['X-CSRFToken']) {
+      headers['X-CSRFToken'] = decodeURIComponent(match[2]);
+    }
+  }
+
   const url = `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   try {
-    const res = await fetch(url, { ...options, headers });
+    const res = await fetch(url, {
+      ...options,
+      credentials: options.credentials || 'include',
+      headers,
+    });
     const json = await res.json().catch(() => null);
 
     if (!res.ok) {
