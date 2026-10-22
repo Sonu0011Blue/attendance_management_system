@@ -173,3 +173,29 @@ def test_correction_approval_touches_lecture_session_updated_at(sample_record, f
 
     session.refresh_from_db()
     assert session.updated_at > initial_updated_at
+
+
+@pytest.mark.django_db
+def test_faculty_correction_weekend_awareness(sample_record, faculty_user):
+    """
+    PROD-02: Verify that attendance marked on Friday afternoon maintains its 24-hour
+    faculty correction grace period across Saturday and Sunday to Monday morning.
+    """
+    from apps.corrections.services import calculate_working_hours_elapsed
+    import datetime
+
+    # Friday 2026-10-16 16:00:00 (4:00 PM)
+    fri_dt = timezone.make_aware(datetime.datetime(2026, 10, 16, 16, 0, 0))
+    # Monday 2026-10-19 10:00:00 (10:00 AM)
+    mon_dt = timezone.make_aware(datetime.datetime(2026, 10, 19, 10, 0, 0))
+
+    # Elapsed real time is 66 hours, but working hours must be 18 hours (8h on Fri + 10h on Mon = 18h)
+    working_hours = calculate_working_hours_elapsed(fri_dt, mon_dt)
+    assert working_hours == 18.0
+    assert working_hours <= 24.0
+
+    # Tuesday 2026-10-20 10:00:00 (10:00 AM) -> 42 working hours > 24
+    tue_dt = timezone.make_aware(datetime.datetime(2026, 10, 20, 10, 0, 0))
+    working_hours_tue = calculate_working_hours_elapsed(fri_dt, tue_dt)
+    assert working_hours_tue == 42.0
+    assert working_hours_tue > 24.0

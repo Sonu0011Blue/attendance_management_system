@@ -1,9 +1,45 @@
 from django.utils import timezone
 from django.db import transaction
 from django.conf import settings
+import datetime
 from apps.attendance.models import AttendanceRecord
 from apps.audit.services import log_audit_entry
 from .models import CorrectionRequest
+
+def calculate_working_hours_elapsed(start_dt, end_dt) -> float:
+    """
+    PROD-02: Calculates elapsed working hours excluding weekends (Saturday and Sunday).
+    Ensures that attendance marked on Friday afternoon has its 24-hour faculty correction
+    window preserved across the weekend until Monday.
+    """
+    if end_dt <= start_dt:
+        return 0.0
+
+    total_seconds = (end_dt - start_dt).total_seconds()
+    cur_date = start_dt.date()
+    end_date = end_dt.date()
+    weekend_seconds = 0.0
+
+    while cur_date <= end_date:
+        if cur_date.weekday() in (5, 6): # Saturday=5, Sunday=6
+            day_min = datetime.datetime.combine(cur_date, datetime.time.min)
+            day_max = datetime.datetime.combine(cur_date, datetime.time.max)
+            if timezone.is_aware(start_dt):
+                tz = timezone.get_current_timezone()
+                day_start = timezone.make_aware(day_min, tz)
+                day_end = timezone.make_aware(day_max, tz)
+            else:
+                day_start = day_min
+                day_end = day_max
+
+            overlap_start = max(start_dt, day_start)
+            overlap_end = min(end_dt, day_end)
+            if overlap_end > overlap_start:
+                weekend_seconds += (overlap_end - overlap_start).total_seconds()
+        cur_date += datetime.timedelta(days=1)
+
+    working_seconds = max(0.0, total_seconds - weekend_seconds)
+    return round(working_seconds / 3600.0, 2)
 
 def submit_correction_request(
     record: AttendanceRecord,
@@ -27,8 +63,8 @@ def submit_correction_request(
         raise ValueError("Target status is identical to current attendance status.")
 
     window_hours = getattr(settings, 'FACULTY_CORRECTION_WINDOW_HOURS', 24)
-    elapsed_seconds = (timezone.now() - record.created_at).total_seconds()
-    is_within_window = elapsed_seconds <= (window_hours * 3600)
+    elapsed_working_hours = calculate_working_hours_elapsed(record.created_at, timezone.now())
+    is_within_window = elapsed_working_hours <= window_hours
     is_author = (user == record.marked_by or user == record.session.faculty)
 
     with transaction.atomic():
