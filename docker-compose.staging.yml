@@ -29,22 +29,47 @@ services:
     environment:
       DJANGO_SETTINGS_MODULE: config.settings
       DEBUG: "False"
+      SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT:-False}
       SECRET_KEY: ${SECRET_KEY:-staging-secret-key-must-be-at-least-50-characters-long-in-prod}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-staging.college-ams.edu,backend,localhost,127.0.0.1}
       DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:-change_me_in_staging_secrets}@db:5432/${POSTGRES_DB:-ams_staging}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://staging.college-ams.edu}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://staging.college-ams.edu,http://localhost,http://127.0.0.1}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
       EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.smtp.EmailBackend}
-      EMAIL_HOST: ${EMAIL_HOST:-smtp.college-ams.edu}
+      EMAIL_HOST: ${EMAIL_HOST:-smtp.resend.com}
       EMAIL_PORT: ${EMAIL_PORT:-587}
-      EMAIL_USE_TLS: "True"
-      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-notifications@college-ams.edu}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-resend}
       EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
     volumes:
       - staging_static_data:/app/staticfiles
       - staging_media_data:/app/media
       - staging_backups:/app/backups
     expose:
       - "8000"
+    networks:
+      - ams-staging-net
+
+  # Notification scheduler — processes the outbox queue every 60 minutes.
+  # Uses Ofelia (lightweight Docker cron job scheduler) to invoke the Django
+  # management command without an external OS cron or Celery worker.
+  # RELIAB-02: Prevents attendance deficiency notifications from stalling when
+  # administrators do not configure a host-level cron job.
+  notification-scheduler:
+    image: mcuadros/ofelia:latest
+    container_name: ams-notification-scheduler
+    restart: unless-stopped
+    depends_on:
+      - backend
+    command: daemon --docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      ofelia.job-exec.process-outbox.schedule: "@every 60m"
+      ofelia.job-exec.process-outbox.container: "ams-staging-backend"
+      ofelia.job-exec.process-outbox.command: "python manage.py process_notification_outbox --batch-size 100"
+      ofelia.job-exec.process-outbox.no-overlap: "true"
     networks:
       - ams-staging-net
 
@@ -62,7 +87,6 @@ services:
       - ./frontend/dist:/usr/share/nginx/html:ro
       - staging_static_data:/var/www/static:ro
       - staging_media_data:/var/www/media:ro
-      - /etc/letsencrypt:/etc/letsencrypt:ro
     networks:
       - ams-staging-net
 

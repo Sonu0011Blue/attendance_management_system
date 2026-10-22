@@ -11,16 +11,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install minimal OS dependencies for psycopg2 and runtime health check
+# Install minimal OS dependencies for psycopg2, backup tools, and runtime health check
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libpq5 \
     libpq-dev \
+    postgresql-client \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
 # Install python dependencies
-COPY ../requirements.txt /app/requirements.txt
+COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
