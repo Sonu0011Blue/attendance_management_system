@@ -28,3 +28,10 @@ urlpatterns = [
     path('api/v1/notifications/', include('apps.notifications.urls')),
     path('api/v1/audit/', include('apps.audit.urls')),
 ]
+
+# Standard Uniform JSON Error Handlers for API Clients & External Proxies
+handler400 = 'apps.common.views.custom_bad_request_view'
+handler403 = 'apps.common.views.custom_permission_denied_view'
+handler404 = 'apps.common.views.custom_not_found_view'
+handler500 = 'apps.common.views.custom_server_error_view'
+
