@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, Check, ChevronLeft, CloudOff, Loader, Lock, X } from 'lucide-react';
 import type { Mark, MarkMode } from '../../types';
@@ -46,6 +47,9 @@ export default function MarkAttendance() {
   const [filter, setFilter] = useState<Filter>('all');
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  // FE-01: Virtual scroll container ref — useVirtualizer measures this element for visible-row calculation
+  const rosterContainerRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (session) {
       if (Object.keys(marks).length === 0 && Object.keys(session.marks).length > 0) {
@@ -60,31 +64,7 @@ export default function MarkAttendance() {
     }
   }, [session]);
 
-  if (loadingRoster && !session) {
-    return (
-      <div className="flex min-h-[50vh] flex-col items-center justify-center p-8">
-        <Loader className="h-8 w-8 animate-spin text-accent" />
-        <p className="mt-3 text-sm text-ink-700">Loading session roster from server...</p>
-      </div>
-    );
-  }
-
-  if (rosterError && !session) {
-    return (
-      <div className="p-8">
-        <Banner tone="red">{rosterError}</Banner>
-        <div className="mt-4">
-          <Link className="text-accent underline" to="/faculty">Back to today</Link>
-        </div>
-      </div>
-    );
-  }
-
-  if (!session) {
-    return <div className="p-8"><Empty>Session not found. <Link className="text-accent underline" to="/faculty">Back to today</Link></Empty></div>;
-  }
-
-  const readOnly = session.record === 'reviewed' || session.record === 'finalized' || session.status === 'cancelled';
+  const readOnly = session?.record === 'reviewed' || session?.record === 'finalized' || session?.status === 'cancelled';
   const markOf = (prn: string): Mark => marks[prn] ?? 'unmarked';
   const counts = roster.reduce((acc, s) => { acc[markOf(s.prn)]++; return acc; }, { present: 0, absent: 0, unmarked: 0 } as Record<Mark, number>);
   const target: Mark = mode === 'mode1' ? 'absent' : 'present';
@@ -116,6 +96,44 @@ export default function MarkAttendance() {
   const visible = roster.filter((s) =>
     (filter === 'all' || markOf(s.prn) === filter) &&
     (!q || s.name.toLowerCase().includes(q) || prn4(s.prn).includes(q)));
+
+  // FE-01: DOM windowing — only mounts visible rows in the DOM.
+  // Row height = 60px (min-h-[60px]) + 8px gap = 68px estimated row height.
+  // overscan=3 keeps 3 extra rows above/below the viewport.
+  // Hook must be called unconditionally before any early returns.
+  const rowVirtualizer = useVirtualizer({
+    count: visible.length,
+    getScrollElement: () => rosterContainerRef.current,
+    estimateSize: () => 68,
+    overscan: 3,
+  });
+
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const totalListHeight = rowVirtualizer.getTotalSize();
+
+  if (loadingRoster && !session) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center p-8">
+        <Loader className="h-8 w-8 animate-spin text-accent" />
+        <p className="mt-3 text-sm text-ink-700">Loading session roster from server...</p>
+      </div>
+    );
+  }
+
+  if (rosterError && !session) {
+    return (
+      <div className="p-8">
+        <Banner tone="red">{rosterError}</Banner>
+        <div className="mt-4">
+          <Link className="text-accent underline" to="/faculty">Back to today</Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <div className="p-8"><Empty>Session not found. <Link className="text-accent underline" to="/faculty">Back to today</Link></Empty></div>;
+  }
 
   const doSave = () => {
     saveDraft(session.id, { marks, mode, topic });
@@ -218,35 +236,76 @@ export default function MarkAttendance() {
           )}
         </div>
 
-        <ul className="space-y-2 px-3 pb-4 pt-2 md:px-5">
-          {visible.map((s) => {
-            const m = markOf(s.prn);
-            return (
-              <li key={s.prn} style={{ contentVisibility: 'auto', containIntrinsicSize: '68px' }}>
-                <button
-                  type="button"
-                  onClick={() => tap(s.prn)}
-                  disabled={readOnly}
-                  aria-pressed={m === target}
-                  className={cn('flex min-h-[60px] w-full items-center justify-between gap-3 rounded-md border px-4 text-left transition-colors',
-                    m === 'present' && 'border-[#CBE7D3] bg-ok-fill',
-                    m === 'absent' && 'border-[#F5C6C6] bg-bad-fill',
-                    m === 'unmarked' && 'border-dashed border-ink-400 bg-white',
-                    readOnly && 'cursor-default')}
-                >
-                  <span className="text-[15px] text-ink-900"><span className="font-bold tabular-nums">{prn4(s.prn)}</span> — {s.name}</span>
-                  <span className={cn('inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold',
-                    m === 'present' ? 'text-ok-text' : m === 'absent' ? 'text-bad-text' : 'text-ink-500')}>
-                    {m === 'present' && <Check className="h-4 w-4" />}
-                    {m === 'absent' && <X className="h-4 w-4" />}
-                    {m === 'present' ? 'Present' : m === 'absent' ? 'Absent' : 'Unmarked'}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {visible.length === 0 && <Card><Empty>No students match.</Empty></Card>}
-        </ul>
+        {/*
+          FE-01: DOM Virtualization — only visible rows are mounted in the DOM.
+          The container has a fixed max-height so the virtualizer can calculate visible items.
+          `totalListHeight` provides the scroll height; absolute-positioned items are rendered
+          at their computed virtual offsets. Attendance state (marks) lives in React state,
+          so off-screen rows preserve their selections even after being unmounted from the DOM.
+        */}
+        {visible.length === 0 ? (
+          <div className="px-3 pb-4 pt-2 md:px-5">
+            <Card><Empty>No students match.</Empty></Card>
+          </div>
+        ) : (
+          <div
+            ref={rosterContainerRef}
+            className="overflow-y-auto px-3 pb-4 pt-2 md:px-5"
+            style={{ maxHeight: 'calc(100vh - 380px)', minHeight: '200px' }}
+            role="list"
+            aria-label="Student attendance roster"
+          >
+            {/* Spacer div that establishes the full scroll height for all rows */}
+            <div style={{ height: `${totalListHeight}px`, position: 'relative' }}>
+              {virtualItems.map((virtualRow) => {
+                const s = visible[virtualRow.index];
+                const m = markOf(s.prn);
+                return (
+                  <div
+                    key={s.prn}
+                    role="listitem"
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: `${virtualRow.size}px`,
+                      transform: `translateY(${virtualRow.start}px)`,
+                      paddingBottom: '8px', /* reproduces space-y-2 gap between rows */
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => tap(s.prn)}
+                      disabled={readOnly}
+                      aria-pressed={m === target}
+                      aria-label={`${s.name} (${prn4(s.prn)}) — ${m === 'present' ? 'Present' : m === 'absent' ? 'Absent' : 'Unmarked'}`}
+                      className={cn(
+                        'flex min-h-[60px] w-full items-center justify-between gap-3 rounded-md border px-4 text-left transition-colors',
+                        m === 'present' && 'border-[#CBE7D3] bg-ok-fill',
+                        m === 'absent' && 'border-[#F5C6C6] bg-bad-fill',
+                        m === 'unmarked' && 'border-dashed border-ink-400 bg-white',
+                        readOnly && 'cursor-default',
+                      )}
+                    >
+                      <span className="text-[15px] text-ink-900">
+                        <span className="font-bold tabular-nums">{prn4(s.prn)}</span> — {s.name}
+                      </span>
+                      <span className={cn(
+                        'inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold',
+                        m === 'present' ? 'text-ok-text' : m === 'absent' ? 'text-bad-text' : 'text-ink-500',
+                      )}>
+                        {m === 'present' && <Check className="h-4 w-4" />}
+                        {m === 'absent' && <X className="h-4 w-4" />}
+                        {m === 'present' ? 'Present' : m === 'absent' ? 'Absent' : 'Unmarked'}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Action bar */}
