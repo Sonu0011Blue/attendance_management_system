@@ -101,6 +101,12 @@ class CodebaseIndexer:
 
                 methods = [m.name for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))]
                 class_calls, class_model_queries = self._extract_calls_and_queries(node)
+                
+                # CBINT-01: Custom AST inspector for DRF ViewSets dynamic querysets and serializer linkages
+                drf_models = self._inspect_drf_viewset(node)
+                if drf_models:
+                    class_model_queries = sorted(list(set(class_model_queries) | drf_models))
+
                 class_info = {
                     "name": node.name,
                     "bases": base_names,
@@ -312,6 +318,43 @@ class CodebaseIndexer:
                     elif isinstance(val, ast.Name):
                         model_queries.add(val.id)
         return sorted(list(calls)), sorted(list(model_queries))
+
+    def _inspect_drf_viewset(self, node: ast.ClassDef) -> Set[str]:
+        """
+        CBINT-01: Custom AST inspector for DRF ViewSets and Views.
+        Extracts models referenced in get_queryset() return expressions, queryset class attributes,
+        and serializer_class assignments.
+        """
+        models_found = set()
+        for item in node.body:
+            # 1. queryset = Model.objects...
+            if isinstance(item, ast.Assign):
+                for target in item.targets:
+                    if isinstance(target, ast.Name):
+                        if target.id == "queryset":
+                            for inner in ast.walk(item.value):
+                                if isinstance(inner, ast.Attribute) and inner.attr == "objects":
+                                    if isinstance(inner.value, ast.Name):
+                                        models_found.add(inner.value.id)
+                        elif target.id == "serializer_class":
+                            if isinstance(item.value, ast.Name) and item.value.id.endswith("Serializer"):
+                                possible_model = item.value.id[:-10]
+                                if possible_model:
+                                    models_found.add(possible_model)
+
+            # 2. def get_queryset(self): ... return Model.objects...
+            elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "get_queryset":
+                for inner in ast.walk(item):
+                    if isinstance(inner, ast.Return) and inner.value:
+                        for ret_node in ast.walk(inner.value):
+                            if isinstance(ret_node, ast.Attribute) and ret_node.attr == "objects":
+                                if isinstance(ret_node.value, ast.Name):
+                                    models_found.add(ret_node.value.id)
+                            elif isinstance(ret_node, ast.Call):
+                                if isinstance(ret_node.func, ast.Attribute) and isinstance(ret_node.func.value, ast.Name):
+                                    models_found.add(ret_node.func.value.id)
+
+        return models_found
 
     def _add_symbol(
         self,

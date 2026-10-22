@@ -330,8 +330,8 @@
       "regression_test_requirements": "Run scripts/codebase/validate.py against all ViewSets.",
       "estimated_effort": "S",
       "dependencies_and_risks": "Low risk; internal developer tooling improvement.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "P2 internal tooling improvement. Deferred to Phase 3."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Implemented custom DRF AST visitor _inspect_drf_viewset in scripts/codebase/indexer.py inspecting get_queryset() return expressions, queryset class attributes, and serializer_class bindings to statically resolve model linkages with full confidence."
     },
     {
       "id": "PROD-01",
@@ -498,8 +498,8 @@
       "regression_test_requirements": "Verify container build reproducibility using pinned lockfile.",
       "estimated_effort": "XS",
       "dependencies_and_risks": "None.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "P3 dependency management. Deferred to Phase 4."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Generated pinned requirements.lock with exact package versions for production/staging reproducibility. Updated backend/Dockerfile to install from requirements.lock when present."
     },
     {
       "id": "NEW-01",

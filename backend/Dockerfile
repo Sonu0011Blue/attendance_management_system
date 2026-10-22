@@ -20,10 +20,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Install python dependencies
-COPY requirements.txt /app/requirements.txt
+# Install python dependencies (supports pinned lockfile for reproducible builds)
+COPY requirements.txt requirements.lock* /app/
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    if [ -f /app/requirements.lock ]; then \
+        pip install --no-cache-dir -r /app/requirements.lock; \
+    else \
+        pip install --no-cache-dir -r /app/requirements.txt; \
+    fi
 
 # Remove build compilers to keep container surface attack surface minimal
 RUN apt-get purge -y --auto-remove gcc libpq-dev && \
