@@ -545,3 +545,53 @@ def test_generate_sessions_preserves_existing_sessions_on_excluded_dates(academi
     # And 2026-11-09 is created
     assert LectureSession.objects.filter(slot=slot, session_date=date(2026, 11, 9)).exists()
     assert LectureSession.objects.filter(slot=slot).count() == 2
+
+
+@pytest.mark.django_db
+def test_timetable_database_unique_constraints_prevent_double_booking(academic_setup, faculty_user, other_faculty_user):
+    """
+    DATA-03: Verify database-level UniqueConstraints physically reject race-condition
+    insertions of colliding sessions and timetable slots for faculty and rooms.
+    """
+    from django.db import transaction
+    from django.db.utils import IntegrityError
+    from apps.timetable.models import TimetableSlot
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    other_room = academic_setup['room_lab']
+    sess_date = date(2026, 12, 1)
+
+    # 1. Create first valid session
+    LectureSession.objects.create(
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        session_date=sess_date, start_time=time(10, 0), end_time=time(11, 0),
+        status='SCHEDULED'
+    )
+
+    # 2. Race condition: Attempt to insert second session for same faculty at same date & start_time
+    with transaction.atomic():
+        with pytest.raises(IntegrityError):
+            LectureSession.objects.create(
+                division=div, subject=sub, faculty=faculty_user, room=other_room,
+                session_date=sess_date, start_time=time(10, 0), end_time=time(11, 0),
+                status='SCHEDULED'
+            )
+
+    # 3. Race condition: Attempt to insert second session for same room at same date & start_time
+    with transaction.atomic():
+        with pytest.raises(IntegrityError):
+            LectureSession.objects.create(
+                division=div, subject=sub, faculty=other_faculty_user, room=room,
+                session_date=sess_date, start_time=time(10, 0), end_time=time(11, 0),
+                status='SCHEDULED'
+            )
+
+    # 4. Cancelled session does NOT violate constraint
+    cancelled_sess = LectureSession.objects.create(
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        session_date=sess_date, start_time=time(14, 0), end_time=time(15, 0),
+        status='CANCELLED'
+    )
+    assert cancelled_sess.id is not None
+

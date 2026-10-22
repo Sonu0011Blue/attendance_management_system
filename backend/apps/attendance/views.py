@@ -172,8 +172,11 @@ class StudentAttendanceMetricView(APIView):
         metrics = calculate_student_attendance(student, subject_id=int(subject_id) if subject_id else None)
         return Response({'success': True, 'metrics': metrics})
 
+from apps.common.throttling import HeavyAggregationThrottle
+
 class DivisionAttendanceSummaryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [HeavyAggregationThrottle]
 
     @extend_schema(
         responses={

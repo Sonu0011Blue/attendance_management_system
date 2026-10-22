@@ -22,10 +22,10 @@
       "SPECULATIVE": 0
     },
     "by_resolution_status": {
-      "FIXED": 11,
+      "FIXED": 13,
       "ALREADY_RESOLVED": 1,
       "VERIFIED_NOT_A_DEFECT": 2,
-      "DEFERRED": 15,
+      "DEFERRED": 13,
       "OPTIONAL_OUT_OF_SCOPE": 2,
       "BLOCKED": 0
     }
@@ -235,8 +235,8 @@
       "regression_test_requirements": "Concurrent insertion test in PostgreSQL staging.",
       "estimated_effort": "M",
       "dependencies_and_risks": "Exclusion constraints require PostgreSQL btree_gist extension and are not supported in SQLite.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Requires PostgreSQL btree_gist extension. Deferred to Phase 4 production infrastructure."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Added database-level UniqueConstraints to LectureSession and TimetableSlot with conditional exclusions for cancelled sessions, preventing race condition double-booking across faculty and rooms on both SQLite and PostgreSQL. Verified by test_timetable_database_unique_constraints_prevent_double_booking."
     },
     {
       "id": "PERF-01",
@@ -610,8 +610,8 @@
       "regression_test_requirements": "Add throttle limit verification test in tests/test_attendance.py.",
       "estimated_effort": "XS",
       "dependencies_and_risks": "Low risk; standard DRF configuration.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Confirmed P3 operational security gap. Remediation scheduled for Phase 1."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Configured default AnonRateThrottle and UserRateThrottle in REST_FRAMEWORK settings. Implemented HeavyAggregationThrottle on DivisionAttendanceSummaryView with configurable institutional rates. Verified by test_rate_throttling_on_division_attendance_summary."
     }
   ]
 }

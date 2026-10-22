@@ -382,3 +382,33 @@ def test_statutory_calculation_scopes_lab_sessions_to_batch(academic_setup, facu
     assert metrics_b2['lab_attended'] == 2
     assert metrics_b2['total_conducted'] == 4
     assert metrics_b2['overall_percentage'] == 100.00
+
+
+@pytest.mark.django_db
+def test_rate_throttling_on_division_attendance_summary(auth_client_faculty, academic_setup, faculty_user, settings):
+    """
+    NEW-06: Verify DRF rate throttling protects heavy aggregation endpoints.
+    When request rate exceeds the configured limit, DRF returns HTTP 429 Too Many Requests.
+    """
+    from datetime import date, time
+    from apps.timetable.models import LectureSession
+
+    div = academic_setup['division']
+    LectureSession.objects.create(
+        division=div, subject=academic_setup['subject_theory'],
+        faculty=faculty_user, room=academic_setup['room_class'],
+        session_date=date(2026, 11, 20), start_time=time(9, 0), end_time=time(10, 0),
+        status='SCHEDULED'
+    )
+
+    # Set rate to 3/minute for test verification
+    settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['heavy_aggregation'] = '3/minute'
+
+    responses = []
+    for _ in range(5):
+        resp = auth_client_faculty.get(f'/api/v1/attendance/divisions/{div.id}/summary/')
+        responses.append(resp.status_code)
+
+    assert 200 in responses
+    assert 429 in responses # Throttled!
+

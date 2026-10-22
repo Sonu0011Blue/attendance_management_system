@@ -37,6 +37,20 @@ class TimetableSlot(TimeStampedModel):
 
     class Meta:
         ordering = ['day_of_week', 'start_time']
+        constraints = [
+            # DATA-03: Concurrency protection against simultaneous faculty double-booking
+            models.UniqueConstraint(
+                fields=['academic_year', 'day_of_week', 'faculty', 'start_time'],
+                condition=models.Q(is_active=True),
+                name='unique_slot_faculty_timeslot'
+            ),
+            # DATA-03: Concurrency protection against simultaneous room double-booking
+            models.UniqueConstraint(
+                fields=['academic_year', 'day_of_week', 'room', 'start_time'],
+                condition=models.Q(is_active=True),
+                name='unique_slot_room_timeslot'
+            ),
+        ]
 
     def __str__(self):
         return f"{self.get_day_of_week_display()} {self.start_time.strftime('%H:%M')}-{self.end_time.strftime('%H:%M')} | {self.subject.code} ({self.division.name})"
@@ -96,6 +110,20 @@ class LectureSession(TimeStampedModel):
         indexes = [
             models.Index(fields=['session_date', 'faculty']),
             models.Index(fields=['session_date', 'division']),
+        ]
+        constraints = [
+            # DATA-03: Concurrency protection against simultaneous faculty double-booking on active sessions
+            models.UniqueConstraint(
+                fields=['session_date', 'faculty', 'start_time'],
+                condition=~models.Q(status='CANCELLED'),
+                name='unique_session_faculty_timeslot'
+            ),
+            # DATA-03: Concurrency protection against simultaneous room double-booking on active sessions
+            models.UniqueConstraint(
+                fields=['session_date', 'room', 'start_time'],
+                condition=~models.Q(status='CANCELLED'),
+                name='unique_session_room_timeslot'
+            ),
         ]
 
     def __str__(self):
