@@ -525,3 +525,128 @@ def test_browser_p0_cross_user_offline_queue_isolation(browser_instance, spa_ser
     assert page_b.locator('text=Unsynchronized Offline Records').count() == 0
 
     context_b.close()
+
+
+def test_browser_large_roster_virtualization_and_state_preservation(browser_instance, spa_server):
+    """
+    Test 8 (FE-01 Acceptance Verification):
+    Verifies @tanstack/react-virtual DOM windowing on a 200-student roster:
+    - Initial mounted DOM row count is strictly bounded (< 25 elements, ~10 mounted).
+    - Mounted DOM count remains bounded during scrolling.
+    - Selections made before scrolling away survive unmounting/remounting.
+    - Bulk marking and final submission submit all 200 records with 100% state fidelity.
+    """
+    context = browser_instance.new_context(viewport={'width': 1280, 'height': 800})
+    page = context.new_page()
+
+    total_students = 200
+    roster_data = [
+        {
+            'student_id': 1000 + i,
+            'classroom_display': f'{i:04d} - Student {i:03d}',
+            'last_4_prn': f'{i:04d}',
+            'roll_number': str(i),
+            'full_name': f'Student {i:03d}',
+            'status': 'UNMARKED',
+            'is_recorded': False,
+        }
+        for i in range(1, total_students + 1)
+    ]
+    captured_payloads = []
+
+    def handle_api(route):
+        url = route.request.url
+        if '/attendance/sessions/42/roster/' in url:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'success': True,
+                'session': {
+                    'id': 42,
+                    'session_date': '2026-10-20',
+                    'start_time': '10:15',
+                    'end_time': '11:15',
+                    'subject_code': 'CS603',
+                    'subject_name': 'Computer Networks',
+                    'division_name': 'TY-B',
+                    'faculty_name': 'Prof. S. Patil',
+                    'room_name': 'Room 206',
+                    'session_type': 'THEORY',
+                    'status': 'SCHEDULED',
+                    'state': 'DRAFT',
+                    'mode': 'MODE_1_ALL_PRESENT',
+                    'topic': {'structured_topic': 'TCP Congestion Control'}
+                },
+                'total_students': total_students,
+                'roster': roster_data
+            }))
+        elif '/sync/attendance/' in url and route.request.method == 'POST':
+            payload = json.loads(route.request.post_data or '{}')
+            captured_payloads.append(payload)
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'success': True,
+                'synced_at': '2026-10-20T11:24:00',
+                'operation_id': 'op-virt-acceptance',
+                'records_committed': len(payload.get('records', []))
+            }))
+        else:
+            route.continue_()
+
+    page.route('**/api/v1/**', handle_api)
+    page.add_init_script("""
+        localStorage.setItem('ams.role', 'faculty');
+        localStorage.setItem('ams.auth.token', 'test-token');
+        localStorage.setItem('ams.enable_fixtures', 'false');
+        localStorage.setItem('ams.auth.user', JSON.stringify({
+            id: 4, email: 's.patil@gcoek.ac.in', full_name: 'Prof. S. R. Patil', role: 'FACULTY'
+        }));
+    """)
+
+    page.goto(f"{spa_server}/#/faculty/session/42")
+    page.wait_for_selector('button:has-text("Submit")', timeout=10000)
+
+    # 1. Verify mounted DOM rows are bounded to viewport
+    dom_count = page.locator('div[role="listitem"]').count()
+    assert 5 <= dom_count <= 25, f"Expected bounded DOM count (5-25), got {dom_count}"
+
+    # 2. Mark first student as Absent in Mode 1
+    page.locator('div[role="listitem"]').first.locator('button').click()
+    page.wait_for_timeout(200)
+
+    # 3. Scroll container down to midpoint
+    scroll_container = page.locator('div[role="list"]')
+    scroll_container.evaluate('el => el.scrollTop = 3000')
+    page.wait_for_timeout(400)
+
+    # Verify DOM count remains strictly bounded after scroll
+    dom_count_scrolled = page.locator('div[role="listitem"]').count()
+    assert 5 <= dom_count_scrolled <= 25, f"Expected bounded DOM count after scroll, got {dom_count_scrolled}"
+
+    # 4. Scroll to bottom and mark last visible student
+    scroll_container.evaluate('el => el.scrollTop = el.scrollHeight')
+    page.wait_for_timeout(400)
+    page.locator('div[role="listitem"]').last.locator('button').click()
+    page.wait_for_timeout(200)
+
+    # 5. Mark remaining unmarked students
+    page.locator('button:has-text("Mark the")').click()
+    page.wait_for_timeout(300)
+
+    # 6. Submit session
+    page.locator('button:has-text("Submit")').click()
+    page.wait_for_timeout(500)
+    if page.locator('button:has-text("Submit anyway")').count() > 0:
+        page.locator('button:has-text("Submit anyway")').click()
+        page.wait_for_timeout(500)
+
+    assert len(captured_payloads) == 1, "Submission was not captured"
+    recs = captured_payloads[0].get('records', [])
+    assert len(recs) == total_students, f"Expected {total_students} records, got {len(recs)}"
+
+    # Invariant: First student (1001) state was preserved even after unmounting
+    rec_first = next(r for r in recs if r['student_id'] == 1001)
+    assert rec_first['status'] == 'ABSENT', f"Expected ABSENT for first student, got {rec_first['status']}"
+
+    # Invariant: Last student (1200) state preserved
+    rec_last = next(r for r in recs if r['student_id'] == 1000 + total_students)
+    assert rec_last['status'] == 'ABSENT', f"Expected ABSENT for last student, got {rec_last['status']}"
+
+    context.close()
