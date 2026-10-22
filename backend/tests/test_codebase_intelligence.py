@@ -99,5 +99,19 @@ def test_validation_suite_passes_all_checks():
     schema_ok, schema_msg = check_graph_and_index_integrity()
     assert schema_ok, schema_msg
 
+
+def test_openapi_schema_generation_and_validation():
+    """
+    IMPR-DOC-01: Verify drf-spectacular OpenAPI 3.0 schema generation passes validation.
+    """
+    from django.core.management import call_command
+    from io import StringIO
+    out = StringIO()
+    call_command('spectacular', validate=True, stdout=out)
+    output = out.getvalue()
+    assert "openapi: 3.0.3" in output
+    assert "College Attendance Management System API" in output
+
+
     scenarios_ok, scenarios_msg = check_benchmark_impact_scenarios()
     assert scenarios_ok, scenarios_msg

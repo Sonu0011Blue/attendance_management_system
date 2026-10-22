@@ -412,3 +412,67 @@ def test_rate_throttling_on_division_attendance_summary(auth_client_faculty, aca
     assert 200 in responses
     assert 429 in responses # Throttled!
 
+
+@pytest.mark.django_db
+def test_historical_data_preservation_and_deletion_protection(academic_setup, faculty_user):
+    """
+    DATA-02: Verify referential integrity, deletion protection, and historical preservation.
+    - Hard deletion of students with attendance records is strictly prevented via ProtectedError.
+    - Setting student status to 'INACTIVE' or 'ARCHIVED' preserves all attendance records and metrics.
+    - Deleting a Division with enrolled students is strictly blocked by foreign key protection.
+    - Deactivating a TimetableSlot retains past LectureSessions intact.
+    """
+    from django.db.models import ProtectedError
+    from apps.attendance.services import calculate_student_attendance
+    from apps.timetable.models import TimetableSlot
+
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+    student = academic_setup['students'][0]
+
+    # Create conducted session and mark attendance
+    sess = LectureSession.objects.create(
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        session_date=date(2026, 11, 25), start_time=time(10, 0), end_time=time(11, 0),
+        status='CONDUCTED'
+    )
+    AttendanceRecord.objects.create(
+        session=sess, student=student, status='PRESENT', marked_by=faculty_user
+    )
+
+    # 1. Attempting to delete student with attendance records must raise ProtectedError
+    with pytest.raises(ProtectedError):
+        student.delete()
+
+    # 2. Deactivating student preserves historical marks and statistics
+    student.status = 'INACTIVE'
+    student.save()
+    metrics = calculate_student_attendance(student)
+    assert metrics['total_conducted'] == 1
+    assert metrics['total_attended'] == 1
+    assert metrics['overall_percentage'] == 100.00
+
+    # 3. Attempting to delete division with students must raise ProtectedError
+    with pytest.raises(ProtectedError):
+        div.delete()
+
+    # 4. Slot deactivation preserves past instantiated sessions
+    slot = TimetableSlot.objects.create(
+        academic_year=academic_setup['academic_year'],
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        day_of_week=0, start_time=time(10, 0), end_time=time(11, 0),
+        session_type='THEORY', is_active=True
+    )
+    sess.slot = slot
+    sess.save()
+
+    slot.is_active = False
+    slot.save()
+
+    sess.refresh_from_db()
+    assert sess.slot_id == slot.id
+    assert sess.status == 'CONDUCTED'
+    assert AttendanceRecord.objects.filter(session=sess).count() == 1
+
+
