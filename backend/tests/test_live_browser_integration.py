@@ -2,6 +2,7 @@ import os
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 import json
 import pytest
+playwright_module = pytest.importorskip("playwright")
 from playwright.sync_api import sync_playwright
 from django.utils import timezone
 from apps.accounts.models import EmailOTP, User

@@ -6,6 +6,10 @@ from apps.academics.models import Department, Program, AcademicYear, Semester, D
 from apps.rooms.models import Room
 from apps.students.models import Student
 
+@pytest.fixture(autouse=True)
+def disable_ssl_redirect_for_tests(settings):
+    settings.SECURE_SSL_REDIRECT = False
+
 @pytest.fixture
 def api_client():
     return APIClient()

@@ -18,6 +18,7 @@ import os
 import pathlib
 import threading
 import pytest
+playwright_module = pytest.importorskip("playwright")
 from playwright.sync_api import sync_playwright
 
 FRONTEND_DIST = pathlib.Path(__file__).resolve().parent.parent.parent / 'frontend' / 'dist'
