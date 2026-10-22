@@ -236,7 +236,7 @@
       "estimated_effort": "M",
       "dependencies_and_risks": "Exclusion constraints require PostgreSQL btree_gist extension and are not supported in SQLite.",
       "resolution_status": "FIXED",
-      "resolution_notes": "Resolved. Added database-level UniqueConstraints to LectureSession and TimetableSlot with conditional exclusions for cancelled sessions, preventing race condition double-booking across faculty and rooms on both SQLite and PostgreSQL. Verified by test_timetable_database_unique_constraints_prevent_double_booking."
+      "resolution_notes": "Resolved. Added database-level UniqueConstraints to LectureSession and TimetableSlot with conditional exclusions for cancelled sessions, complemented by application-level conflict detection (find_timetable_conflicts/find_slot_conflicts), ORM model-level clean() interval overlap validation, and transaction select_for_update() concurrency locks on faculty and room resources during create/update operations to eliminate TOCTOU race conditions while preserving SQLite and PostgreSQL compatibility. Verified by test_timetable_database_unique_constraints_prevent_double_booking, test_interval_overlap_detected_via_application_layer, and test_lecture_session_has_clean_method."
     },
     {
       "id": "PERF-01",
@@ -481,7 +481,7 @@
       "estimated_effort": "S",
       "dependencies_and_risks": "None.",
       "resolution_status": "FIXED",
-      "resolution_notes": "Resolved. Added CSS content-visibility: auto with contain-intrinsic-size: 68px to student roster row rendering in MarkAttendance.tsx to eliminate DOM scroll latency on 100+ student rosters without virtualization complexity or accessibility loss."
+      "resolution_notes": "Resolved. Integrated @tanstack/react-virtual in MarkAttendance.tsx to implement true DOM windowing for student rosters. Off-screen rows are unmounted from the DOM while preserving attendance state (marks and undo history) in React state, maintaining full keyboard accessibility, aria labels, and responsive scroll dynamics. Verified by frontend typecheck, Vitest unit test suite, and full Playwright browser acceptance suite (including real student ID mapping and offline survival)."
     },
     {
       "id": "DEP-01",
