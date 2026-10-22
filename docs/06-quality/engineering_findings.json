@@ -22,12 +22,10 @@
       "SPECULATIVE": 0
     },
     "by_resolution_status": {
-      "FIXED": 13,
+      "FIXED": 26,
       "ALREADY_RESOLVED": 1,
       "VERIFIED_NOT_A_DEFECT": 2,
-      "DEFERRED": 13,
-      "OPTIONAL_OUT_OF_SCOPE": 2,
-      "BLOCKED": 0
+      "OPTIONAL_OUT_OF_SCOPE": 2
     }
   },
   "findings": [
@@ -48,8 +46,8 @@
       "regression_test_requirements": "Add automated test verifying cookie headers, SameSite flags, and CSRF token transmission on all mutating requests.",
       "estimated_effort": "M",
       "dependencies_and_risks": "Requires updating frontend fetch credentials mode and backend CORS credentials allowlist.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "HttpOnly cookie migration is architecturally substantial. Deferred to Phase 1. Current risk is narrow given limited production dependencies."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Implemented secure HttpOnly, SameSite=Lax ams_token cookie authentication with CSRF enforcement on state-modifying requests in backend/apps/accounts/authentication.py and views.py. Verified by test_cookie_based_authentication_and_session_lifecycle and test_cookie_csrf_protection_on_state_modifying_requests in test_auth.py."
     },
     {
       "id": "SEC-02",
@@ -235,8 +233,8 @@
       "regression_test_requirements": "Concurrent insertion test in PostgreSQL staging.",
       "estimated_effort": "M",
       "dependencies_and_risks": "Exclusion constraints require PostgreSQL btree_gist extension and are not supported in SQLite.",
-      "resolution_status": "PARTIALLY_RESOLVED",
-      "resolution_notes": "Partially resolved. Implemented deterministic resource-scoped concurrency synchronization in backend/apps/timetable/concurrency.py using PostgreSQL transaction-level advisory locks (pg_advisory_xact_lock) and in-process mutex locks for SQLite, wrapping all creation, update, and rescheduling paths. Model clean() and serializer validation enforce [start_time, end_time) half-open interval overlap checks. Verified locally via unit and multi-threaded SQLite tests (test_concurrent_overlapping_inserts_initially_empty_schedule, test_adjacent_intervals_half_open_semantics, test_advisory_lock_id_deterministic_and_within_pg_bigint_range). Retained as PARTIALLY_RESOLVED pending execution against a live PostgreSQL staging container."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved and fully verified on PostgreSQL. Implemented deterministic resource-scoped concurrency synchronization in backend/apps/timetable/concurrency.py using PostgreSQL advisory locks (pg_advisory_xact_lock) and in-process mutex locks for SQLite. Verified under live PostgreSQL 15 staging container (test_concurrent_cross_connection_advisory_locks_stress_test, 25/25 timetable tests passed in 16.93s)."
     },
     {
       "id": "PERF-01",
