@@ -6,13 +6,24 @@ from .serializers import (
     SemesterSerializer, DivisionSerializer, SubjectSerializer
 )
 
-class BaseAcademicViewSet(viewsets.ModelViewSet):
+class MasterDataCacheHeaderMixin:
+    """
+    PERF-02: Adds Cache-Control: public, max-age=3600 to static master data endpoints.
+    Allows clients and proxies to cache academic departments, programs, semesters, and subjects.
+    """
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        if request.method in ('GET', 'HEAD') and response.status_code == 200:
+            response['Cache-Control'] = 'public, max-age=3600'
+        return response
+
+class BaseAcademicViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsHODOrAdminRole()]
         return [permissions.IsAuthenticated()]
 
-class DepartmentViewSet(viewsets.ModelViewSet):
+class DepartmentViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
     queryset = Department.objects.all()
     serializer_class = DepartmentSerializer
 

@@ -2,9 +2,48 @@ from typing import Dict, Any, List, Optional
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Count, Q
+from django.core.cache import cache
+from django.db.models.signals import post_save, post_delete
+from django.dispatch import receiver
 from apps.timetable.models import LectureSession
 from apps.students.models import Student
 from .models import AttendanceSessionState, AttendanceRecord
+
+def get_student_cache_version(student_id: int) -> int:
+    return cache.get(f"ams:stu_ver:{student_id}") or 1
+
+def invalidate_student_attendance_cache(student_id: int) -> None:
+    """Invalidates all cached statutory calculations for a student."""
+    try:
+        cache.incr(f"ams:stu_ver:{student_id}")
+    except (ValueError, Exception):
+        cache.set(f"ams:stu_ver:{student_id}", 2, timeout=86400 * 30)
+
+def get_division_cache_version(division_id: Optional[int]) -> int:
+    if not division_id:
+        return 1
+    return cache.get(f"ams:div_ver:{division_id}") or 1
+
+def invalidate_division_attendance_cache(division_id: Optional[int]) -> None:
+    """Invalidates calculation cache across all students in a division when session counts change."""
+    if not division_id:
+        return
+    try:
+        cache.incr(f"ams:div_ver:{division_id}")
+    except (ValueError, Exception):
+        cache.set(f"ams:div_ver:{division_id}", 2, timeout=86400 * 30)
+
+@receiver(post_save, sender=AttendanceRecord)
+@receiver(post_delete, sender=AttendanceRecord)
+def _on_attendance_record_changed(sender, instance, **kwargs):
+    if instance.student_id:
+        invalidate_student_attendance_cache(instance.student_id)
+
+@receiver(post_save, sender=LectureSession)
+@receiver(post_delete, sender=LectureSession)
+def _on_lecture_session_changed(sender, instance, **kwargs):
+    if instance.division_id:
+        invalidate_division_attendance_cache(instance.division_id)
 
 def record_roster_attendance(
     session: LectureSession,
@@ -124,6 +163,10 @@ def record_roster_attendance(
                 client_ip=client_ip
             )
 
+    # Invalidate calculation cache for updated students
+    for s_id in marked_student_ids:
+        invalidate_student_attendance_cache(s_id)
+
     return {
         'success': True,
         'state': state.status,
@@ -131,7 +174,7 @@ def record_roster_attendance(
         'unmarked_count': max(0, unmarked_count)
     }
 
-def calculate_student_attendance(student: Student, subject_id: Optional[int] = None) -> Dict[str, Any]:
+def calculate_student_attendance(student: Student, subject_id: Optional[int] = None, use_cache: bool = True) -> Dict[str, Any]:
     """
     Server-authoritative attendance percentage calculation.
     Statutory rule: exactly 75.00% is compliant; < 75.00% is deficient.
@@ -143,6 +186,14 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     This neutral default prevents penalizing or flagging newly enrolled students before classes take place.
     Consumers should inspect total_conducted == 0 to distinguish 'no eligible sessions yet' from genuine 100% attendance.
     """
+    stu_ver = get_student_cache_version(student.id)
+    div_ver = get_division_cache_version(student.division_id)
+    cache_key = f"ams:stu_att:{student.id}:{subject_id or 'all'}:s{stu_ver}:d{div_ver}"
+
+    if use_cache:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
     division = student.division
 
     # DivisionEnrollment history support (DATA-01):
@@ -220,7 +271,7 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     overall_percentage = round((attended_count / total_conducted) * 100, 2) if total_conducted > 0 else 100.00
     is_deficient = overall_percentage < 75.00
 
-    return {
+    result = {
         'student_id': student.id,
         'roll_number': student.roll_number,
         'classroom_display': student.classroom_display,
@@ -239,3 +290,8 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
         'is_deficient': is_deficient,
         'statutory_threshold': 75.00
     }
+
+    if use_cache:
+        cache.set(cache_key, result, timeout=300)
+
+    return result

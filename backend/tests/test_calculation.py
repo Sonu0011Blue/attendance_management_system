@@ -820,21 +820,21 @@ def test_division_enrollment_history_scopes_denominators(academic_setup, faculty
             marked_by=faculty_user
         )
 
-    # Div B conducts 4 sessions in August (before student enrolled in Div B!)
+    # Div B conducts 4 sessions in August (before student enrolled in Div B!) at non-colliding time
     for i in range(1, 5):
         LectureSession.objects.create(
             division=div_b, subject=sub, faculty=faculty_user, room=room,
-            session_date=date(2026, 8, i), start_time=time(9, 0), end_time=time(10, 0), status='CONDUCTED'
+            session_date=date(2026, 8, i), start_time=time(11, 0), end_time=time(12, 0), status='CONDUCTED'
         )
 
     # 2. Transfer student to Div B on 2026-09-01
     enroll_student_in_division(student, div_b, start_date=date(2026, 9, 1))
 
-    # Div A conducts 3 sessions in September (after student transferred out of Div A!)
+    # Div A conducts 3 sessions in September (after student transferred out of Div A!) at non-colliding time
     for i in range(1, 4):
         LectureSession.objects.create(
             division=div_a, subject=sub, faculty=faculty_user, room=room,
-            session_date=date(2026, 9, i), start_time=time(9, 0), end_time=time(10, 0), status='CONDUCTED'
+            session_date=date(2026, 9, i), start_time=time(11, 0), end_time=time(12, 0), status='CONDUCTED'
         )
 
     # Div B conducts 6 sessions in September (Attended all 6)

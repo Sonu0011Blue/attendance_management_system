@@ -165,6 +165,8 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry
             total_rows=total_rows
         )
 
+        valid_entries = []
+
         for idx, row in enumerate(rows, start=2): # 1-indexed row number in spreadsheet
             prn = extract_val(row, ['prn', 'university_prn', 'registration_number', 'student_id'])
             roll_no = extract_val(row, ['roll_number', 'roll_no', 'roll'])
@@ -213,26 +215,87 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry
                 })
                 continue
 
-            # Upsert student based on immutable PRN
-            student, created = Student.objects.update_or_create(
-                prn=prn,
-                defaults={
-                    'roll_number': roll_no,
-                    'full_name': name,
-                    'official_email': email,
-                    'division': target_division,
-                    'batch': batch_val,
-                    'status': 'ACTIVE',
-                }
-            )
+            valid_entries.append({
+                'prn': prn,
+                'roll_number': roll_no,
+                'full_name': name,
+                'official_email': email,
+                'division': target_division,
+                'batch': batch_val,
+                'status': 'ACTIVE',
+            })
 
-            if created:
-                imported_count += 1
-                enroll_student_in_division(student, target_division)
-            else:
-                updated_count += 1
-                if not student.enrollments.filter(division=target_division, end_date__isnull=True).exists():
-                    enroll_student_in_division(student, target_division)
+        # DATA-02: Batch chunking for high-volume student roster ingestion (batch_size=500)
+        from django.utils import timezone
+        BATCH_SIZE = 500
+
+        for i in range(0, len(valid_entries), BATCH_SIZE):
+            chunk = valid_entries[i:i + BATCH_SIZE]
+            chunk_prns = [item['prn'] for item in chunk]
+            existing_map = {s.prn: s for s in Student.objects.filter(prn__in=chunk_prns)}
+
+            to_create = []
+            to_update = []
+
+            for item in chunk:
+                st = existing_map.get(item['prn'])
+                if st:
+                    st.roll_number = item['roll_number']
+                    st.full_name = item['full_name']
+                    st.official_email = item['official_email']
+                    st.division = item['division']
+                    st.batch = item['batch']
+                    st.status = item['status']
+                    to_update.append(st)
+                else:
+                    new_st = Student(
+                        prn=item['prn'],
+                        roll_number=item['roll_number'],
+                        full_name=item['full_name'],
+                        official_email=item['official_email'],
+                        division=item['division'],
+                        batch=item['batch'],
+                        status=item['status'],
+                    )
+                    to_create.append(new_st)
+
+            if to_create:
+                Student.objects.bulk_create(to_create)
+                imported_count += len(to_create)
+
+            if to_update:
+                Student.objects.bulk_update(
+                    to_update,
+                    fields=['roll_number', 'full_name', 'official_email', 'division', 'batch', 'status']
+                )
+                updated_count += len(to_update)
+
+            # Bulk enrollments check & creation
+            chunk_students = list(Student.objects.filter(prn__in=chunk_prns).select_related('division'))
+            active_enrollments = {
+                (e.student_id, e.division_id)
+                for e in DivisionEnrollment.objects.filter(
+                    student__in=chunk_students,
+                    end_date__isnull=True
+                )
+            }
+
+            now_date = timezone.now().date()
+            enrollments_to_create = []
+            for st in chunk_students:
+                if st.division and (st.id, st.division_id) not in active_enrollments:
+                    ay = getattr(st.division.semester, 'academic_year', None) if getattr(st.division, 'semester', None) else None
+                    enrollments_to_create.append(
+                        DivisionEnrollment(
+                            student=st,
+                            division=st.division,
+                            academic_year=ay,
+                            start_date=now_date,
+                            end_date=None,
+                        )
+                    )
+            if enrollments_to_create:
+                DivisionEnrollment.objects.bulk_create(enrollments_to_create)
 
         import_log.imported_count = imported_count
         import_log.updated_count = updated_count

@@ -62,7 +62,15 @@ def submit_correction_request(
                 reason=reason.strip()
             )
 
+            # Invalidate calculation cache
+            from apps.attendance.services import invalidate_student_attendance_cache
+            invalidate_student_attendance_cache(record.student_id)
+
             # Re-evaluate threshold warnings
+            # Invalidate calculation cache
+            from apps.attendance.services import invalidate_student_attendance_cache
+            invalidate_student_attendance_cache(record.student_id)
+
             from apps.notifications.services import evaluate_threshold_for_division
             evaluate_threshold_for_division(record.session.division, record.session.subject)
 
@@ -113,6 +121,10 @@ def review_correction_request(
                 new_values={'status': correction.new_status},
                 reason=f"Approved by {reviewer.full_name}. Remarks: {remarks}"
             )
+
+            # Invalidate calculation cache
+            from apps.attendance.services import invalidate_student_attendance_cache
+            invalidate_student_attendance_cache(record.student_id)
 
             from apps.notifications.services import evaluate_threshold_for_division
             evaluate_threshold_for_division(record.session.division, record.session.subject)

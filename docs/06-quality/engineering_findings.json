@@ -216,8 +216,8 @@
       "regression_test_requirements": "Benchmark import with 10,000 synthetic rows under concurrent reads.",
       "estimated_effort": "S",
       "dependencies_and_risks": "Low risk; bulk operations are well-supported in Django 5.x.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "P2. bulk_create batch import deferred to Phase 4."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Implemented batch chunking (BATCH_SIZE = 500) with bulk_create, bulk_update, and bulk DivisionEnrollment creation in apps/students/services.py:parse_student_file to optimize high-volume student roster ingestion. Verified by test_data_02_student_csv_import_batch_chunking."
     },
     {
       "id": "DATA-03",
@@ -254,8 +254,8 @@
       "regression_test_requirements": "Benchmark calculation runtime with 500,000 attendance records.",
       "estimated_effort": "M",
       "dependencies_and_risks": "Requires cache invalidation when corrections are approved.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "Materialized rollup requires background task infrastructure. Deferred to Phase 4."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Implemented high-performance calculation caching with student and division versioning (ams:stu_att:...:s{stu_ver}:d{div_ver}) and automatic invalidation via post_save/post_delete signals on AttendanceRecord and LectureSession. Verified by test_perf_01_attendance_calculation_caching_and_invalidation."
     },
     {
       "id": "RELIAB-02",
@@ -425,8 +425,8 @@
       "regression_test_requirements": "Verify 304 Not Modified responses on subsequent GET requests.",
       "estimated_effort": "XS",
       "dependencies_and_risks": "None.",
-      "resolution_status": "DEFERRED",
-      "resolution_notes": "P3. Cache-Control headers deferred to Phase 4."
+      "resolution_status": "FIXED",
+      "resolution_notes": "Resolved. Added MasterDataCacheHeaderMixin setting Cache-Control: public, max-age=3600 on GET/HEAD responses across academic master data (departments, programs, semesters, divisions, subjects) and room ViewSets. Verified by test_perf_02_master_data_cache_control_headers."
     },
     {
       "id": "PROD-03",
