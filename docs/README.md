@@ -1,80 +1,117 @@
-# System Documentation Hub
+# College Attendance Management System (AMS) Documentation Hub
 
-Welcome to the authoritative engineering documentation repository for the **College Attendance Management System (AMS)**.
-
-The documentation is organized in a natural, chronological engineering order — from requirements baseline to architecture, database schemas, API contracts, local development, test strategies, deployment, operations, and frontend design.
+Welcome to the central, authoritative engineering and operational documentation repository for the **College Attendance Management System (AMS)** engineered for **Government College of Engineering (GCOE), Kolhapur**.
 
 ---
 
-## Documentation Navigation Index
+## 1. Quick Navigation by Audience
+
+| Role / Audience | Primary Starting Point | Key Reference Documents |
+|---|---|---|
+| **Evaluators & Stakeholders** | [Project Charter](PROJECT_CHARTER.md) | [Quick Demo Guide](user-guides/QUICK_DEMO_GUIDE.md), [SRS](requirements/SRS.md), [Release Notes](RELEASE_NOTES.md) |
+| **Faculty Members** | [Faculty User Guide](user-guides/FACULTY_GUIDE.md) | [Quick Demo Guide](user-guides/QUICK_DEMO_GUIDE.md), [24h Corrections](requirements/FUNCTIONAL_SPECIFICATION.md#2-hybrid-attendance-correction-flow) |
+| **HODs & Academic Deans** | [HOD User Guide](user-guides/HOD_GUIDE.md) | [Statutory 75% Rules](requirements/SRS.md#32-statutory-attendance-tracking--reporting), [Audit Logs](architecture/ERROR_HANDLING_AND_AUDIT.md) |
+| **System Administrators** | [Admin User Guide](user-guides/ADMIN_GUIDE.md) | [Operations Runbook](operations/RUNBOOK.md), [Backup & Restore](operations/BACKUP_AND_RESTORE.md) |
+| **Software Developers** | [Developer Codebase Guide](developer-guide/CODEBASE_GUIDE.md) | [Local Setup](deployment/LOCAL_SETUP.md), [Testing Guide](developer-guide/TESTING_GUIDE.md), [Feature Protocol](developer-guide/ADDING_A_FEATURE.md) |
+| **DevOps & IT Cell** | [Production Deployment](deployment/PRODUCTION_DEPLOYMENT.md) | [Staging Guide](deployment/STAGING_DEPLOYMENT.md), [Config Reference](deployment/CONFIGURATION_REFERENCE.md) |
+
+---
+
+## 2. Master Documentation Sitemap
 
 ```
 docs/
 ├── README.md                              # This master documentation index
+├── PROJECT_CHARTER.md                     # Institutional mission, scope, stakeholders, and risks
+├── PROJECT_STRUCTURE.md                   # Repository directory layout and placement rules
+├── RELEASE_NOTES.md                       # Version 2.2.0 release summary and quality gates
+├── PROJECT_HANDOVER.md                    # Formal IT cell handover document and pending actions
+├── KNOWN_LIMITATIONS.md                   # Architecture constraints and v3.0 roadmap
 │
-├── 01-requirements/                       # Requirements Baseline & Scope
-│   ├── README.md
-│   ├── REQUIREMENTS_BASELINE.md           # Authoritative frozen requirements (v2.0)
-│   ├── AMBIGUITY_REGISTER.md              # P0–P3 open items and assumptions register
-│   └── REQUIREMENTS_TRACEABILITY.md       # Matrix linking requirements to code and tests
+├── requirements/                          # IEEE 830-Compliant Requirements Suite
+│   ├── SRS.md                             # Software Requirements Specification (Stable IDs)
+│   ├── FUNCTIONAL_SPECIFICATION.md        # Core flows, hybrid corrections, offline sync
+│   ├── NON_FUNCTIONAL_REQUIREMENTS.md     # Performance, security, uptime, concurrency
+│   ├── USER_STORIES_AND_ACCEPTANCE_CRITERIA.md # Detailed stories for Admin, HOD, and Faculty
+│   ├── REQUIREMENT_TRACEABILITY_MATRIX.md # Matrix mapping requirements to code and tests
+│   └── OPEN_QUESTIONS.md                  # Stakeholder open questions & decisions register
 │
-├── 02-architecture/                       # System Topology & Decisions
-│   ├── README.md
-│   ├── SYSTEM_ARCHITECTURE.md             # Server-authoritative modular monolith topology
-│   ├── TECHNOLOGY_STACK.md                # Consolidated tech stack evaluation and rationale
-│   ├── AUTHENTICATION_ARCHITECTURE.md     # Passwordless Email OTP & rate-limiting specs
-│   ├── OFFLINE_SYNC_ARCHITECTURE.md       # Offline roster caching & idempotent synchronization
-│   └── decisions/                         # Architecture Decision Records (ADRs)
-│       ├── README.md
-│       ├── ADR-0001-project-restart-and-clean-baseline.md
-│       └── ADR-0002-technology-stack.md
+├── architecture/                          # Architectural Foundations & Decisions
+│   ├── SYSTEM_OVERVIEW.md                 # Server-authoritative modular monolith architecture
+│   ├── ARCHITECTURE_DECISION_RECORDS.md   # ADR-001 through ADR-005
+│   ├── SECURITY_ARCHITECTURE.md           # Passwordless OTP, PRN masking, RBAC matrix
+│   └── ERROR_HANDLING_AND_AUDIT.md        # RFC 7807 problem details and immutable audit logging
 │
-├── 03-database/                           # Data Models & Schemas
-│   ├── README.md
-│   ├── DATABASE_DESIGN.md                 # Entity specifications, fields, and constraints
-│   ├── ERD.md                             # Mermaid Entity-Relationship Diagram
-│   └── DATA_OWNERSHIP.md                  # Institutional ERP boundary vs AMS domain
+├── diagrams/                              # Visual Architecture & Workflows
+│   └── README.md                          # 12 Complete Mermaid Diagrams (Context, Class, ERD, Sequences, DFD)
 │
-├── 04-api/                                # Interface Specifications
-│   ├── README.md
-│   ├── API_OVERVIEW.md                    # REST principles, headers, pagination, auth
-│   ├── API_CONTRACTS.md                   # Canonical endpoint definitions and JSON payloads
-│   └── ERROR_MODEL.md                     # Standardized HTTP error formats
+├── api/                                   # REST API Interface Specifications
+│   ├── API_REFERENCE.md                   # Complete REST endpoints with curl examples
+│   ├── API_AUTHENTICATION.md              # OTP generation, verification, and rate limits
+│   ├── API_ERROR_CATALOG.md               # RFC 7807 standardized error codes and payload schemas
+│   └── ENDPOINT_COVERAGE.md               # Audit matrix of 108 backend API routes
 │
-├── 05-development/                        # Developer Onboarding
-│   ├── DEVELOPMENT_SETUP.md               # Step-by-step local setup for Python/Django and React/Vite
-│   ├── CODING_STANDARDS.md                # Python/Django and React/TS conventions
-│   └── CONTRIBUTING.md                    # Contributor workflow and PR guidelines
+├── data/                                  # Data Engineering & Schema
+│   ├── DATA_MODEL.md                      # High-level domain entities and relationships
+│   ├── DATA_DICTIONARY.md                 # Exhaustive table fields, types, and constraints
+│   └── DATABASE_INTEGRITY.md              # Baseline protection rules and referential integrity
 │
-├── 06-testing/                            # Quality Assurance
-│   ├── TEST_STRATEGY.md                   # Testing methodology and boundary conditions
-│   └── BACKEND_TEST_PLAN.md               # Automated pytest suite register (29 tests)
+├── security/                              # Security Architecture & Risk Analysis
+│   ├── SECURITY_AND_PRIVACY.md            # Security policy, session handling, PRN privacy
+│   └── THREAT_MODEL.md                    # STRIDE threat model and mitigation matrix
 │
-├── 07-deployment/                         # Production Infrastructure
-│   ├── DEPLOYMENT.md                      # Hostinger Linux VPS, Nginx, Gunicorn, systemd
-│   ├── HOSTINGER_REQUIREMENTS.md          # Hostinger tier assessment and IT checklist
-│   └── BACKUP_RECOVERY.md                 # Daily automated pg_dump and disaster recovery
+├── testing/                               # Quality Assurance & Verification
+│   ├── TEST_STRATEGY.md                   # Testing pyramid, pytest, vitest, and playwright
+│   ├── TEST_CASES.md                      # Key test suites (236 backend, 34 frontend)
+│   ├── E2E_TEST_COVERAGE.md               # Playwright browser coverage (14 routes, 42 screenshots)
+│   └── QUALITY_GATES.md                   # 5 automated pre-release validation gates
 │
-├── 08-operations/                         # Runbooks & Support
-│   ├── TROUBLESHOOTING.md                 # Diagnostic matrix for common errors
-│   └── MAINTENANCE.md                     # Routine maintenance, outbox cron, semester rollover
+├── deployment/                            # Deployment Runbooks & Infrastructure
+│   ├── LOCAL_SETUP.md                     # Quickstart local dev environment instructions
+│   ├── CONFIGURATION_REFERENCE.md         # Comprehensive environment variable reference
+│   ├── STAGING_DEPLOYMENT.md              # Docker compose staging topology (Blocked status noted)
+│   ├── PRODUCTION_DEPLOYMENT.md           # Production Nginx, Gunicorn, and PostgreSQL guide
+│   └── RELEASE_CHECKLIST.md               # Pre-flight release verification checklist
 │
-├── 09-frontend/                           # Client Application & UI Designs
-│   ├── README.md                          # React 18 prototype architecture and screen inventory
-│   └── designs/                           # 14 high-fidelity PNG mockups (Claude design export)
+├── operations/                            # Operational Runbooks & Maintenance
+│   ├── RUNBOOK.md                         # Daily administration and service management
+│   ├── BACKUP_AND_RESTORE.md              # AES-256 encrypted automated backup procedures
+│   ├── TROUBLESHOOTING.md                 # Port clashes, SQLite timeout, CORS resolution
+│   └── INCIDENT_RESPONSE.md               # Severity classification and incident procedures
 │
-└── archive/                               # Historical Materials & Preserved Lineage
-    ├── README.md                          # Historical archive context guide
-    ├── PROJECT_RESTART.md                 # Record of September 27, 2026 clean restart
-    ├── TECHNOLOGY_ARCHITECTURE_DECISION.md # Detailed 17-factor architecture evaluation matrix
-    └── previous-version/                  # Preliminary v0.1 SRS, generators, and stitch prototypes
+├── user-guides/                           # Role-Specific End-User Manuals
+│   ├── ADMIN_GUIDE.md                     # Administrative manual (students, faculty, timetable)
+│   ├── HOD_GUIDE.md                       # Department head manual (approvals, statutory reports)
+│   ├── FACULTY_GUIDE.md                   # Faculty manual (marking cockpit, offline drafts)
+│   └── QUICK_DEMO_GUIDE.md                # 3–5 minute comprehensive evaluation script
+│
+├── developer-guide/                       # Engineering Contributor Guidelines
+│   ├── CODEBASE_GUIDE.md                  # Subsystem map, directory layout, Shotgun CLI
+│   ├── CODING_CONVENTIONS.md              # Python PEP 8, Django standards, TypeScript strictness
+│   ├── ADDING_A_FEATURE.md                # 5-step Shotgun feature implementation protocol
+│   └── TESTING_GUIDE.md                   # Writing and running pytest, vitest, and playwright
+│
+└── [Chronological Reference Archives]     # Preserved Historical Specifications
+    ├── 01-requirements/                   # Requirements Baseline & Ambiguity Register
+    ├── 02-architecture/                   # Architecture Overview & ADRs
+    ├── 03-database/                       # Database Design & Initial ERD
+    ├── 04-api/                            # API Overview & Error Models
+    ├── 05-development/                    # Development Setup & Coding Standards
+    ├── 06-testing/                        # Initial Testing Strategy
+    ├── 07-deployment/                     # Deployment Architecture
+    ├── 08-operations/                     # Troubleshooting & Maintenance
+    └── 09-frontend/                       # Frontend Design System & Mockups
 ```
 
 ---
 
-## Authoritative Baseline Principles
+## 3. Core Architectural Principles
 
-1. **Single Source of Truth:** For every domain, consult the designated authoritative document above before making changes.
-2. **Server-Authoritative:** Calculations, access permissions, and timetable clash checks are executed strictly on the backend.
-3. **Conservative Lifecycle:** The system never guesses unmarked students; unrecorded rosters produce `INCOMPLETE_RECORDS` requiring human resolution.
-4. **Zero Untracked Changes:** All post-finalization modifications create permanent, append-only audit entries.
+1. **Server-Authoritative Calculation**:
+   - The Django backend is the single source of truth for all business logic, statutory 75% attendance calculations, and timetable conflict detection.
+2. **Passwordless Security**:
+   - Authentication relies strictly on 6-digit cryptographic email OTPs delivered to institutional `@gcoek.ac.in` addresses.
+3. **Disconnection-Tolerant Resilience**:
+   - Faculty can mark attendance offline via IndexedDB client-side drafts; synchronization uses UUID idempotency keys to guarantee at-most-once commits.
+4. **Protected Baseline Invariant**:
+   - The SQLite development baseline (`backend/db.sqlite3`) is strictly protected against unintended migrations or modifications (SHA-256: `2F5E417DB92A408412F1B08652501DDA2FE19D191A7B694B67228D5065802293`).

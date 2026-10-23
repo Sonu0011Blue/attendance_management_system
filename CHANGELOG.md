@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [2.2.0] - 2026-10-23
+### Added
+- **Comprehensive E2E Playwright Browser Verification Suite**:
+  - Full end-to-end browser tests across Desktop (1920×1080), Tablet (1024×768), and Mobile (375×812) viewports.
+  - Multi-role verification covering Admin, HOD, and Faculty workflows across 14 interactive application routes.
+  - 42 high-resolution visual evidence audit screenshots capturing full UI interactions.
+- **Industry-Standard Documentation Suite**:
+  - IEEE 830-compliant Software Requirements Specification (`docs/requirements/SRS.md`) with stable requirement IDs (`FR-AUTH-001`, `FR-ATT-001`, etc.).
+  - 12 comprehensive Mermaid diagrams (`docs/diagrams/README.md`) covering System Context, Use Cases, Class Model, ERD, Component Architecture, Auth Sequence, Marking Sequence, 24h Hybrid Correction Sequence, Activity Diagram, State Machine, Deployment Topology, and DFD with Trust Boundaries.
+  - Complete REST API Reference (`docs/api/API_REFERENCE.md`) with RFC 7807 Error Catalog.
+  - Enterprise Data Dictionary (`docs/data/DATA_DICTIONARY.md`) and Database Integrity safeguards.
+  - Role-specific User Guides (`docs/user-guides/`) for Faculty, HOD, and Administrator personas.
+  - Fast 3–5 minute Quick Demo Walkthrough Script (`docs/user-guides/QUICK_DEMO_GUIDE.md`).
+  - Operational Runbooks, Disaster Recovery, Backup & Restore procedures (`docs/operations/`).
+
+### Changed
+- Expanded automated backend test suite from 29 to **236 pytest test cases**, achieving 100% pass rate.
+- Expanded frontend automated test suite to **34 unit and component test cases**.
+- Updated root `README.md` with complete architecture overview, copyable setup commands, and role demo guides.
+
+### Fixed
+- **SQLite Concurrency & Timeout**: Configured database connection timeout and serialized write transactions to prevent `database is locked` errors during concurrent timetable and attendance submissions.
+- **Attendance Draft Protection**: Ensured durable offline draft persistence in IndexedDB with multi-choice navigation modals (Keep, Discard, Save).
+- **Serializer Robustness**: Handled missing or non-persisted session lifecycle state cleanly with explicit fallback defaults while preserving genuine database error bubbling.
+- **Strict Division Transfer Mark Preservation**: Ensured union queries retain historical marks across division promotions.
+
+---
+
 ## [2.1.0] - 2026-10-20
 ### Added
 - Integrated React 18 + TypeScript + Vite + Tailwind CSS clickable frontend prototype into `frontend/`.
