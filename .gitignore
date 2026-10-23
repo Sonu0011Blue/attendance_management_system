@@ -101,3 +101,11 @@ desktop.ini
 *.sublime-project
 *.sublime-workspace
 *.code-workspace
+
+# Scratch & Local Test Artifacts
+scratch/
+test-results/
+
+# Ephemeral Endpoint Dumps & Reference Binaries
+docs/09-frontend/all_endpoints_*.json
+docs/09-frontend/design-research/reference-docs/
