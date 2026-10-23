@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import type { RecordState } from '../../types';
 import { CLASSES, COLLEGE, PERIODS, ROLE_USER } from '../../data/catalog';
 import { rosterFor } from '../../data/sessions';
@@ -6,10 +7,11 @@ import { markCounts, subjectName, useApp } from '../../store/AppStore';
 import { MobileHero, Page } from '../../components/Shell';
 import { Card, Empty, PageHeader, RecordPill } from '../../components/ui';
 import { cn, fmtDayShort } from '../../lib/format';
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
 type Filter = 'all' | RecordState;
 const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: 'All Sessions' },
   { value: 'incomplete', label: 'Incomplete' },
   { value: 'draft', label: 'Draft' },
   { value: 'reviewed', label: 'Reviewed' },
@@ -17,6 +19,7 @@ const FILTERS: { value: Filter; label: string }[] = [
 ];
 
 export default function History() {
+  useDocumentTitle('Attendance History');
   const { sessions, students } = useApp();
   const [params, setParams] = useSearchParams();
   const filter = (FILTERS.some((f) => f.value === params.get('filter')) ? params.get('filter') : 'all') as Filter;
@@ -29,7 +32,7 @@ export default function History() {
 
   const tabs = (dark: boolean) => (
     <div className="no-scrollbar -mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-      <div className="flex w-max gap-1.5">
+      <div className="flex w-max gap-1.5" role="tablist">
         {FILTERS.map((f) => {
           const n = f.value === 'all' ? mine.length : mine.filter((s) => s.record === f.value).length;
           const on = filter === f.value;
@@ -37,12 +40,21 @@ export default function History() {
             <button
               key={f.value}
               type="button"
+              role="tab"
+              aria-selected={on}
               onClick={() => setFilter(f.value)}
-              className={cn('h-9 shrink-0 rounded-md border px-3 text-[13px] font-semibold',
-                dark ? (on ? 'border-white bg-white text-navy' : 'border-white/30 text-white hover:bg-white/10')
-                  : (on ? 'border-navy bg-navy text-white' : 'border-line bg-white text-ink-700 hover:bg-surface'))}
+              className={cn(
+                'h-9 shrink-0 rounded-lg border px-3 text-xs font-bold transition-all shadow-xs',
+                dark
+                  ? on
+                    ? 'border-white bg-white text-navy shadow-sm'
+                    : 'border-white/20 text-white/90 hover:bg-white/10 hover:text-white'
+                  : on
+                    ? 'border-navy bg-navy text-white shadow-sm'
+                    : 'border-line-strong bg-white text-ink-700 hover:bg-surface hover:text-ink-900',
+              )}
             >
-              {f.label} <span className="font-normal opacity-75">{n}</span>
+              {f.label} <span className="font-normal opacity-75 tabular-nums">({n})</span>
             </button>
           );
         })}
@@ -52,36 +64,114 @@ export default function History() {
 
   return (
     <>
-      <MobileHero title="History" subtitle={`Your past sessions · ${COLLEGE.term}`}>{tabs(true)}</MobileHero>
+      <MobileHero
+        title="Attendance History"
+        subtitle={`Past sessions for ${COLLEGE.term} · GCOE Kolhapur`}
+      >
+        {tabs(true)}
+      </MobileHero>
+
       <Page className="!pt-4 md:!pt-8">
-        <PageHeader className="hidden md:flex" title="History" subtitle={`Your past sessions · ${COLLEGE.term}. Open a session to finish marking or request a correction.`} />
-        <div className="mb-4 hidden md:block">{tabs(false)}</div>
-        <div className="mb-3 text-[13px] text-ink-500">{list.length} session{list.length === 1 ? '' : 's'}</div>
-        <div className="grid gap-3 lg:grid-cols-2">
+        <PageHeader
+          className="hidden md:flex"
+          title="Attendance History"
+          subtitle={`Your conducted and draft lecture sessions for ${COLLEGE.term}. Select any session to review student records, complete unmarked rosters, or request corrections.`}
+        />
+
+        <div className="mb-5 hidden md:block">{tabs(false)}</div>
+
+        <div className="mb-3.5 flex items-center justify-between text-xs text-ink-500 font-semibold">
+          <span>{list.length} session{list.length === 1 ? '' : 's'} recorded</span>
+          {filter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className="text-accent hover:underline font-bold"
+            >
+              Clear filter
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-3.5 sm:grid-cols-2">
           {list.map((s) => {
-            const c = markCounts(s, rosterFor(students, s.classKey, s.batch));
+            const roster = rosterFor(students, s.classKey, s.batch);
+            const c = markCounts(s, roster);
+            const period = PERIODS[s.period];
+            const pct = roster.length > 0 ? (c.present / roster.length) * 100 : 0;
+
             return (
-              <Link key={s.id} to={`/faculty/session/${s.id}`} className="block rounded-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-                <Card className="p-4 transition-shadow hover:shadow-raised">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-ink-700">{fmtDayShort(s.date)} · {PERIODS[s.period].start}</span>
-                    <RecordPill state={s.record!} />
+              <Link
+                key={s.id}
+                to={`/faculty/session/${s.id}`}
+                className="block group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+              >
+                <Card className="p-5 flex flex-col justify-between h-full transition-all group-hover:shadow-card-hover group-hover:border-line-strong" hoverable>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-bold text-ink-700 tabular-nums">
+                        {fmtDayShort(s.date)} · {period.start} – {period.end}
+                      </span>
+                      <RecordPill state={s.record!} />
+                    </div>
+
+                    <h3 className="text-base font-bold text-ink-900 group-hover:text-accent transition-colors leading-snug">
+                      {subjectName(s.subject)}
+                    </h3>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-600">
+                      <span className="font-semibold text-ink-800">{CLASSES[s.classKey].label}</span>
+                      <span>•</span>
+                      <span>{s.room} {s.batch && `(${s.batch})`}</span>
+                      <span>•</span>
+                      <span>{roster.length} students</span>
+                    </div>
+
+                    {/* Breakdown and Visual Mini Progress Bar */}
+                    <div className="mt-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-semibold tabular-nums">
+                        <span className="text-ok-text">{c.present} Present</span>
+                        <span className="text-bad-text">{c.absent} Absent</span>
+                        {c.unmarked > 0 && <span className="text-warn-text font-bold">{c.unmarked} Unmarked</span>}
+                        <span className={cn('font-bold', pct < 75 ? 'text-bad-text' : 'text-ok-text')}>
+                          {pct.toFixed(1)}% Attended
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-line overflow-hidden flex">
+                        <div
+                          className="bg-ok-dot transition-all"
+                          style={{ width: `${(c.present / (roster.length || 1)) * 100}%` }}
+                        />
+                        <div
+                          className="bg-bad-dot transition-all"
+                          style={{ width: `${(c.absent / (roster.length || 1)) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {s.topic && (
+                      <p className="mt-3 text-xs text-ink-600 italic bg-surface-subtle p-2 rounded-lg border border-line">
+                        Topic: {s.topic}
+                      </p>
+                    )}
                   </div>
-                  <div className="mt-1.5 text-[17px] font-semibold text-ink-900">
-                    {subjectName(s.subject)} <span className="font-normal text-ink-500">· {s.subject}</span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                    <span className="text-ink-700">{CLASSES[s.classKey].label}{s.batch && ` · ${s.batch}`}</span>
-                    <span className="font-semibold tabular-nums text-ink-900">
-                      {c.present} / {c.total} present{c.unmarked > 0 && <span className="text-warn-text"> · {c.unmarked} unmarked</span>}
-                    </span>
+
+                  <div className="mt-4 pt-3 border-t border-line flex items-center justify-between text-xs font-bold text-accent">
+                    <span>{s.record === 'finalized' ? 'Review marks' : 'Continue marking'}</span>
+                    <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
                   </div>
                 </Card>
               </Link>
             );
           })}
         </div>
-        {list.length === 0 && <Card><Empty>No sessions in this state.</Empty></Card>}
+
+        {list.length === 0 && (
+          <Card className="p-12 text-center">
+            <Empty title="No Recorded Sessions">
+              No lecture sessions match the selected status filter for your account.
+            </Empty>
+          </Card>
+        )}
       </Page>
     </>
   );

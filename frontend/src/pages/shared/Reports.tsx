@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Download, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Loader2, Printer } from 'lucide-react';
 import type { ClassKey, Student } from '../../types';
 import { CLASSES, CLASS_KEYS, COLLEGE, NOW, PEOPLE, REPORTED_SUBJECTS, ROLE_USER, SUBJECT_TEACHER, THRESHOLD } from '../../data/catalog';
 import { subjectName, useApp } from '../../store/AppStore';
@@ -9,14 +9,15 @@ import { Page } from '../../components/Shell';
 import { Button, Card, Field, Input, Logo, PageHeader, Select } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { cn, downloadFile, fmtDate, fmtStamp, toCsv, toIsoDateTime } from '../../lib/format';
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
 type ReportType = 'subject' | 'student' | 'defaulter';
 type Year = 'SY' | 'TY' | 'BT';
 
 const TYPES: { value: ReportType; title: string; sub: string }[] = [
-  { value: 'subject', title: 'Subject-wise', sub: 'One subject · attended / conducted' },
-  { value: 'student', title: 'Student-wise', sub: 'Every subject per student + overall' },
-  { value: 'defaulter', title: 'Defaulter list', sub: 'Only students below 75%' },
+  { value: 'subject', title: 'Subject-wise Conduction', sub: 'Course-level attended vs conducted marks' },
+  { value: 'student', title: 'Student-wise Matrix', sub: 'Comprehensive cross-subject student matrix' },
+  { value: 'defaulter', title: 'Statutory Defaulter Register', sub: 'Mandatory list of students strictly below 75.0%' },
 ];
 const ROWS_PER_PAGE = 20;
 
@@ -25,7 +26,7 @@ interface Report {
   subtitle: string;
   meta: { label: string; value: string }[];
   head: string[];
-  numericFrom: number; // columns from this index are right-aligned
+  numericFrom: number;
   rows: { cells: string[]; low: boolean }[];
   summary: { label: string; value: string; red?: boolean }[];
   signatures: { name: string; role: string }[];
@@ -33,6 +34,7 @@ interface Report {
 }
 
 export default function Reports() {
+  useDocumentTitle('Attendance Reports');
   const { role, students, stats, log } = useApp();
   const toast = useToast();
   const [params] = useSearchParams();
@@ -45,17 +47,20 @@ export default function Reports() {
   const [to, setTo] = useState('2026-10-20');
   const [page, setPage] = useState(0);
 
-  // Subject-wise and student-wise reports are per division.
   const needsClass = type !== 'defaulter';
   const effYear: Year = year === 'all' ? 'TY' : year;
   const effDiv = div === 'all' ? 'A' : div;
+
   useEffect(() => {
-    if (!REPORTED_SUBJECTS[effYear].some((s) => s.code === subject)) setSubject(REPORTED_SUBJECTS[effYear][0].code);
+    if (!REPORTED_SUBJECTS[effYear].some((s) => s.code === subject)) {
+      setSubject(REPORTED_SUBJECTS[effYear][0].code);
+    }
   }, [effYear, subject]);
+
   useEffect(() => { setPage(0); }, [type, year, div, subject]);
 
   const user = ROLE_USER[role ?? 'hod'];
-  const dateError = from > to ? 'From must be on or before To.' : '';
+  const dateError = from > to ? 'Start date cannot be after End date.' : '';
   const period = `${fmtDate(from)} – ${fmtDate(to)}`;
 
   const report: Report = useMemo(() => {
@@ -258,99 +263,214 @@ export default function Reports() {
     <Page>
       <div className="no-print">
         <PageHeader
-          title="Reports"
-          subtitle="Preview updates as you change filters. Exports are logged in the audit trail."
-          actions={<>
-            <Button variant="primary" onClick={exportPdf} disabled={!!dateError || exporting !== null}>
-              {exporting === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              PDF (A4)
-            </Button>
-            <Button onClick={exportWord} disabled={!!dateError || exporting !== null}>
-              {exporting === 'word' ? 'Generating...' : 'Word'}
-            </Button>
-            <Button onClick={exportCsv} disabled={!!dateError || exporting !== null}>
-              {exporting === 'csv' ? 'Generating...' : 'CSV'}
-            </Button>
-          </>}
+          title="Statutory Reports"
+          subtitle="Generate, preview, and export official academic attendance registers. All exports generate immutable audit log records."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                onClick={exportPdf}
+                disabled={!!dateError || exporting !== null}
+                className="font-bold shadow-sm"
+              >
+                {exporting === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+                Print / PDF (A4)
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={exportWord}
+                disabled={!!dateError || exporting !== null}
+                className="font-semibold"
+              >
+                {exporting === 'word' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                Word (DOCX)
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={exportCsv}
+                disabled={!!dateError || exporting !== null}
+                className="font-semibold"
+              >
+                {exporting === 'csv' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+                Excel / CSV
+              </Button>
+            </div>
+          }
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <Card className="no-print h-fit space-y-5 p-5">
+      <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+        {/* Left Column: Filter Form Controls */}
+        <Card className="no-print h-fit space-y-4 p-5 shadow-xs">
           <fieldset>
-            <legend className="mb-2 text-sm font-medium text-ink-900">Report type</legend>
+            <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-500">
+              Select Report Type
+            </legend>
             <div className="space-y-2">
               {TYPES.map((t) => (
-                <label key={t.value} className={cn('flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5',
-                  type === t.value ? 'border-accent bg-accent-soft ring-1 ring-accent' : 'border-line hover:bg-surface')}>
-                  <input type="radio" name="rtype" value={t.value} checked={type === t.value} className="mt-1 h-4 w-4 accent-accent"
+                <label
+                  key={t.value}
+                  className={cn(
+                    'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-all select-none',
+                    type === t.value
+                      ? 'border-accent bg-accent-soft/40 ring-1 ring-accent shadow-xs'
+                      : 'border-line bg-white hover:bg-surface',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="rtype"
+                    value={t.value}
+                    checked={type === t.value}
+                    className="mt-1 h-4 w-4 accent-accent"
                     onChange={() => {
                       setType(t.value);
-                      if (t.value !== 'defaulter') { if (year === 'all') setYear('TY'); if (div === 'all') setDiv('A'); }
-                    }} />
-                  <span>
-                    <span className="block text-[15px] font-medium text-ink-900">{t.title}</span>
-                    <span className="block text-[13px] text-ink-500">{t.sub}</span>
-                  </span>
+                      if (t.value !== 'defaulter') {
+                        if (year === 'all') setYear('TY');
+                        if (div === 'all') setDiv('A');
+                      }
+                    }}
+                  />
+                  <div>
+                    <span className="block text-sm font-bold text-ink-900">{t.title}</span>
+                    <span className="block text-xs text-ink-500 leading-snug mt-0.5">{t.sub}</span>
+                  </div>
                 </label>
               ))}
             </div>
           </fieldset>
+
           <Field label="Department">
-            {(id) => <Select id={id} disabled={role !== 'admin'}><option>{COLLEGE.department}</option></Select>}
+            {(id) => (
+              <Select id={id} disabled={role !== 'admin'}>
+                <option>{COLLEGE.department}</option>
+              </Select>
+            )}
           </Field>
+
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Program">{(id) => <Select id={id}><option>B.Tech</option></Select>}</Field>
+            <Field label="Program">
+              {(id) => (
+                <Select id={id}>
+                  <option>B.Tech CSE</option>
+                </Select>
+              )}
+            </Field>
             <Field label="Semester">
               {(id) => (
-                <Select id={id} value={needsClass ? effYear : year} onChange={(e) => setYear(e.target.value as Year | 'all')}>
-                  {!needsClass && <option value="all">All</option>}
-                  <option value="SY">III (SY)</option>
-                  <option value="TY">V (TY)</option>
-                  <option value="BT">VII (BTech)</option>
+                <Select
+                  id={id}
+                  value={needsClass ? effYear : year}
+                  onChange={(e) => setYear(e.target.value as Year | 'all')}
+                >
+                  {!needsClass && <option value="all">All Semesters</option>}
+                  <option value="SY">Sem III (SY)</option>
+                  <option value="TY">Sem V (TY)</option>
+                  <option value="BT">Sem VII (BTech)</option>
                 </Select>
               )}
             </Field>
           </div>
+
           <Field label="Division">
             {(id) => (
-              <Select id={id} value={needsClass ? effDiv : div} onChange={(e) => setDiv(e.target.value as 'A' | 'B' | 'all')}>
-                {!needsClass && <option value="all">All divisions</option>}
-                <option value="A">Div A</option>
-                <option value="B">Div B</option>
+              <Select
+                id={id}
+                value={needsClass ? effDiv : div}
+                onChange={(e) => setDiv(e.target.value as 'A' | 'B' | 'all')}
+              >
+                {!needsClass && <option value="all">All Divisions</option>}
+                <option value="A">Division A</option>
+                <option value="B">Division B</option>
               </Select>
             )}
           </Field>
+
           {type === 'subject' && (
-            <Field label="Subject">
+            <Field label="Course / Subject">
               {(id) => (
                 <Select id={id} value={subject} onChange={(e) => setSubject(e.target.value)}>
-                  {REPORTED_SUBJECTS[effYear].map((s) => <option key={s.code} value={s.code}>{s.code} · {subjectName(s.code)}</option>)}
+                  {REPORTED_SUBJECTS[effYear].map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.code} · {subjectName(s.code)}
+                    </option>
+                  ))}
                 </Select>
               )}
             </Field>
           )}
+
           <div className="grid grid-cols-2 gap-3">
-            <Field label="From" error={dateError}>{(id) => <Input id={id} type="date" value={from} min={COLLEGE.termStart} onChange={(e) => setFrom(e.target.value)} invalid={!!dateError} />}</Field>
-            <Field label="To">{(id) => <Input id={id} type="date" value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
+            <Field label="Term From" error={dateError}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="date"
+                  value={from}
+                  min={COLLEGE.termStart}
+                  onChange={(e) => setFrom(e.target.value)}
+                  invalid={!!dateError}
+                />
+              )}
+            </Field>
+            <Field label="Term To">
+              {(id) => (
+                <Input
+                  id={id}
+                  type="date"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                />
+              )}
+            </Field>
           </div>
-          <p className="text-[13px] text-ink-500">Full PRNs appear on reports. Students marked Inactive or Archived are excluded unless they attended in the range.</p>
+
+          <div className="rounded-lg bg-surface-subtle p-3 border border-line text-xs text-ink-500 leading-relaxed">
+            <strong>Statutory Rule:</strong> Formal registers expose complete 10-digit PRNs and require sign-off from Subject Faculty, HOD, and Principal.
+          </div>
         </Card>
 
+        {/* Right Column: Sheet Document Preview */}
         <div className="min-w-0">
           <div className="no-print mb-3 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-ink-500">Preview · A4 portrait · page {page + 1}</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-500">
+              Live A4 Document Preview · Page {page + 1} of {pages}
+            </span>
             {pages > 1 && (
               <div className="flex items-center gap-1">
-                <Button size="sm" aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft className="h-4 w-4" /></Button>
-                <span className="px-2 text-[13px] tabular-nums text-ink-700">{page + 1} / {pages}</span>
-                <Button size="sm" aria-label="Next page" disabled={page === pages - 1} onClick={() => setPage(page + 1)}><ChevronRight className="h-4 w-4" /></Button>
+                <Button
+                  size="sm"
+                  aria-label="Previous page"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span className="px-2 text-xs font-bold tabular-nums text-ink-700">
+                  {page + 1} / {pages}
+                </span>
+                <Button
+                  size="sm"
+                  aria-label="Next page"
+                  disabled={page === pages - 1}
+                  onClick={() => setPage(page + 1)}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
               </div>
             )}
           </div>
-          <div className="print-area overflow-x-auto">
+
+          <div className="print-area overflow-x-auto pb-8">
             {Array.from({ length: pages }, (_, i) => (
-              <A4Page key={i} report={report} index={i} pages={pages} generated={generated} className={i === page ? '' : 'hidden print:block'} />
+              <A4Page
+                key={i}
+                report={report}
+                index={i}
+                pages={pages}
+                generated={generated}
+                className={i === page ? '' : 'hidden print:block'}
+              />
             ))}
           </div>
         </div>
@@ -359,88 +479,139 @@ export default function Reports() {
   );
 }
 
-function A4Page({ report: r, index, pages, generated, className }: { report: Report; index: number; pages: number; generated: string; className?: string }) {
+function A4Page({
+  report: r, index, pages, generated, className,
+}: { report: Report; index: number; pages: number; generated: string; className?: string }) {
   const rows = r.rows.slice(index * ROWS_PER_PAGE, (index + 1) * ROWS_PER_PAGE);
   const last = index === pages - 1;
+
   return (
-    <div className={cn('a4-page mx-auto flex min-h-[1000px] w-[720px] flex-col bg-white px-11 py-10 text-ink-900 shadow-raised', className)}>
-      <div className="flex items-center gap-6 border-b-2 border-ink-900 pb-4">
-        <Logo size={56} />
+    <div
+      className={cn(
+        'a4-page mx-auto flex min-h-[1000px] w-[740px] flex-col bg-white px-12 py-10 text-ink-900 shadow-raised border border-line print:border-0 print:shadow-none',
+        className,
+      )}
+    >
+      {/* College Institutional Letterhead Header */}
+      <div className="flex items-center gap-6 border-b-2 border-navy pb-4">
+        <Logo size={60} />
         <div className="flex-1 text-center">
-          <div className="text-[17px] font-semibold text-navy">{COLLEGE.name}</div>
-          <div className="text-[11px] text-ink-700">{COLLEGE.affiliationShort}</div>
-          <div className="text-[12px] font-semibold">Department of {COLLEGE.department}</div>
+          <div className="text-lg font-bold tracking-tight text-navy">{COLLEGE.name}</div>
+          <div className="text-xs text-ink-600 font-medium">{COLLEGE.affiliationShort} · Maharashtra State Government Autonomous Institute</div>
+          <div className="text-xs font-bold text-ink-900 mt-0.5">Department of {COLLEGE.department}</div>
         </div>
         <div className="w-14" />
       </div>
+
       <div className="mt-5 text-center">
-        <div className="text-[15px] font-bold uppercase tracking-wide">{r.title}</div>
-        <div className="text-[12px] text-ink-700">{r.subtitle}</div>
+        <div className="text-base font-extrabold uppercase tracking-wide text-ink-900">{r.title}</div>
+        <div className="text-xs font-semibold text-ink-600 mt-0.5">{r.subtitle}</div>
       </div>
+
       {index === 0 && (
-        <div className="mt-4 grid grid-cols-4 border border-line text-[11px]">
+        <div className="mt-4 grid grid-cols-4 border border-line bg-surface-subtle/50 text-xs">
           {r.meta.map((m) => (
-            <div key={m.label} className="border-r border-line px-2 py-1.5 last:border-r-0">
-              <div className="text-[9px] uppercase tracking-wide text-ink-500">{m.label}</div>
-              <div className="font-medium">{m.value}</div>
+            <div key={m.label} className="border-r border-line px-3 py-2 last:border-r-0">
+              <div className="text-[10px] uppercase font-bold tracking-wider text-ink-500">{m.label}</div>
+              <div className="font-semibold text-ink-900 mt-0.5">{m.value}</div>
             </div>
           ))}
         </div>
       )}
-      <table className="mt-4 w-full border-collapse text-[11px]">
+
+      {/* Main Tabular Data Register */}
+      <table className="mt-4 w-full border-collapse text-xs">
         <thead>
-          <tr className="bg-info-fill">
-            {r.head.map((h, i) => <th key={h} className={cn('border border-line px-2 py-1 font-semibold', i >= r.numericFrom ? 'text-right' : 'text-left')}>{h}</th>)}
+          <tr className="bg-navy-50 text-navy-900">
+            {r.head.map((h, i) => (
+              <th
+                key={h}
+                className={cn(
+                  'border border-line px-2.5 py-2 font-bold text-[11px] uppercase tracking-wider',
+                  i >= r.numericFrom ? 'text-right' : 'text-left',
+                )}
+              >
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-line">
           {rows.map((row) => (
-            <tr key={row.cells[0]}>
+            <tr key={row.cells[0]} className="hover:bg-slate-50/50">
               {row.cells.map((c, i) => (
-                <td key={i} className={cn('border border-line px-2 py-[3px]', i >= r.numericFrom && 'text-right tabular-nums',
-                  i === row.cells.length - 1 && 'font-semibold', row.low && i === row.cells.length - 1 && 'text-bad-text')}>{c}</td>
+                <td
+                  key={i}
+                  className={cn(
+                    'border border-line px-2.5 py-1.5',
+                    i >= r.numericFrom && 'text-right tabular-nums font-mono',
+                    i === row.cells.length - 1 && 'font-bold',
+                    row.low && i === row.cells.length - 1 && 'text-bad-text font-black',
+                  )}
+                >
+                  {c}
+                </td>
               ))}
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan={r.head.length} className="border border-line px-2 py-6 text-center text-ink-500">No students in this report.</td></tr>}
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={r.head.length} className="border border-line px-4 py-8 text-center text-ink-500">
+                No student records in this report scope.
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
-      {!last && <p className="mt-2 text-[10px] text-ink-500">{r.rows.length - (index + 1) * ROWS_PER_PAGE} more rows continue on the next page.</p>}
+
+      {!last && (
+        <p className="mt-2 text-[10px] text-ink-500 italic">
+          {r.rows.length - (index + 1) * ROWS_PER_PAGE} additional records continue on the following page.
+        </p>
+      )}
+
       {last && (
         <>
-          <p className="mt-2 text-[10px] text-ink-500">Percentages below 75% (statutory minimum) are shown in red and marked *.</p>
-          <div className="mt-4 grid grid-cols-4 gap-2">
+          <p className="mt-2 text-[10px] text-ink-500 font-medium">
+            * Deficient status: Students strictly below statutory 75.0% threshold (RULE-ATT-001) are highlighted.
+          </p>
+          <div className="mt-4 grid grid-cols-4 gap-2.5">
             {r.summary.map((s) => (
-              <div key={s.label} className="border border-line px-2.5 py-2">
-                <div className="text-[9px] uppercase tracking-wide text-ink-500">{s.label}</div>
-                <div className={cn('text-[15px] font-semibold', s.red && 'text-bad-text')}>{s.value}</div>
+              <div key={s.label} className="border border-line bg-surface-subtle/40 p-2.5 rounded-lg">
+                <div className="text-[10px] uppercase font-bold tracking-wider text-ink-500">{s.label}</div>
+                <div className={cn('text-base font-bold tabular-nums mt-0.5', s.red ? 'text-bad-text' : 'text-ink-900')}>
+                  {s.value}
+                </div>
               </div>
             ))}
           </div>
-          <div className="mt-auto grid grid-cols-3 gap-6 pt-16 text-center text-[11px]">
+
+          {/* Statutory Signatures Block */}
+          <div className="mt-auto grid grid-cols-3 gap-6 pt-16 text-center text-xs">
             {r.signatures.map((s) => (
-              <div key={s.role} className="border-t border-ink-700 pt-1.5">
-                <div className="min-h-[16px] font-semibold">{s.name}</div>
-                <div className="text-ink-500">{s.role}</div>
+              <div key={s.role} className="border-t-2 border-ink-900 pt-2">
+                <div className="min-h-[18px] font-bold text-ink-900">{s.name}</div>
+                <div className="text-[11px] text-ink-500 font-medium">{s.role}</div>
               </div>
             ))}
           </div>
         </>
       )}
-      <div className={cn('flex justify-between border-t border-line pt-2 text-[9px] text-ink-500', last ? 'mt-6' : 'mt-auto')}>
+
+      {/* Footer */}
+      <div className={cn('flex justify-between border-t border-line pt-3 text-[10px] text-ink-500', last ? 'mt-6' : 'mt-auto')}>
         <span>{generated}</span>
-        <span>Page {index + 1} of {pages}</span>
+        <span className="font-semibold">Page {index + 1} of {pages}</span>
       </div>
     </div>
   );
 }
 
-/** Word opens HTML documents saved as .doc, keeping tables and the signature block. */
 function wordHtml(r: Report, generated: string) {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return `<html><head><meta charset="utf-8"><style>
 body{font-family:Calibri,Arial,sans-serif;font-size:10pt}table{border-collapse:collapse;width:100%}
-td,th{border:1px solid #999;padding:2pt 4pt}th{background:#EAF0F8}.low{color:#B42318;font-weight:bold}
+td,th{border:1px solid #999;padding:3pt 5pt}th{background:#EAF0F8}.low{color:#B42318;font-weight:bold}
 h1{font-size:14pt;text-align:center;color:#1E3A5F;margin:0}h2{font-size:12pt;text-align:center;margin:8pt 0 0}
 .c{text-align:center}.sig td{border:none;text-align:center;padding-top:40pt}</style></head><body>
 <h1>${esc(COLLEGE.name)}</h1><p class="c">${esc(COLLEGE.affiliationShort)}<br><b>Department of ${esc(COLLEGE.department)}</b></p>
@@ -448,7 +619,7 @@ h1{font-size:14pt;text-align:center;color:#1E3A5F;margin:0}h2{font-size:12pt;tex
 <p>${r.meta.map((m) => `<b>${esc(m.label)}:</b> ${esc(m.value)}`).join(' &nbsp; ')}</p>
 <table><tr>${r.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
 ${r.rows.map((row) => `<tr>${row.cells.map((c, i) => `<td${row.low && i === row.cells.length - 1 ? ' class="low"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('\n')}
-</table><p>Percentages below 75% are marked *. ${r.summary.map((s) => `${esc(s.label)}: <b>${esc(s.value)}</b>`).join(' · ')}</p>
+</table><p>Percentages strictly below 75% are marked *. ${r.summary.map((s) => `${esc(s.label)}: <b>${esc(s.value)}</b>`).join(' · ')}</p>
 <table class="sig"><tr>${r.signatures.map((s) => `<td>______________________<br><b>${esc(s.name)}</b><br>${esc(s.role)}</td>`).join('')}</tr></table>
 <p style="font-size:8pt;color:#5B6B80">${esc(generated)}</p></body></html>`;
 }

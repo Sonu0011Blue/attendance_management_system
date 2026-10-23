@@ -97,6 +97,7 @@ class TimetableSlotViewSet(viewsets.ModelViewSet):
             serializer.save()
 
 class LectureSessionViewSet(viewsets.ModelViewSet):
+    http_method_names = ['get', 'post', 'delete', 'head', 'options']
     serializer_class = LectureSessionSerializer
     filterset_fields = ['division', 'subject', 'faculty', 'room', 'session_date', 'status', 'session_type']
     search_fields = ['subject__name', 'subject__code', 'faculty__full_name']
@@ -104,7 +105,7 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = getattr(self.request, 'user', None)
         qs = LectureSession.objects.all().select_related(
-            'division', 'subject', 'faculty', 'room', 'topic_log'
+            'division', 'subject', 'faculty', 'room', 'topic_log', 'lifecycle_state'
         )
         if self.action in ['list'] and user and getattr(user, 'role', None) == 'FACULTY':
             return qs.filter(faculty=user)
@@ -123,6 +124,58 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsHODOrAdminRole()]
         return [IsFacultyOrHODOrAdminRole()]
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+
+        # 1. State check: Never delete a COMPLETED, CANCELLED, or non-SCHEDULED session
+        if instance.status != 'SCHEDULED':
+            return Response({
+                'success': False,
+                'error': {
+                    'code': 'SESSION_DELETE_FORBIDDEN',
+                    'message': f"Cannot delete lecture session with status '{instance.status}'. Completed or cancelled sessions are preserved for statutory audit records."
+                }
+            }, status=status.HTTP_409_CONFLICT)
+
+        # 2. Historical attendance check: Never delete if attendance records exist
+        if instance.attendance_records.exists():
+            return Response({
+                'success': False,
+                'error': {
+                    'code': 'PROTECTED_RELATION_ERROR',
+                    'message': 'Cannot delete lecture session because attendance records have already been recorded.'
+                }
+            }, status=status.HTTP_409_CONFLICT)
+
+        # 3. Audit trail: record deletion of scheduled session
+        from apps.audit.models import AuditEntry
+        session_id = instance.id
+        old_data = {
+            "session_date": str(instance.session_date),
+            "start_time": str(instance.start_time),
+            "faculty": instance.faculty.full_name if instance.faculty else None,
+            "subject": instance.subject.code if instance.subject else None,
+            "division": instance.division.name if instance.division else None,
+            "status": instance.status,
+        }
+
+        self.perform_destroy(instance)
+
+        try:
+            AuditEntry.objects.create(
+                actor=request.user if request.user and request.user.is_authenticated else None,
+                action_type='DELETE',
+                entity_name='LectureSession',
+                entity_id=str(session_id),
+                old_values=old_data,
+                new_values={},
+                reason="HOD/Admin deleted pre-attendance SCHEDULED session"
+            )
+        except Exception:
+            pass
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def perform_create(self, serializer):
         """

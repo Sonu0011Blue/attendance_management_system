@@ -13,8 +13,11 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export function parseDate(iso: string): Date {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   if (iso.length > 10) {
-    const [hh, mm, ss] = iso.slice(11).split(':').map(Number);
-    return new Date(y, m - 1, d, hh || 0, mm || 0, ss || 0);
+    const parts = iso.slice(11).split(':');
+    const hh = parseInt(parts[0] || '0', 10) || 0;
+    const mm = parseInt(parts[1] || '0', 10) || 0;
+    const ss = Math.floor(parseFloat(parts[2] || '0')) || 0;
+    return new Date(y, m - 1, d, hh, mm, ss);
   }
   return new Date(y, m - 1, d);
 }

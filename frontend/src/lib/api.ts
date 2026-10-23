@@ -142,7 +142,12 @@ export const authApi = {
   },
 
   async getCurrentUser() {
-    return apiRequest<ApiUser>('/auth/me/');
+    const res = await apiRequest<{ success?: boolean; user?: ApiUser } | ApiUser>('/auth/me/');
+    if (res.ok && res.data) {
+      const user = (res.data as any).user || res.data;
+      return { data: user as ApiUser, error: null, ok: true };
+    }
+    return { data: null, error: res.error, ok: false };
   },
 
   async logout(): Promise<{ ok: boolean; error?: string }> {
@@ -614,7 +619,7 @@ export const auditApi = {
         client_ip: string;
         created_at: string;
       }>;
-    }>(`/audit/${qs ? `?${qs}` : ''}`);
+    }>(`/audit/logs/${qs ? `?${qs}` : ''}`);
   },
 };
 
@@ -634,5 +639,58 @@ export const academicsApi = {
         semester_info?: string;
       }>;
     }>(`/academics/divisions/${qs ? `?${qs}` : ''}`);
+  },
+
+  async getSubjects(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count: number;
+      results: Array<{ id: number; code: string; name: string; semester: number; subject_type: string }>;
+    }>(`/academics/subjects/${qs ? `?${qs}` : ''}`);
+  },
+
+  async getAcademicYears(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count: number;
+      results: Array<{ id: number; label: string; is_current: boolean }>;
+    }>(`/academics/academic-years/${qs ? `?${qs}` : ''}`);
+  },
+};
+
+// ============================================================================
+// 10. Rooms Endpoints (/api/v1/rooms/)
+// ============================================================================
+export const roomsApi = {
+  async getRooms(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count: number;
+      results: Array<{
+        id: number;
+        name: string;
+        room_number: string;
+        capacity: number;
+        room_type: string;
+      }>;
+    }>(`/rooms/rooms/${qs ? `?${qs}` : ''}`);
+  },
+};
+
+// ============================================================================
+// 11. Faculty Endpoints (/api/v1/faculty/)
+// ============================================================================
+export const facultyApi = {
+  async getFaculty(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams({ role: 'FACULTY', ...params }).toString();
+    return apiRequest<{
+      count: number;
+      results: Array<{
+        id: number;
+        full_name: string;
+        email: string;
+        department: number | null;
+      }>;
+    }>(`/auth/users/?${qs}`);
   },
 };

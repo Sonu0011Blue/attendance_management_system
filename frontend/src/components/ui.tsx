@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Search, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, CheckCircle2, Clock, FileQuestion, HelpCircle, Lock, Search, X } from 'lucide-react';
 import { cn } from '../lib/format';
 import type { CorrectionStatus, Mark, RecordState, SessionStatus, Tone } from '../types';
 
@@ -22,13 +22,13 @@ export function Pill({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full font-semibold ring-1 ring-inset',
-        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-[13px]',
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full font-semibold ring-1 ring-inset shadow-xs transition-colors',
+        size === 'sm' ? 'px-2.5 py-0.5 text-xs' : 'px-3 py-1 text-[13px]',
         dashed ? 'border border-dashed border-mute-dot bg-white text-mute-text ring-0' : TONE[tone].pill,
         className,
       )}
     >
-      {icon ?? (dot && <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dashed ? 'border border-mute-dot bg-white' : TONE[tone].dot)} />)}
+      {icon ?? (dot && <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dashed ? 'border border-mute-dot bg-white' : TONE[tone].dot)} aria-hidden="true" />)}
       {children}
     </span>
   );
@@ -36,22 +36,22 @@ export function Pill({
 
 export const RecordPill = ({ state }: { state: RecordState }) => {
   switch (state) {
-    case 'draft': return <Pill tone="gray">Draft</Pill>;
-    case 'incomplete': return <Pill tone="amber">Incomplete Records</Pill>;
-    case 'reviewed': return <Pill tone="info">Reviewed</Pill>;
+    case 'draft': return <Pill tone="gray" icon={<Clock className="h-3 w-3" />}>Draft</Pill>;
+    case 'incomplete': return <Pill tone="amber" icon={<AlertTriangle className="h-3 w-3" />}>Incomplete Records</Pill>;
+    case 'reviewed': return <Pill tone="info" icon={<Check className="h-3 w-3" />}>Reviewed</Pill>;
     case 'finalized': return <Pill tone="info" icon={<Lock className="h-3 w-3" />}>Finalized</Pill>;
   }
 };
 
 export const SessionPill = ({ status }: { status: SessionStatus }) =>
-  status === 'conducted' ? <Pill tone="green">Conducted</Pill>
-    : status === 'cancelled' ? <Pill tone="gray">Cancelled</Pill>
-      : <Pill tone="info">Scheduled</Pill>;
+  status === 'conducted' ? <Pill tone="green" icon={<CheckCircle2 className="h-3 w-3" />}>Conducted</Pill>
+    : status === 'cancelled' ? <Pill tone="gray" icon={<X className="h-3 w-3" />}>Cancelled</Pill>
+      : <Pill tone="info" icon={<Clock className="h-3 w-3" />}>Scheduled</Pill>;
 
 export const MarkPill = ({ mark, size }: { mark: Mark; size?: 'sm' | 'md' }) =>
-  mark === 'present' ? <Pill tone="green" dot={false} size={size}>Present</Pill>
-    : mark === 'absent' ? <Pill tone="red" dot={false} size={size}>Absent</Pill>
-      : <Pill tone="gray" dashed dot={false} size={size}>Unmarked</Pill>;
+  mark === 'present' ? <Pill tone="green" dot={false} icon={<Check className="h-3.5 w-3.5" />} size={size}>Present</Pill>
+    : mark === 'absent' ? <Pill tone="red" dot={false} icon={<X className="h-3.5 w-3.5" />} size={size}>Absent</Pill>
+      : <Pill tone="gray" dashed dot={false} icon={<HelpCircle className="h-3.5 w-3.5 text-ink-400" />} size={size}>Unmarked</Pill>;
 
 export const CorrectionPill = ({ status }: { status: CorrectionStatus }) =>
   status === 'auto' ? <Pill tone="green">Auto-applied</Pill>
@@ -59,43 +59,49 @@ export const CorrectionPill = ({ status }: { status: CorrectionStatus }) =>
       : status === 'approved' ? <Pill tone="green">Approved</Pill>
         : <Pill tone="red">Rejected</Pill>;
 
-/** Attendance percentage pill measured against the 75% statutory line. */
+/** Attendance percentage pill measured strictly against the 75% statutory line (RULE-ATT-001). */
 export const PctPill = ({ pct, label }: { pct: number; label?: string }) => (
-  <Pill tone={pct < 75 ? 'red' : 'green'} className="tabular-nums">{label ? `${label} ` : ''}{pct.toFixed(1)}%</Pill>
+  <Pill tone={pct < 75 ? 'red' : 'green'} className="tabular-nums">
+    {label ? `${label} ` : ''}{pct.toFixed(1)}%
+  </Pill>
 );
 
 // ---------------------------------------------------------------------------
-// Buttons
+// Buttons & Link Controls
 // ---------------------------------------------------------------------------
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'link' | 'ghost' | 'navy';
 type Size = 'sm' | 'md' | 'lg';
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-accent text-white hover:bg-accent-hover shadow-sm disabled:bg-mute-fill disabled:text-ink-400 disabled:shadow-none',
-  secondary: 'bg-white text-ink-900 border border-line hover:bg-surface disabled:text-ink-400',
-  danger: 'bg-white text-bad-text border border-[#E8A3A3] hover:bg-bad-fill disabled:text-ink-400 disabled:border-line',
-  link: 'text-accent hover:underline px-0 h-auto',
-  ghost: 'text-ink-700 hover:bg-mute-fill',
-  navy: 'bg-navy text-white hover:bg-navy-800',
+  primary: 'bg-accent text-white hover:bg-accent-hover active:bg-accent-active shadow-sm disabled:bg-mute-fill disabled:text-ink-400 disabled:shadow-none border border-transparent',
+  secondary: 'bg-white text-ink-900 border border-line-strong hover:bg-surface hover:border-ink-400 active:bg-slate-100 shadow-xs disabled:text-ink-400 disabled:border-line disabled:bg-surface',
+  danger: 'bg-white text-bad-text border border-[#E8A3A3] hover:bg-bad-fill active:bg-red-100 shadow-xs disabled:text-ink-400 disabled:border-line',
+  link: 'text-accent hover:underline px-0 h-auto font-medium',
+  ghost: 'text-ink-700 hover:bg-mute-fill hover:text-ink-900 active:bg-slate-200',
+  navy: 'bg-navy text-white hover:bg-navy-800 active:bg-navy-900 shadow-sm border border-transparent',
 };
 const SIZE: Record<Size, string> = {
-  sm: 'h-9 px-3 text-[13px]',
-  md: 'h-10 px-4 text-sm',
-  lg: 'h-12 px-5 text-[15px]',
+  sm: 'h-9 px-3 text-[13px] rounded-lg',
+  md: 'h-10 px-4 text-sm rounded-lg',
+  lg: 'h-12 px-5 text-[15px] rounded-lg',
 };
 
 const btnClass = (variant: Variant, size: Size, block?: boolean, className?: string) =>
   cn(
-    'inline-flex items-center justify-center gap-2 rounded-md font-semibold transition-colors',
-    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed',
+    'inline-flex items-center justify-center gap-2 font-semibold transition-all select-none',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed',
     VARIANT[variant], variant !== 'link' && SIZE[size], block && 'w-full', className,
   );
 
 export function Button({
-  variant = 'secondary', size = 'md', block, className, ...rest
+  variant = 'secondary', size = 'md', block, className, children, ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; block?: boolean }) {
-  return <button type="button" className={btnClass(variant, size, block, className)} {...rest} />;
+  return (
+    <button type="button" className={btnClass(variant, size, block, className)} {...rest}>
+      {children}
+    </button>
+  );
 }
 
 export function ButtonLink({
@@ -105,34 +111,58 @@ export function ButtonLink({
 }
 
 // ---------------------------------------------------------------------------
-// Layout primitives
+// Cards & Structural Layout Primitives
 // ---------------------------------------------------------------------------
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('rounded-card border border-line bg-white', className)}>{children}</div>;
-}
-
-export function PageHeader({ title, subtitle, actions, className }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; className?: string }) {
+export function Card({ children, className, hoverable }: { children: ReactNode; className?: string; hoverable?: boolean }) {
   return (
-    <div className={cn('mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between', className)}>
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink-900 sm:text-[28px] sm:leading-9">{title}</h1>
-        {subtitle && <p className="mt-1 text-[15px] text-ink-700">{subtitle}</p>}
-      </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+    <div
+      className={cn(
+        'rounded-card border border-line bg-white shadow-card transition-shadow',
+        hoverable && 'hover:shadow-card-hover hover:border-line-strong',
+        className,
+      )}
+    >
+      {children}
     </div>
   );
 }
 
-export function KpiCard({ label, value, valueTone, suffix, children }: { label: string; value: ReactNode; valueTone?: 'red' | 'amber'; suffix?: ReactNode; children?: ReactNode }) {
+export function PageHeader({
+  title, subtitle, actions, className,
+}: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <Card className="p-5">
-      <div className="text-sm text-ink-700">{label}</div>
-      <div className="mt-1 flex items-baseline gap-2">
-        <span className={cn('text-[28px] font-bold leading-9 tabular-nums tracking-tight', valueTone === 'red' ? 'text-bad-text' : valueTone === 'amber' ? 'text-warn-text' : 'text-ink-900')}>{value}</span>
-        {suffix && <span className="text-[15px] text-ink-500">{suffix}</span>}
+    <div className={cn('mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between', className)}>
+      <div className="min-w-0">
+        <h1 className="text-2xl font-bold tracking-tight text-ink-900 sm:text-[28px] sm:leading-9">{title}</h1>
+        {subtitle && <p className="mt-1.5 text-[15px] leading-relaxed text-ink-600 max-w-4xl">{subtitle}</p>}
       </div>
-      {children && <div className="mt-2">{children}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
+    </div>
+  );
+}
+
+export function KpiCard({
+  label, value, valueTone, suffix, children, icon,
+}: { label: string; value: ReactNode; valueTone?: 'red' | 'amber' | 'green'; suffix?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
+  return (
+    <Card className="p-5 relative overflow-hidden">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wider text-ink-500">{label}</span>
+        {icon && <div className="text-ink-400">{icon}</div>}
+      </div>
+      <div className="mt-2 flex items-baseline gap-2">
+        <span
+          className={cn(
+            'text-[30px] font-bold leading-9 tabular-nums tracking-tight',
+            valueTone === 'red' ? 'text-bad-text' : valueTone === 'amber' ? 'text-warn-text' : valueTone === 'green' ? 'text-ok-text' : 'text-ink-900',
+          )}
+        >
+          {value}
+        </span>
+        {suffix && <span className="text-[14px] font-medium text-ink-500">{suffix}</span>}
+      </div>
+      {children && <div className="mt-2.5 text-xs text-ink-600">{children}</div>}
     </Card>
   );
 }
@@ -140,53 +170,87 @@ export function KpiCard({ label, value, valueTone, suffix, children }: { label: 
 export function Logo({ size = 40, light = false }: { size?: number; light?: boolean }) {
   return (
     <div
-      className={cn('flex shrink-0 items-center justify-center rounded-full border border-dashed font-semibold tracking-wide',
-        light ? 'border-white/50 text-white/90' : 'border-ink-400 text-ink-700')}
-      style={{ width: size, height: size, fontSize: Math.max(8, size / 5.5) }}
-      aria-label="College logo placeholder"
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-lg border font-bold tracking-wider select-none shadow-xs',
+        light ? 'border-white/30 bg-white/10 text-white' : 'border-line-strong bg-navy text-white',
+      )}
+      style={{ width: size, height: size, fontSize: Math.max(9, size / 4.2) }}
+      aria-label="Government College of Engineering Kolhapur Seal"
     >
-      LOGO
+      GCOE
     </div>
   );
 }
 
 export function AmsMark({ className }: { className?: string }) {
-  return <div className={cn('flex h-9 w-9 items-center justify-center rounded-md bg-white text-[11px] font-bold text-navy', className)}>AMS</div>;
+  return (
+    <div className={cn('flex h-9 w-9 items-center justify-center rounded-lg bg-navy text-[12px] font-bold tracking-wide text-white shadow-xs', className)}>
+      AMS
+    </div>
+  );
 }
 
 export function Avatar({ initials, className }: { initials: string; className?: string }) {
-  return <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info-fill text-[13px] font-semibold text-navy', className)}>{initials}</div>;
+  return (
+    <div
+      className={cn(
+        'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy text-[13px] font-bold text-white shadow-xs select-none',
+        className,
+      )}
+    >
+      {initials}
+    </div>
+  );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="px-4 py-10 text-center text-sm text-ink-500">{children}</div>;
+export function Empty({
+  children, icon, title, action,
+}: { children?: ReactNode; icon?: ReactNode; title?: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
+      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-subtle text-ink-400 mb-3">
+        {icon ?? <FileQuestion className="h-6 w-6" />}
+      </div>
+      {title && <h3 className="text-base font-semibold text-ink-900 mb-1">{title}</h3>}
+      <div className="max-w-md text-sm text-ink-500 leading-normal">{children}</div>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Form controls — desktop 40px, mobile 48px
 // ---------------------------------------------------------------------------
 
-const control = 'w-full rounded-md border border-line bg-white px-3 text-[15px] text-ink-900 placeholder:text-ink-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-surface';
+const control = 'w-full rounded-lg border border-line-strong bg-white px-3.5 text-[15px] text-ink-900 placeholder:text-ink-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-surface disabled:cursor-not-allowed transition-colors shadow-xs';
 
-export function Field({ label, required, error, hint, children, className }: { label: string; required?: boolean; error?: string; hint?: string; children: (id: string) => ReactNode; className?: string }) {
+export function Field({
+  label, required, error, hint, children, className,
+}: { label: string; required?: boolean; error?: string; hint?: string; children: (id: string) => ReactNode; className?: string }) {
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-ink-900">
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink-900">
         {label}{required && <span className="font-normal text-bad-text"> (required)</span>}
       </label>
+      {hint && <p id={`${id}-hint`} className="mb-2 text-[13px] text-ink-500">{hint}</p>}
       {children(id)}
-      {error ? <p className="mt-1.5 text-[13px] text-bad-text">{error}</p> : hint ? <p className="mt-1.5 text-[13px] text-ink-500">{hint}</p> : null}
+      {error && (
+        <p id={`${id}-error`} className="mt-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-bad-text" role="alert">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
 export function Input({ className, invalid, ...rest }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
-  return <input className={cn(control, 'h-12 sm:h-10', invalid && 'border-bad-dot focus:border-bad-dot focus:ring-bad-dot/20', className)} {...rest} />;
+  return <input className={cn(control, 'h-12 sm:h-10', invalid && 'border-bad-dot focus:border-bad-dot focus:ring-bad-dot/20 text-bad-text', className)} {...rest} />;
 }
 
 export function Textarea({ className, invalid, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }) {
-  return <textarea className={cn(control, 'min-h-[84px] py-2.5', invalid && 'border-bad-dot focus:border-bad-dot focus:ring-bad-dot/20', className)} {...rest} />;
+  return <textarea className={cn(control, 'min-h-[88px] py-2.5', invalid && 'border-bad-dot focus:border-bad-dot focus:ring-bad-dot/20 text-bad-text', className)} {...rest} />;
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -200,21 +264,23 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 export function SearchInput({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
   return (
     <div className={cn('relative', className)}>
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />
       <input
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className={cn(control, 'h-12 pl-9 sm:h-10')}
+        className={cn(control, 'h-12 pl-10 sm:h-10')}
       />
     </div>
   );
 }
 
 /** Segmented filter chips (All / Active / Inactive …). */
-export function Chips<T extends string>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
+export function Chips<T extends string>({
+  value, onChange, options, className,
+}: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
   return (
     <div className={cn('flex flex-wrap gap-1.5', className)} role="tablist">
       {options.map((o) => (
@@ -224,8 +290,10 @@ export function Chips<T extends string>({ value, onChange, options, className }:
           role="tab"
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cn('h-9 rounded-md border px-3 text-[13px] font-semibold transition-colors',
-            value === o.value ? 'border-navy bg-navy text-white' : 'border-line bg-white text-ink-700 hover:bg-surface')}
+          className={cn(
+            'h-9 rounded-lg border px-3 text-[13px] font-semibold transition-all shadow-xs',
+            value === o.value ? 'border-navy bg-navy text-white shadow-sm' : 'border-line-strong bg-white text-ink-700 hover:bg-surface hover:text-ink-900',
+          )}
         >
           {o.label}
         </button>
@@ -235,7 +303,9 @@ export function Chips<T extends string>({ value, onChange, options, className }:
 }
 
 /** Underlined tabs with counts (Correction approvals). */
-export function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number; tone?: Tone }[] }) {
+export function Tabs<T extends string>({
+  value, onChange, options,
+}: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number; tone?: Tone }[] }) {
   return (
     <div className="flex gap-1 overflow-x-auto border-b border-line px-2" role="tablist">
       {options.map((o) => (
@@ -245,12 +315,16 @@ export function Tabs<T extends string>({ value, onChange, options }: { value: T;
           role="tab"
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cn('-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-3.5 text-[15px] font-medium',
-            value === o.value ? 'border-accent text-ink-900' : 'border-transparent text-ink-500 hover:text-ink-900')}
+          className={cn(
+            '-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-3.5 text-[14px] font-semibold transition-colors',
+            value === o.value ? 'border-accent text-accent' : 'border-transparent text-ink-500 hover:text-ink-900 hover:border-line-strong',
+          )}
         >
           {o.label}
           {o.count !== undefined && (
-            <span className={cn('rounded-full px-1.5 text-xs font-semibold tabular-nums', TONE[o.tone ?? 'gray'].pill)}>{o.count}</span>
+            <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold tabular-nums', TONE[o.tone ?? 'gray'].pill)}>
+              {o.count}
+            </span>
           )}
         </button>
       ))}
@@ -262,7 +336,9 @@ export function Tabs<T extends string>({ value, onChange, options }: { value: T;
 // Dialog — centred on desktop, bottom sheet on phones
 // ---------------------------------------------------------------------------
 
-export function Dialog({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Dialog({
+  open, onClose, title, children, footer, wide,
+}: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -270,7 +346,6 @@ export function Dialog({ open, onClose, title, children, footer, wide }: { open:
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    // Focus the first field, or the panel itself.
     setTimeout(() => (panel.current?.querySelector<HTMLElement>('input, textarea, select') ?? panel.current)?.focus(), 0);
     return () => {
       document.removeEventListener('keydown', onKey);
@@ -280,40 +355,82 @@ export function Dialog({ open, onClose, title, children, footer, wide }: { open:
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/40 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/60 backdrop-blur-xs sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={panel}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        className={cn('flex max-h-[92vh] w-full flex-col rounded-t-xl bg-white shadow-overlay outline-none sm:rounded-lg', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}
+        className={cn(
+          'flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-overlay outline-none sm:rounded-xl border border-line',
+          wide ? 'sm:max-w-2xl' : 'sm:max-w-lg',
+        )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
-          <h2 className="text-lg font-semibold text-ink-900">{title}</h2>
-          <button type="button" onClick={onClose} className="-mr-1 rounded p-1 text-ink-500 hover:bg-mute-fill" aria-label="Close">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4.5">
+          <h2 className="text-lg font-bold text-ink-900">{title}</h2>
+          <button type="button" onClick={onClose} className="-mr-1.5 rounded-lg p-1.5 text-ink-400 hover:bg-surface hover:text-ink-700 transition-colors" aria-label="Close dialog">
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2.5 border-t border-line bg-surface-subtle/50 px-6 py-4 sm:rounded-b-xl">{footer}</div>}
       </div>
     </div>
   );
 }
 
-/** Alert banner (warning / offline / error). */
-export function Banner({ tone, icon, children, action }: { tone: 'amber' | 'red' | 'info' | 'green'; icon?: ReactNode; children: ReactNode; action?: ReactNode }) {
+/** Alert banner (warning / offline / error / success). */
+export function Banner({
+  tone, icon, children, action, className,
+}: { tone: 'amber' | 'red' | 'info' | 'green'; icon?: ReactNode; children: ReactNode; action?: ReactNode; className?: string }) {
   const cls = {
-    amber: 'bg-warn-fill border-[#F3D9A6] text-warn-text',
-    red: 'bg-bad-fill border-[#F5C6C6] text-bad-text',
-    info: 'bg-info-fill border-[#D3DDEB] text-ink-700',
-    green: 'bg-ok-fill border-[#CBE7D3] text-ok-text',
+    amber: 'bg-warn-fill border-warn-border text-warn-text',
+    red: 'bg-bad-fill border-bad-border text-bad-text',
+    info: 'bg-info-fill border-info-border text-ink-800',
+    green: 'bg-ok-fill border-ok-border text-ok-text',
   }[tone];
   return (
-    <div className={cn('flex items-center gap-3 rounded-md border px-4 py-3 text-sm', cls)}>
-      {icon && <span className="shrink-0">{icon}</span>}
-      <div className="min-w-0 flex-1">{children}</div>
-      {action && <div className="shrink-0">{action}</div>}
+    <div className={cn('flex items-center gap-3.5 rounded-card border px-4 py-3 text-sm shadow-xs', cls, className)} role="status">
+      {icon && <span className="shrink-0 text-current">{icon}</span>}
+      <div className="min-w-0 flex-1 leading-relaxed">{children}</div>
+      {action && <div className="shrink-0 font-semibold">{action}</div>}
+    </div>
+  );
+}
+
+/** GOV.UK style Error Summary component for form & workflow validation recovery. */
+export function ErrorSummary({
+  title = 'There is a problem', errors, onJump,
+}: { title?: string; errors: { fieldId?: string; message: string }[]; onJump?: (fieldId: string) => void }) {
+  if (!errors || errors.length === 0) return null;
+  return (
+    <div
+      tabIndex={-1}
+      role="alert"
+      aria-labelledby="error-summary-title"
+      className="mb-6 rounded-card border-2 border-bad-dot bg-bad-fill p-5 text-bad-text shadow-sm"
+    >
+      <h2 id="error-summary-title" className="text-base font-bold flex items-center gap-2">
+        <AlertCircle className="h-5 w-5 shrink-0" />
+        {title}
+      </h2>
+      <ul className="mt-3 list-disc space-y-1.5 pl-6 text-sm">
+        {errors.map((e, idx) => (
+          <li key={idx}>
+            {e.fieldId && onJump ? (
+              <button
+                type="button"
+                onClick={() => onJump(e.fieldId!)}
+                className="font-semibold underline underline-offset-2 hover:text-ink-900 text-left"
+              >
+                {e.message}
+              </button>
+            ) : (
+              <span>{e.message}</span>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

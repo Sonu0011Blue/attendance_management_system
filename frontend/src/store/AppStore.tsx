@@ -7,7 +7,7 @@ import { SEED_STUDENTS, computeStats, type StudentStat } from '../data/students'
 import { SEED_SLOTS } from '../data/timetable';
 import { EXTERNAL_SESSIONS, SEED_AUDIT, SEED_CORRECTIONS, seedSessions } from '../data/sessions';
 import { fmtDayMonth, hoursBetween, sessionStart } from '../lib/format';
-import { correctionsApi, timetableApi, attendanceApi, studentsApi, getCurrentUser } from '../lib/api';
+import { authApi, correctionsApi, timetableApi, attendanceApi, studentsApi, getCurrentUser, setStoredUser } from '../lib/api';
 import {
   savePendingOperation,
   getAllPendingOperations,
@@ -69,7 +69,7 @@ export interface AppValue {
   loadError: string | null;
   refreshSessions: () => Promise<void>;
   loadSessionRoster: (sessionId: string | number) => Promise<Student[]>;
-  saveDraft: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => void;
+  saveDraft: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<void>;
   submitSession: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<'reviewed' | 'incomplete'>;
   cancelSession: (id: string, reason: string) => void;
   syncPending: (forceRetryAll?: boolean) => Promise<number>;
@@ -80,6 +80,8 @@ export interface AppValue {
   addSlot: (slot: Omit<Slot, 'id'>, overrideReason?: string) => Promise<string>;
   refreshStudents?: () => Promise<void>;
   refreshSlots?: () => Promise<void>;
+  hasUnsavedMarks: boolean;
+  setHasUnsavedMarks: (v: boolean) => void;
   log: (action: string, entity: string, old: string, next: string) => void;
 }
 
@@ -113,6 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [audit, setAudit] = useState<AuditEntry[]>(ALLOW_DEMO_SEED ? SEED_AUDIT : []);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [hasUnsavedMarks, setHasUnsavedMarks] = useState<boolean>(false);
 
   const stats = useMemo(() => computeStats(students), [students]);
 
@@ -144,7 +147,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           else if (startHour === 14) period = 4;
           else if (startHour === 15) period = 5;
 
-          const recordState = (item.session_state ? item.session_state.toLowerCase() : 'draft') as any;
+          const rawState = (item.session_state || 'DRAFT').toUpperCase();
+          const recordState = (
+            rawState === 'FINALIZED' ? 'finalized' :
+            rawState === 'INCOMPLETE_RECORDS' ? 'incomplete' :
+            'draft'
+          ) as any;
 
           return {
             id: String(item.id),
@@ -152,7 +160,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             period,
             type: item.session_type === 'LAB' ? 'lab' : 'theory',
             subject: item.subject_code,
-            facultyId: 'f-patil',
+            facultyId: item.faculty ? `f-${item.faculty}` : 'f-patil',
             classKey: toClassKey(item.division_name),
             room: item.room_name,
             status: item.status.toLowerCase() as any,
@@ -236,7 +244,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     marks: { ...initialMarks, ...s.marks },
                     mode: serverSession.mode === 'MODE_2_ALL_ABSENT' ? 'mode2' : 'mode1',
                     topic: serverSession.topic?.structured_topic || s.topic,
-                    record: serverSession.state.toLowerCase() as any,
+                    record: (serverSession.state === 'FINALIZED' ? 'finalized' : serverSession.state === 'INCOMPLETE_RECORDS' ? 'incomplete' : 'draft') as any,
                   }
                 : s
             );
@@ -250,6 +258,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
             else if (startHour === 14) period = 4;
             else if (startHour === 15) period = 5;
 
+            const rawServerState = (serverSession.state || 'DRAFT').toUpperCase();
+            const serverRecordState = (
+              rawServerState === 'FINALIZED' ? 'finalized' :
+              rawServerState === 'INCOMPLETE_RECORDS' ? 'incomplete' :
+              'draft'
+            ) as any;
+
             const newSes: LectureSession = {
               id: sid,
               date: serverSession.session_date,
@@ -260,7 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               classKey: targetClassKey,
               room: serverSession.room_name,
               status: serverSession.status.toLowerCase() as any,
-              record: serverSession.state.toLowerCase() as any,
+              record: serverRecordState,
               mode: serverSession.mode === 'MODE_2_ALL_ABSENT' ? 'mode2' : 'mode1',
               marks: initialMarks,
               topic: serverSession.topic?.structured_topic || '',
@@ -317,7 +332,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return {
             id: String(item.id),
             subject: item.subject_code || 'CS301',
-            facultyId: 'f-patil',
+            facultyId: item.faculty ? `f-${item.faculty}` : 'f-patil',
             classKey: toClassKey(item.division_name),
             room: item.room_name || 'Room 206',
             day: Number(item.day_of_week ?? 0) as any,
@@ -342,6 +357,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [role, refreshSessions, refreshStudents, refreshSlots]);
+
+  // Verify stored session with backend on startup (SEC: prevent stale localStorage role)
+  useEffect(() => {
+    const storedUser = getCurrentUser();
+    if (!storedUser || !role) return;
+    authApi.getCurrentUser().then((res) => {
+      if (res.ok && res.data) {
+        setStoredUser(res.data);
+        const serverRole = res.data.role.toLowerCase() as Role;
+        if (serverRole !== role) {
+          signIn(serverRole);
+        }
+      } else if (res.error?.code === 'HTTP_401' || res.error?.code === 'HTTP_403') {
+        signOut().catch(() => {});
+      }
+    }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // On mount: Restore pending operations from IndexedDB so offline work survives page reloads
   useEffect(() => {
@@ -375,7 +408,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // PUT /api/v1/attendance/sessions/{id}/draft/
-  const saveDraft: AppValue['saveDraft'] = (id, { marks, mode, topic }) => {
+  const saveDraft: AppValue['saveDraft'] = async (id, { marks, mode, topic }) => {
     const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     const at = stamp();
     const s = sessions.find((x) => x.id === id);
@@ -411,7 +444,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createdAt: at,
       retryCount: 0,
     };
-    savePendingOperation(op).catch((err) => console.warn('Could not persist draft to IndexedDB:', err));
+    try {
+      await savePendingOperation(op);
+    } catch (err) {
+      console.warn('Could not persist draft to IndexedDB:', err);
+      throw new Error('Local database storage failed. Draft could not be saved to offline storage.');
+    }
 
     patchSession(id, (x) => ({ ...x, operationId: opId, marks, mode, topic, record: 'draft', draftSavedAt: at, pendingSync: offline }));
     if (s) log(offline ? 'Draft saved (offline)' : 'Draft saved', sessionLabel(s), '—', `Draft · ${Object.values(marks).filter((m) => m !== 'unmarked').length} marked`);
@@ -665,6 +703,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isLoading, loadError, refreshSessions, loadSessionRoster, refreshStudents, refreshSlots,
     saveDraft, submitSession, cancelSession, syncPending, requestCorrection, decideCorrection,
     setStudentStatus, importStudents, addSlot, log,
+    hasUnsavedMarks, setHasUnsavedMarks,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

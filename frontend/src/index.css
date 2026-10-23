@@ -5,17 +5,34 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    color-scheme: light;
   }
   body {
     @apply bg-surface font-sans text-ink-700 antialiased;
-    font-feature-settings: 'cv11', 'ss01';
+    font-feature-settings: 'cv11', 'ss01', 'zero';
+    min-height: 100vh;
   }
-  /* Numbers that matter line up: tabular figures everywhere in tables. */
-  table {
+  /* Numbers that matter line up: tabular figures everywhere in tables and figures. */
+  table, .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
   input[type='search']::-webkit-search-cancel-button {
     cursor: pointer;
+  }
+  /* WCAG 2.2 visible focus indicator standard */
+  :focus-visible {
+    outline: 2px solid theme('colors.accent.DEFAULT');
+    outline-offset: 2px;
+  }
+}
+
+/* Reduced motion preference respect (WCAG 2.2 AA) */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

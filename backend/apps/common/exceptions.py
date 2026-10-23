@@ -19,6 +19,20 @@ def custom_exception_handler(exc, context):
     """
     response = exception_handler(exc, context)
 
+    if response is None:
+        from django.db.models import ProtectedError
+        if isinstance(exc, ProtectedError):
+            return Response({
+                'success': False,
+                'error': {
+                    'code': 'PROTECTED_RELATION_ERROR',
+                    'message': 'Cannot delete this entity because active institutional records depend on it.',
+                    'details': [str(obj) for obj in exc.protected_objects]
+                },
+                'timestamp': timezone.now().isoformat(),
+            }, status=status.HTTP_409_CONFLICT)
+        return None
+
     if response is not None:
         error_code = 'VALIDATION_ERROR'
         if response.status_code == status.HTTP_401_UNAUTHORIZED:

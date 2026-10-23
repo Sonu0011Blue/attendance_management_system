@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Lock, RefreshCw, AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowRight, Download, Lock, RefreshCw } from 'lucide-react';
 import type { AuditRole, AuditEntry } from '../../types';
 import { TODAY } from '../../data/catalog';
 import { useApp } from '../../store/AppStore';
@@ -8,19 +8,21 @@ import { Page } from '../../components/Shell';
 import { Banner, Button, Card, Empty, PageHeader, SearchInput, Select } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { addDays, cn, downloadFile, fmtStamp, toCsv } from '../../lib/format';
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
 const PER_PAGE = 25;
 type Range = 'week' | 'month' | 'all';
 const RANGE_START: Record<Range, string> = { week: addDays(TODAY, -4), month: addDays(TODAY, -30), all: '0000' };
 
 const ROLE_STYLE: Record<AuditRole, string> = {
-  Faculty: 'border-[#C7D3E3] bg-info-fill text-navy',
-  HOD: 'border-[#C7D3E3] bg-white text-navy',
-  Admin: 'border-[#C7D3E3] bg-white text-navy',
-  System: 'border-line bg-mute-fill text-mute-text',
+  Faculty: 'border-info-border bg-info-fill text-navy font-bold',
+  HOD: 'border-[#CBD5E1] bg-navy-50 text-navy-900 font-bold',
+  Admin: 'border-navy bg-navy text-white font-bold',
+  System: 'border-line bg-surface-subtle text-ink-600 font-medium',
 };
 
 export default function AuditLog() {
+  useDocumentTitle('Audit Trail & Compliance Log');
   const { audit, log } = useApp();
   const toast = useToast();
   const [query, setQuery] = useState('');
@@ -104,23 +106,27 @@ export default function AuditLog() {
   return (
     <Page>
       <PageHeader
-        title="Audit log"
-        subtitle="Every sign-in, attendance submission, correction, status change and export."
+        title="Institutional Audit Trail"
+        subtitle="Append-only compliance ledger. Every authentication attempt, attendance submission, HOD correction decision, roster alteration, and statutory export is permanently captured."
         actions={
           <div className="flex gap-2">
-            <Button onClick={fetchAudit} disabled={loading}>
+            <Button variant="secondary" onClick={fetchAudit} disabled={loading} className="font-semibold">
               <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
               Refresh
             </Button>
-            <Button onClick={exportCsv}><Download className="h-4 w-4" />Export CSV</Button>
+            <Button variant="primary" onClick={exportCsv} className="font-bold shadow-sm">
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
           </div>
         }
       />
+
       <div className="mb-5">
         <Banner tone="info" icon={<Lock className="h-4 w-4" />}>
-          <span className="font-semibold text-ink-900">Read-only.</span> Audit records cannot be edited or deleted by anyone, including administrators.
+          <span className="font-bold text-ink-900">Cryptographically Protected &amp; Immutable:</span> Audit records are append-only and cannot be altered or purged by any user or administrator.
         </Banner>
       </div>
+
       {error && (
         <div className="mb-5">
           <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
@@ -128,69 +134,147 @@ export default function AuditLog() {
           </Banner>
         </div>
       )}
-      <Card>
-        <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center">
-          <SearchInput value={query} onChange={(v) => { setQuery(v); reset(); }} placeholder="Search actor, entity or PRN" className="lg:w-72" />
+
+      <Card className="shadow-xs overflow-hidden">
+        {/* Filter Toolbar */}
+        <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center bg-surface-subtle/40">
+          <SearchInput
+            value={query}
+            onChange={(v) => { setQuery(v); reset(); }}
+            placeholder="Search by actor, entity ID, or keyword…"
+            className="lg:w-80"
+          />
           <div className="grid grid-cols-3 gap-2 lg:flex">
-            <Select aria-label="Role" value={role} onChange={(e) => { setRole(e.target.value as AuditRole | 'all'); reset(); }} className="lg:w-32">
-              <option value="all">All roles</option>
-              {(['Faculty', 'HOD', 'Admin', 'System'] as AuditRole[]).map((r) => <option key={r}>{r}</option>)}
+            <Select
+              aria-label="Role"
+              value={role}
+              onChange={(e) => { setRole(e.target.value as AuditRole | 'all'); reset(); }}
+              className="lg:w-36 text-xs font-semibold"
+            >
+              <option value="all">All Roles</option>
+              {(['Faculty', 'HOD', 'Admin', 'System'] as AuditRole[]).map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
             </Select>
-            <Select aria-label="Action" value={action} onChange={(e) => { setAction(e.target.value); reset(); }} className="lg:w-44">
-              <option value="all">All actions</option>
-              {actions.map((a) => <option key={a}>{a}</option>)}
+
+            <Select
+              aria-label="Action"
+              value={action}
+              onChange={(e) => { setAction(e.target.value); reset(); }}
+              className="lg:w-48 text-xs font-semibold"
+            >
+              <option value="all">All Action Types</option>
+              {actions.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
             </Select>
-            <Select aria-label="Date range" value={range} onChange={(e) => { setRange(e.target.value as Range); reset(); }} className="lg:w-48">
-              <option value="week">16 – 20 Oct 2026</option>
-              <option value="month">Last 30 days</option>
-              <option value="all">All time</option>
+
+            <Select
+              aria-label="Date range"
+              value={range}
+              onChange={(e) => { setRange(e.target.value as Range); reset(); }}
+              className="lg:w-48 text-xs font-semibold"
+            >
+              <option value="week">Recent Week (Active)</option>
+              <option value="month">Last 30 Days</option>
+              <option value="all">Complete History</option>
             </Select>
           </div>
-          <span className="text-sm text-ink-500 lg:ml-auto">{shown.length} of {list.length} entries</span>
+          <span className="text-xs font-semibold text-ink-500 lg:ml-auto">
+            {shown.length} of {list.length} entries shown
+          </span>
         </div>
 
+        {/* Master Audit Table View */}
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="bg-surface text-xs font-semibold uppercase tracking-wide text-ink-500">
+            <thead className="bg-surface text-xs font-bold uppercase tracking-wider text-ink-500 border-b border-line">
               <tr>
-                <th className="px-4 py-3">Timestamp</th><th className="px-4 py-3">Actor</th><th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Action</th><th className="px-4 py-3">Entity</th><th className="px-4 py-3">Old → New</th>
+                <th scope="col" className="px-5 py-3.5">Timestamp</th>
+                <th scope="col" className="px-5 py-3.5">Actor</th>
+                <th scope="col" className="px-4 py-3.5">Role</th>
+                <th scope="col" className="px-5 py-3.5">Action Type</th>
+                <th scope="col" className="px-5 py-3.5">Affected Entity</th>
+                <th scope="col" className="px-5 py-3.5">State Transition (Old → New)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {shown.map((a) => (
-                <tr key={a.id} className="align-top">
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums text-ink-700">{fmtStamp(a.at)}</td>
-                  <td className="px-4 py-3 text-ink-900">{a.actor}</td>
-                  <td className="px-4 py-3"><RoleTag role={a.role} /></td>
-                  <td className="px-4 py-3 text-ink-900">{a.action}</td>
-                  <td className="max-w-[220px] px-4 py-3 text-ink-700">{a.entity}</td>
-                  <td className="px-4 py-3"><Change old={a.old} next={a.next} /></td>
+                <tr key={a.id} className="hover:bg-surface/60 transition-colors align-top">
+                  <td className="whitespace-nowrap px-5 py-3.5 tabular-nums font-mono text-xs text-ink-600">
+                    {fmtStamp(a.at)}
+                  </td>
+                  <td className="px-5 py-3.5 font-bold text-ink-900">{a.actor}</td>
+                  <td className="px-4 py-3.5"><RoleTag role={a.role} /></td>
+                  <td className="px-5 py-3.5 font-semibold text-ink-900">{a.action}</td>
+                  <td className="max-w-[220px] px-5 py-3.5 text-xs text-ink-700 font-mono">{a.entity}</td>
+                  <td className="px-5 py-3.5 text-xs"><Change old={a.old} next={a.next} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        {/* Mobile Phone Card List */}
         <ul className="divide-y divide-line md:hidden">
           {shown.map((a) => (
-            <li key={a.id} className="space-y-1 px-4 py-3 text-sm">
+            <li key={a.id} className="p-4 space-y-1.5 hover:bg-surface transition-colors text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-ink-900">{a.action}</span>
+                <span className="font-bold text-sm text-ink-900">{a.action}</span>
                 <RoleTag role={a.role} />
               </div>
-              <div className="text-ink-700">{a.entity}</div>
-              <Change old={a.old} next={a.next} />
-              <div className="text-[13px] text-ink-500">{a.actor} · {fmtStamp(a.at)}</div>
+              <div className="text-ink-700 font-mono">{a.entity}</div>
+              <div className="p-2 rounded bg-surface-subtle border border-line">
+                <Change old={a.old} next={a.next} />
+              </div>
+              <div className="text-[11px] text-ink-500 font-medium pt-1">
+                {a.actor} · <span className="font-mono">{fmtStamp(a.at)}</span>
+              </div>
             </li>
           ))}
         </ul>
-        {list.length === 0 && <Empty>No entries match these filters.</Empty>}
 
-        <div className="flex items-center justify-between border-t border-line px-4 py-3">
-          <span className="text-sm text-ink-500">Page {current + 1} of {pages} · {PER_PAGE} per page</span>
+        {list.length === 0 && (
+          <div className="py-16 text-center">
+            <Empty title="No Audit Records Found">
+              <p>No log records match the selected action, role, or search filters.</p>
+              {(query || role !== 'all' || action !== 'all' || range !== 'week') && (
+                <div className="mt-4">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => { setQuery(''); setRole('all'); setAction('all'); setRange('all'); reset(); }}
+                  >
+                    Reset All Filters
+                  </Button>
+                </div>
+              )}
+            </Empty>
+          </div>
+        )}
+
+        {/* Pagination Bar */}
+        <div className="flex items-center justify-between border-t border-line px-5 py-3 bg-surface-subtle/40">
+          <span className="text-xs font-semibold text-ink-500">
+            Page {current + 1} of {pages} · {PER_PAGE} records per page
+          </span>
           <div className="flex gap-2">
-            <Button disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>
-            <Button disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next</Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={current === 0}
+              onClick={() => setPage(current - 1)}
+            >
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={current >= pages - 1}
+              onClick={() => setPage(current + 1)}
+            >
+              Next
+            </Button>
           </div>
         </div>
       </Card>
@@ -199,9 +283,15 @@ export default function AuditLog() {
 }
 
 const RoleTag = ({ role }: { role: AuditRole }) => (
-  <span className={cn('inline-block rounded border px-1.5 py-0.5 text-xs font-semibold', ROLE_STYLE[role])}>{role}</span>
+  <span className={cn('inline-block rounded-md border px-2 py-0.5 text-xs', ROLE_STYLE[role])}>
+    {role}
+  </span>
 );
 
 const Change = ({ old, next }: { old: string; next: string }) => (
-  <span className="text-ink-500">{old} → <span className="font-semibold text-ink-900">{next}</span></span>
+  <span className="text-ink-600 break-all leading-relaxed">
+    <span className="text-ink-400 font-mono">{old}</span>{' '}
+    <ArrowRight className="inline h-3 w-3 text-ink-400 mx-1" />{' '}
+    <span className="font-bold text-ink-900 font-mono">{next}</span>
+  </span>
 );

@@ -199,3 +199,26 @@ def test_faculty_correction_weekend_awareness(sample_record, faculty_user):
     working_hours_tue = calculate_working_hours_elapsed(fri_dt, tue_dt)
     assert working_hours_tue == 42.0
     assert working_hours_tue > 24.0
+
+
+@pytest.mark.django_db
+def test_correction_request_serializer_includes_session_and_student_prn(sample_record, faculty_user):
+    """
+    Verifies that CorrectionRequestSerializer exposes session_id, student_prn,
+    student_roll, and requested_by_name for frontend HOD Review portal fidelity.
+    """
+    from apps.corrections.serializers import CorrectionRequestSerializer
+
+    req = submit_correction_request(
+        record=sample_record,
+        new_status='PRESENT',
+        reason="Testing serializer payload enrichment",
+        user=faculty_user
+    )
+    ser = CorrectionRequestSerializer(req)
+    data = ser.data
+
+    assert data['session_id'] == sample_record.session.id
+    assert data['student_prn'] == sample_record.student.prn
+    assert data['student_roll'] == sample_record.student.roll_number
+    assert data['requested_by_name'] == faculty_user.full_name

@@ -3,7 +3,8 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import type { Role } from './types';
 import { AppProvider, useApp } from './store/AppStore';
 import { ToastProvider } from './components/Toast';
-import { AppLayout, ROLE_HOME } from './components/Shell';
+import { AppLayout } from './components/Shell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Route-level code splitting (PERF-FE-01) for optimized bundle loading and role isolation
 const Login = lazy(() => import('./pages/auth/Login'));
@@ -18,6 +19,8 @@ const Reports = lazy(() => import('./pages/shared/Reports'));
 const Students = lazy(() => import('./pages/admin/Students'));
 const TimetableSetup = lazy(() => import('./pages/admin/TimetableSetup'));
 const AuditLog = lazy(() => import('./pages/admin/AuditLog'));
+const NotFound = lazy(() => import('./pages/shared/NotFound'));
+const AccessDenied = lazy(() => import('./pages/shared/AccessDenied'));
 
 function RouteLoadingFallback() {
   return (
@@ -30,51 +33,50 @@ function RouteLoadingFallback() {
   );
 }
 
-/** Signed-out users go to /login; a signed-in user on another role's URL goes to their own home. */
+/** Signed-out users go to /login; a signed-in user on another role's URL gets explicit Access Denied feedback. */
 function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
   const { role: current } = useApp();
   if (!current) return <Navigate to="/login" replace />;
-  if (current !== role) return <Navigate to={ROLE_HOME[current]} replace />;
+  if (current !== role) return <Navigate to="/access-denied" replace />;
   return <>{children}</>;
-}
-
-function Home() {
-  const { role } = useApp();
-  return <Navigate to={role ? ROLE_HOME[role] : '/login'} replace />;
 }
 
 export default function App() {
   return (
-    // Hash routing works on any static host (Apache/PHP shared hosting) with no rewrite rules.
-    <HashRouter>
-      <AppProvider>
-        <ToastProvider>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/faculty" element={<RequireRole role="faculty"><AppLayout key="faculty" role="faculty" /></RequireRole>}>
-                <Route index element={<Today />} />
-                <Route path="timetable" element={<FacultyTimetable />} />
-                <Route path="history" element={<History />} />
-                <Route path="corrections" element={<Corrections />} />
-                <Route path="session/:id" element={<MarkAttendance />} />
-              </Route>
-              <Route path="/hod" element={<RequireRole role="hod"><AppLayout key="hod" role="hod" /></RequireRole>}>
-                <Route index element={<Dashboard />} />
-                <Route path="approvals" element={<Approvals />} />
-                <Route path="reports" element={<Reports />} />
-              </Route>
-              <Route path="/admin" element={<RequireRole role="admin"><AppLayout key="admin" role="admin" /></RequireRole>}>
-                <Route index element={<Students />} />
-                <Route path="timetable" element={<TimetableSetup />} />
-                <Route path="reports" element={<Reports />} />
-                <Route path="audit" element={<AuditLog />} />
-              </Route>
-              <Route path="*" element={<Home />} />
-            </Routes>
-          </Suspense>
-        </ToastProvider>
-      </AppProvider>
-    </HashRouter>
+    <ErrorBoundary>
+      {/* Hash routing works on any static host (Apache/PHP shared hosting) with no rewrite rules. */}
+      <HashRouter>
+        <AppProvider>
+          <ToastProvider>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/access-denied" element={<AccessDenied />} />
+                <Route path="/faculty" element={<RequireRole role="faculty"><AppLayout key="faculty" role="faculty" /></RequireRole>}>
+                  <Route index element={<Today />} />
+                  <Route path="timetable" element={<FacultyTimetable />} />
+                  <Route path="history" element={<History />} />
+                  <Route path="corrections" element={<Corrections />} />
+                  <Route path="session/:id" element={<MarkAttendance />} />
+                </Route>
+                <Route path="/hod" element={<RequireRole role="hod"><AppLayout key="hod" role="hod" /></RequireRole>}>
+                  <Route index element={<Dashboard />} />
+                  <Route path="approvals" element={<Approvals />} />
+                  <Route path="reports" element={<Reports />} />
+                </Route>
+                <Route path="/admin" element={<RequireRole role="admin"><AppLayout key="admin" role="admin" /></RequireRole>}>
+                  <Route index element={<Students />} />
+                  <Route path="timetable" element={<TimetableSetup />} />
+                  <Route path="reports" element={<Reports />} />
+                  <Route path="audit" element={<AuditLog />} />
+                </Route>
+                <Route path="/" element={<Navigate to="/login" replace />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </ToastProvider>
+        </AppProvider>
+      </HashRouter>
+    </ErrorBoundary>
   );
 }

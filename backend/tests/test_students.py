@@ -297,7 +297,7 @@ def test_student_status_update_and_audit(academic_setup, auth_client_admin, auth
     student.refresh_from_db()
     assert student.status == 'INACTIVE'
 
-    audit_entry = AuditEntry.objects.filter(entity_name='Student', entity_id=student.prn).latest('created_at')
+    audit_entry = AuditEntry.objects.filter(entity_name='Student', entity_id=student.prn).order_by('id').first()
     assert audit_entry.action_type == 'UPDATE'
     assert audit_entry.old_values == {'status': 'ACTIVE'}
     assert audit_entry.new_values == {'status': 'INACTIVE'}
@@ -313,7 +313,7 @@ def test_student_status_update_and_audit(academic_setup, auth_client_admin, auth
     student.refresh_from_db()
     assert student.status == 'ARCHIVED'
 
-    latest_audit = AuditEntry.objects.filter(entity_name='Student', entity_id=student.prn).latest('created_at')
+    latest_audit = AuditEntry.objects.filter(entity_name='Student', entity_id=student.prn).order_by('id').last()
     assert latest_audit.old_values == {'status': 'INACTIVE'}
     assert latest_audit.new_values == {'status': 'ARCHIVED'}
     assert 'graduated' in latest_audit.reason

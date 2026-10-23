@@ -27,6 +27,8 @@ class CorrectionRequestSerializer(serializers.ModelSerializer):
     reviewed_by_name = serializers.CharField(source='reviewed_by.full_name', read_only=True)
     student_display = serializers.CharField(source='attendance_record.student.classroom_display', read_only=True)
     student_roll = serializers.CharField(source='attendance_record.student.roll_number', read_only=True)
+    student_prn = serializers.CharField(source='attendance_record.student.prn', read_only=True)
+    session_id = serializers.IntegerField(source='attendance_record.session_id', read_only=True)
     session_info = serializers.CharField(source='attendance_record.session.__str__', read_only=True)
 
     class Meta:

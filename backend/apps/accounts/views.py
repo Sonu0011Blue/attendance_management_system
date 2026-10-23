@@ -9,6 +9,7 @@ from .serializers import UserSerializer, OTPRequestSerializer, OTPVerifySerializ
 from .services import get_auth_provider
 
 from django.conf import settings
+from django.db import models
 
 def get_client_ip(request):
     """
@@ -78,16 +79,14 @@ class OTPVerifyView(APIView):
             # SEC-01: Set HttpOnly, Secure, SameSite session cookie
             # Supports modern browser SPA sessions protected against XSS token exfiltration
             resp.set_cookie(
-                'ams_token',
-                token_or_err,
-                max_age=getattr(settings, 'AUTH_COOKIE_MAX_AGE', 60 * 60 * 24 * 30),
+                key='ams_token',
+                value=token_or_err,
                 httponly=True,
                 secure=not settings.DEBUG,
                 samesite='Lax',
+                max_age=86400 * 30, # 30 days durable faculty session
                 path='/'
             )
-            from django.middleware.csrf import get_token
-            get_token(request)
             return resp
         else:
             return Response({
@@ -140,3 +139,21 @@ class UserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminRole]
     filterset_fields = ['role', 'department', 'is_active']
     search_fields = ['full_name', 'email']
+
+    def get_queryset(self):
+        qs = User.objects.all().select_related('department')
+        req = getattr(self, 'request', None)
+        if req:
+            role_param = req.query_params.get('role')
+            if role_param:
+                qs = qs.filter(role=role_param.upper())
+            dept_param = req.query_params.get('department')
+            if dept_param:
+                qs = qs.filter(department_id=dept_param)
+            active_param = req.query_params.get('is_active')
+            if active_param is not None:
+                qs = qs.filter(is_active=active_param.lower() in ('true', '1'))
+            search_param = req.query_params.get('search')
+            if search_param:
+                qs = qs.filter(models.Q(full_name__icontains=search_param) | models.Q(email__icontains=search_param))
+        return qs

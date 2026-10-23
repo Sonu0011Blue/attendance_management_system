@@ -1,3 +1,4 @@
+from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from .models import TimetableSlot, LectureSession, LectureTopic
@@ -64,6 +65,7 @@ class LectureSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = LectureSession
         fields = '__all__'
+        read_only_fields = ['status', 'cancelled_reason', 'cancelled_at', 'cancelled_by', 'rescheduled_from']
 
     def validate(self, attrs):
         instance = getattr(self, 'instance', None)
@@ -98,10 +100,10 @@ class LectureSessionSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.CharField(allow_null=True))
     def get_session_state(self, obj):
-        if hasattr(obj, 'lifecycle_state'):
+        try:
             return obj.lifecycle_state.status
-        return None
-        return 'DRAFT'
+        except ObjectDoesNotExist:
+            return 'DRAFT'
 
 class CancelSessionSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=3, max_length=500)

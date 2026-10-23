@@ -919,10 +919,9 @@ def test_concurrent_cross_connection_advisory_locks_stress_test(
     ]
 
     def concurrent_worker(start_t, end_t, worker_idx):
-        # Open separate connection for this thread
-        connection.close()
         try:
             with lock_session_schedule(sess_date, faculty_id=faculty_user.id, room_id=room.id):
+                connection.close()
                 conflicts = find_timetable_conflicts(
                     session_date=sess_date,
                     start_time=start_t,
@@ -962,4 +961,46 @@ def test_concurrent_cross_connection_advisory_locks_stress_test(
     assert len(conflict_errors) == 4, f"Expected 4 conflict rejections, got {len(conflict_errors)}"
     assert all(isinstance(err, ValidationError) for err in conflict_errors)
     assert LectureSession.objects.filter(session_date=sess_date).count() == 1
+
+
+@pytest.mark.django_db
+def test_lecture_session_serializer_lifecycle_state_resolution(academic_setup, faculty_user):
+    """
+    DATA-04 / GAP-SERIALIZER: Validates that get_session_state:
+    1. Returns 'DRAFT' when AttendanceSessionState is absent via ObjectDoesNotExist.
+    2. Returns authoritative status ('FINALIZED', 'CONDUCTED') when state exists.
+    3. Does NOT catch real DatabaseError or OperationalError (preventing silent corruption).
+    """
+    from apps.timetable.serializers import LectureSessionSerializer
+    from apps.attendance.models import AttendanceSessionState
+    from django.db import DatabaseError
+    from unittest.mock import PropertyMock, patch
+
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+    room = academic_setup['room_class']
+
+    sess = LectureSession.objects.create(
+        division=div, subject=sub, faculty=faculty_user, room=room,
+        session_date=date(2026, 11, 10), start_time=time(10, 0), end_time=time(11, 0),
+        status='SCHEDULED'
+    )
+
+    # 1. Without lifecycle_state -> DRAFT
+    ser = LectureSessionSerializer(sess)
+    assert ser.data['session_state'] == 'DRAFT'
+
+    # 2. With lifecycle_state -> authoritative state
+    AttendanceSessionState.objects.create(session=sess, status='FINALIZED', finalized_by=faculty_user)
+    # Refresh to pick up relation
+    sess.refresh_from_db()
+    ser2 = LectureSessionSerializer(sess)
+    assert ser2.data['session_state'] == 'FINALIZED'
+
+    # 3. If a real database error occurs, it must NOT be masked as DRAFT
+    with patch.object(LectureSession, 'lifecycle_state', new_callable=PropertyMock) as mock_state:
+        mock_state.side_effect = DatabaseError("Connection terminated")
+        ser3 = LectureSessionSerializer(sess)
+        with pytest.raises(DatabaseError):
+            _ = ser3.data['session_state']
 

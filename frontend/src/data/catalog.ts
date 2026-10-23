@@ -16,11 +16,13 @@ export const COLLEGE = {
 export const THRESHOLD = 75;
 
 /**
- * Prototype clock. Every reference screen is drawn at Tue 20 Oct 2026, 11:24,
- * so "today", the 24 h correction window and relative times are computed from this.
+ * Institutional baseline clock: The academic term schedule in db.sqlite3
+ * and reference fixtures are anchored to Tue 20 Oct 2026.
+ * In live production deployments, this can be set via VITE_TODAY_DATE.
  */
-export const NOW = new Date(2026, 9, 20, 11, 24);
-export const TODAY = '2026-10-20';
+export const PROTOTYPE_DATE = '2026-10-20';
+export const TODAY = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_TODAY_DATE) || PROTOTYPE_DATE;
+export const NOW = TODAY === PROTOTYPE_DATE ? new Date(2026, 9, 20, 11, 24) : new Date();
 
 export const PEOPLE: Record<string, Person> = {
   'f-patil': { id: 'f-patil', name: 'Prof. S. Patil', initials: 'SP', email: 's.patil@gcoek.ac.in', role: 'faculty' },

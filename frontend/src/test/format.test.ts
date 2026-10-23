@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fmtPct, hoursBetween, cn } from '../lib/format';
+import { fmtPct, hoursBetween, cn, parseDate, fmtTime } from '../lib/format';
 
 describe('Frontend Formatting & Statutory Calculations', () => {
   it('formats percentages to one decimal place with percent sign', () => {
@@ -13,6 +13,19 @@ describe('Frontend Formatting & Statutory Calculations', () => {
     const start = new Date('2026-10-22T09:00:00');
     const end = new Date('2026-10-22T11:30:00');
     expect(hoursBetween(start, end)).toBeCloseTo(2.5, 1);
+  });
+
+  it('correctly parses ISO dates and DRF timestamps with microseconds and trailing Z', () => {
+    const dateOnly = parseDate('2026-10-23');
+    expect(dateOnly.getFullYear()).toBe(2026);
+    expect(dateOnly.getMonth()).toBe(9); // 0-indexed October
+    expect(dateOnly.getDate()).toBe(23);
+
+    const fullTimestamp = parseDate('2026-10-23T14:30:45.678901Z');
+    expect(fullTimestamp.getHours()).toBe(14);
+    expect(fullTimestamp.getMinutes()).toBe(30);
+    expect(fullTimestamp.getSeconds()).toBe(45);
+    expect(fmtTime('2026-10-23T14:30:45.678901Z')).toBe('14:30');
   });
 
   it('merges class names cleanly avoiding duplicate classes', () => {
