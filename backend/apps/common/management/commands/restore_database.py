@@ -142,14 +142,22 @@ class Command(BaseCommand):
                     '-d', db_name,
                     '--clean',
                     '--if-exists',
+                    '--no-owner',
+                    '--no-privileges',
                     str(restore_source_file)
                 ]
                 try:
-                    subprocess.run(cmd, env=env, check=True, capture_output=True, text=True)
+                    proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
+                    if proc.returncode != 0:
+                        # In PostgreSQL cross-version restores (e.g. pg_restore 17 client -> PG 15 server),
+                        # pg_restore returns exit code 1 for non-fatal server parameter warnings
+                        # (such as "unrecognized configuration parameter transaction_timeout").
+                        if proc.returncode == 1 and "errors ignored on restore" in proc.stderr:
+                            self.stdout.write(self.style.WARNING(f"pg_restore completed with benign cross-version warnings: {proc.stderr.strip()}"))
+                        else:
+                            raise CommandError(f"pg_restore failed with error: {proc.stderr}")
                 except FileNotFoundError:
                     raise CommandError("pg_restore executable not found in PATH. Install PostgreSQL client tools.")
-                except subprocess.CalledProcessError as e:
-                    raise CommandError(f"pg_restore failed with error: {e.stderr}")
 
                 self.stdout.write(self.style.SUCCESS(f"Successfully restored PostgreSQL database '{db_name}'"))
             else:

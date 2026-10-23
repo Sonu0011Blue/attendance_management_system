@@ -405,4 +405,98 @@ def test_concurrent_workers_claim_isolation(academic_setup):
     assert NotificationOutbox.objects.filter(status='PENDING').count() == 0
 
 
+@pytest.mark.django_db
+def test_staging_environment_fails_closed_without_override(settings):
+    """
+    STAGING-SAFETY: Proves that in staging environment, SMTPEmailProvider strictly
+    fails closed (raises ValueError) if STAGING_EMAIL_OVERRIDE is absent, preventing
+    accidental dispatches to real student or faculty email addresses.
+    """
+    from apps.notifications.services import SMTPEmailProvider
+
+    settings.EMAIL_PROVIDER = 'smtp'
+    settings.EMAIL_HOST = 'smtp.resend.com'
+    settings.EMAIL_HOST_PASSWORD = 'dummy-secret-key'
+    settings.ENVIRONMENT = 'staging'
+    settings.STAGING_EMAIL_OVERRIDE = None
+
+    provider = SMTPEmailProvider()
+    with pytest.raises(ValueError, match="STAGING_EMAIL_OVERRIDE must be configured in staging"):
+        provider.send_email(
+            to_email="real.student@gcoek.ac.in",
+            subject="Real Warning",
+            body="Your attendance is low"
+        )
+
+
+@pytest.mark.django_db
+def test_crash_after_smtp_acceptance_demonstrates_at_least_once_delivery(academic_setup, monkeypatch):
+    """
+    RELIAB-DELIVERY-SEMANTICS: Empirically demonstrates the at-least-once delivery guarantee.
+    If a worker process terminates/crashes immediately after the SMTP server accepts an email,
+    the outbox item remains in PROCESSING. Once the lease expires, the item is re-claimed and
+    re-sent by the subsequent worker sweep. This proves why AMS provides at-least-once
+    delivery rather than impossible physical exactly-once delivery.
+    """
+    from apps.notifications.services import process_outbox_queue, SMTPEmailProvider
+    from django.utils import timezone
+    from datetime import timedelta
+
+    student = academic_setup['students'][0]
+    outbox_item = NotificationOutbox.objects.create(
+        recipient_email="at_least_once_test@college.edu",
+        student=student,
+        subject_line="Delivery Guarantee Proof",
+        body_text="Testing crash semantics",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PENDING'
+    )
+
+    send_count = 0
+    def tracking_send(*args, **kwargs):
+        nonlocal send_count
+        send_count += 1
+        return True
+
+    monkeypatch.setattr(SMTPEmailProvider, 'send_email', tracking_send)
+
+    # 1. First sweep begins processing: claim item and set lease
+    # Simulate a crash right after send_email succeeds by intercepting save
+    orig_save = NotificationOutbox.save
+    first_save = True
+    def crashing_save(self, *args, **kwargs):
+        nonlocal first_save
+        if self.id == outbox_item.id and kwargs.get('update_fields') and 'status' in kwargs['update_fields']:
+            if self.status == 'SENT' and first_save:
+                first_save = False
+                raise SystemExit("Simulated Worker Process SIGKILL / Power Loss right after SMTP delivery")
+        orig_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(NotificationOutbox, 'save', crashing_save)
+
+    # Execute first sweep - worker crashes after delivery
+    with pytest.raises(SystemExit):
+        process_outbox_queue(batch_size=1, max_retries=3, lease_timeout_seconds=300)
+
+    # Verify message was accepted by SMTP once, but DB status is still PROCESSING (uncommitted SENT)
+    assert send_count == 1
+    outbox_item.refresh_from_db()
+    assert outbox_item.status == 'PROCESSING'
+
+    # 2. Fast-forward clock past lease timeout (updated_at <= stale_cutoff)
+    NotificationOutbox.objects.filter(id=outbox_item.id).update(
+        updated_at=timezone.now() - timedelta(seconds=310)
+    )
+
+    # 3. Next worker sweep recovers the expired lease and re-delivers
+    monkeypatch.setattr(NotificationOutbox, 'save', orig_save)
+    dispatched = process_outbox_queue(batch_size=1, max_retries=3, lease_timeout_seconds=300)
+
+    assert dispatched == 1
+    assert send_count == 2 # Delivered twice (at-least-once semantic)
+    outbox_item.refresh_from_db()
+    assert outbox_item.status == 'SENT'
+
+
+
 

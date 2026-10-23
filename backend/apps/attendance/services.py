@@ -9,11 +9,11 @@ from apps.timetable.models import LectureSession
 from apps.students.models import Student
 from .models import AttendanceSessionState, AttendanceRecord
 
-def get_student_cache_version(student_id: int) -> int:
+def get_student_cache_version(student_id: int) -> Optional[int]:
     try:
         return cache.get(f"ams:stu_ver:{student_id}") or 1
     except Exception:
-        return 1
+        return None
 
 def invalidate_student_attendance_cache(student_id: int) -> None:
     """Invalidates all cached statutory calculations for a student."""
@@ -25,13 +25,13 @@ def invalidate_student_attendance_cache(student_id: int) -> None:
         except Exception:
             pass
 
-def get_division_cache_version(division_id: Optional[int]) -> int:
+def get_division_cache_version(division_id: Optional[int]) -> Optional[int]:
     if not division_id:
         return 1
     try:
         return cache.get(f"ams:div_ver:{division_id}") or 1
     except Exception:
-        return 1
+        return None
 
 def invalidate_division_attendance_cache(division_id: Optional[int]) -> None:
     """Invalidates calculation cache across all students in a division when session counts change."""
@@ -200,6 +200,14 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     """
     stu_ver = get_student_cache_version(student.id)
     div_ver = get_division_cache_version(student.division_id)
+
+    # Cache degradation guard: If version lookup failed due to cache backend error/timeout,
+    # strictly bypass cache. Never fallback to legacy version 1 which could serve stale data.
+    if stu_ver is None or div_ver is None:
+        use_cache = False
+        stu_ver = stu_ver or 1
+        div_ver = div_ver or 1
+
     cache_key = f"ams:stu_att:{student.id}:{subject_id or 'all'}:s{stu_ver}:d{div_ver}"
 
     if use_cache:

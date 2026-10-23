@@ -359,6 +359,67 @@ def test_cache_failure_safety_and_graceful_degradation(setup_perf_env, monkeypat
 
 
 @pytest.mark.django_db
+def test_cache_version_failure_strictly_bypasses_stale_cache(setup_perf_env, monkeypatch):
+    """
+    PERF-CACHE-STALENESS: Proves that if a cache version lookup fails,
+    calculate_student_attendance strictly bypasses the cache and NEVER returns
+    a stale cached result even if old cached keys exist in the cache backend.
+    """
+    student = setup_perf_env["student"]
+    subj = setup_perf_env["subj"]
+    div = setup_perf_env["div"]
+    faculty = setup_perf_env["faculty"]
+    room = setup_perf_env["room"]
+
+    from apps.timetable.models import LectureSession
+    from apps.attendance.models import AttendanceRecord
+    from apps.attendance.services import get_student_cache_version, get_division_cache_version
+    import datetime
+
+    # 1. First session: student is PRESENT -> 100%
+    s1 = LectureSession.objects.create(
+        division=div, subject=subj, faculty=faculty, room=room,
+        session_date=datetime.date(2026, 10, 1), start_time=datetime.time(10, 0), end_time=datetime.time(11, 0),
+        session_type='THEORY', status='CONDUCTED'
+    )
+    AttendanceRecord.objects.create(session=s1, student=student, status='PRESENT', marked_by=faculty)
+
+    # Calculate and store in cache
+    stu_ver_before = get_student_cache_version(student.id) or 1
+    div_ver_before = get_division_cache_version(student.division_id) or 1
+    stale_cache_key = f"ams:stu_att:{student.id}:{subj.id}:s{stu_ver_before}:d{div_ver_before}"
+
+    res1 = calculate_student_attendance(student, subject_id=subj.id, use_cache=True)
+    assert res1['overall_percentage'] == 100.00
+    assert cache.get(stale_cache_key) is not None
+
+    # 2. Student is now ABSENT in second session -> Authoritative attendance is now 50.00%
+    s2 = LectureSession.objects.create(
+        division=div, subject=subj, faculty=faculty, room=room,
+        session_date=datetime.date(2026, 10, 2), start_time=datetime.time(10, 0), end_time=datetime.time(11, 0),
+        session_type='THEORY', status='CONDUCTED'
+    )
+    AttendanceRecord.objects.create(session=s2, student=student, status='ABSENT', marked_by=faculty)
+
+    # 3. Simulate cache version lookup failure (e.g. Redis/PG cache version read timeout)
+    # Stale key '...:s1:d1' still exists in cache with the old 100.00% value
+    orig_cache_get = cache.get
+    def selective_cache_get(key, *args, **kwargs):
+        if "ams:stu_ver:" in key:
+            raise RuntimeError("Cache version cluster node unavailable")
+        return orig_cache_get(key, *args, **kwargs)
+
+    monkeypatch.setattr(cache, 'get', selective_cache_get)
+
+    # 4. Calculation MUST NOT return the stale 100.00% cached value!
+    res_updated = calculate_student_attendance(student, subject_id=subj.id, use_cache=True)
+    assert res_updated['overall_percentage'] == 50.00
+    assert res_updated['total_conducted'] == 2
+    assert res_updated['total_attended'] == 1
+    assert res_updated['is_deficient'] is True
+
+
+@pytest.mark.django_db
 def test_post_migrate_ensures_cache_table_reproducibly():
     """
     PERF-01-PROD: Verify that ensure_cache_table_exists creates the cache table

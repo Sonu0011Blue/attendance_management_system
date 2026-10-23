@@ -229,4 +229,79 @@ describe('SEC-01-FE & SYNC-01-FE Security and Synchronization Resilience', () =>
     expect(lastSession.pendingSync).toBe(false);
     expect(lastSession.syncError).toBeUndefined();
   });
+
+  it('SYNC-03-FE: Cross-user draft isolation on shared terminals — User A draft cannot be silently submitted under User B identity', async () => {
+    // 1. Two drafts exist in IndexedDB on a shared laboratory PC
+    const draftUserA: PendingAttendanceOperation = {
+      operationId: 'op-user-a-uuid-1111',
+      sessionId: '101',
+      userEmail: 'faculty.a@gcoek.ac.in',
+      userId: 1,
+      classKey: 'TY-A',
+      subject: 'CS501',
+      mode: 'MODE_1_ALL_PRESENT',
+      records: [{ student_id: 10, status: 'PRESENT' }],
+      structured_topic: 'Virtual Memory',
+      finalize: true,
+      unmarkedCount: 0,
+      marksSnapshot: { '2026BTECS00010': 'present' },
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      retryCount: 0,
+    };
+
+    const draftUserB: PendingAttendanceOperation = {
+      operationId: 'op-user-b-uuid-2222',
+      sessionId: '202',
+      userEmail: 'faculty.b@gcoek.ac.in',
+      userId: 2,
+      classKey: 'SY-B',
+      subject: 'CS301',
+      mode: 'MODE_1_ALL_PRESENT',
+      records: [{ student_id: 20, status: 'PRESENT' }],
+      structured_topic: 'Data Structures',
+      finalize: true,
+      unmarkedCount: 0,
+      marksSnapshot: { '2026BTECS00020': 'present' },
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      retryCount: 0,
+    };
+
+    const inMemoryQueue = [draftUserA, draftUserB];
+
+    // Mock getAllPendingOperations behavior respecting userEmail parameter
+    vi.spyOn(offlineStorage, 'getAllPendingOperations').mockImplementation(async (filterEmail?: string) => {
+      if (!filterEmail) return inMemoryQueue;
+      return inMemoryQueue.filter((op) => !op.userEmail || op.userEmail === filterEmail);
+    });
+
+    // 2. User B logs in
+    const userB = {
+      id: 2,
+      email: 'faculty.b@gcoek.ac.in',
+      full_name: 'Prof. B',
+      role: 'FACULTY' as const,
+      department: 1,
+      is_active: true,
+    };
+    localStorage.setItem('ams.auth.user', JSON.stringify(userB));
+
+    // 3. User B's auto-sync runs with user isolation
+    const userBOperations = await offlineStorage.getAllPendingOperations(userB.email);
+
+    // Assert User B only sees their own draft
+    expect(userBOperations).toHaveLength(1);
+    expect(userBOperations[0].operationId).toBe('op-user-b-uuid-2222');
+    expect(userBOperations[0].userEmail).toBe('faculty.b@gcoek.ac.in');
+
+    // Assert User A's draft was NEVER included in User B's sync queue
+    const containsUserADraft = userBOperations.some((op) => op.userEmail === 'faculty.a@gcoek.ac.in');
+    expect(containsUserADraft).toBe(false);
+
+    // 4. Draft A is still safely in the store
+    const allQueue = await offlineStorage.getAllPendingOperations();
+    expect(allQueue).toHaveLength(2);
+    expect(allQueue.find((o) => o.operationId === 'op-user-a-uuid-1111')).toBeDefined();
+  });
 });

@@ -32,8 +32,16 @@ class SMTPEmailProvider(BaseEmailProvider):
             raise ValueError("Email delivery error: SMTP host or credentials not configured.")
 
         # Staging recipient safety guard: prevent accidental dispatches to real students/faculty
+        is_staging = getattr(settings, 'ENVIRONMENT', os.getenv('ENVIRONMENT', '')).lower() == 'staging' or \
+                     any('staging' in str(h).lower() for h in getattr(settings, 'ALLOWED_HOSTS', []))
+
         staging_override = getattr(settings, 'STAGING_EMAIL_OVERRIDE', os.getenv('STAGING_EMAIL_OVERRIDE'))
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'ams-alerts@college.edu')
+
+        # Fail-closed in staging: if staging environment is active, STAGING_EMAIL_OVERRIDE MUST be set
+        if is_staging and not staging_override:
+            logger.error("Staging delivery aborted: STAGING_EMAIL_OVERRIDE is absent in staging environment.")
+            raise ValueError("Staging Configuration Error: STAGING_EMAIL_OVERRIDE must be configured in staging environment to prevent sending to real recipients.")
 
         if staging_override:
             logger.info("[STAGING_RECIPIENT_INTERCEPT] Intercepted dispatch for '%s' -> redirected to '%s'", to_email, staging_override)

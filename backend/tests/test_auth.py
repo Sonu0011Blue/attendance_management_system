@@ -227,6 +227,8 @@ def test_cookie_based_authentication_and_session_lifecycle(api_client, faculty_u
     cookie = verify_resp.cookies['ams_token']
     assert cookie['httponly'] is True
     assert cookie['samesite'].lower() == 'lax'
+    assert cookie['path'] == '/'
+    assert cookie['max-age'] == 60 * 60 * 24 * 30 # 30 days expiry
     token_val = cookie.value
 
     # 2. Access /api/v1/auth/me/ using ONLY the cookie (no Authorization header)
@@ -244,6 +246,45 @@ def test_cookie_based_authentication_and_session_lifecycle(api_client, faculty_u
     assert not UserToken.objects.filter(key=token_val).exists()
     # Cookie should be expired / cleared
     assert logout_resp.cookies['ams_token'].value == '' or logout_resp.cookies['ams_token']['max-age'] == 0
+
+
+@pytest.mark.django_db
+def test_cookie_secure_attribute_under_target_deployment_https(api_client, faculty_user, settings):
+    """
+    SEC-01-HTTPS: Explicitly verifies that under target deployment configuration (DEBUG=False, HTTPS),
+    the ams_token cookie is issued with the Secure attribute set to True, whereas in local development
+    (DEBUG=True), the Secure flag is disabled so HTTP browsers do not drop the cookie.
+    """
+    known_otp = EmailOTP.create_for_user(faculty_user)
+
+    # 1. Target Deployment (Production / Staging with HTTPS): DEBUG = False
+    settings.DEBUG = False
+    resp_prod = api_client.post('/api/v1/auth/otp/verify/', {
+        'email': faculty_user.email,
+        'otp': known_otp
+    })
+    assert resp_prod.status_code == 200
+    prod_cookie = resp_prod.cookies['ams_token']
+    assert prod_cookie['secure'] is True
+    assert prod_cookie['httponly'] is True
+    assert prod_cookie['samesite'].lower() == 'lax'
+    assert prod_cookie['path'] == '/'
+    assert prod_cookie['max-age'] == 2592000
+
+    # 2. Local Development (HTTP): DEBUG = True
+    new_otp = EmailOTP.create_for_user(faculty_user)
+    settings.DEBUG = True
+    resp_dev = api_client.post('/api/v1/auth/otp/verify/', {
+        'email': faculty_user.email,
+        'otp': new_otp
+    })
+    assert resp_dev.status_code == 200
+    dev_cookie = resp_dev.cookies['ams_token']
+    assert bool(dev_cookie['secure']) is False
+    assert dev_cookie['httponly'] is True
+    assert dev_cookie['samesite'].lower() == 'lax'
+    assert dev_cookie['path'] == '/'
+    assert dev_cookie['max-age'] == 2592000
 
 
 @pytest.mark.django_db
