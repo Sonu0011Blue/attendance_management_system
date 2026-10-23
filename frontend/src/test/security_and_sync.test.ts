@@ -121,4 +121,112 @@ describe('SEC-01-FE & SYNC-01-FE Security and Synchronization Resilience', () =>
     expect(lastSessionPatch.syncStatus).toBe('failed');
     expect(lastSessionPatch.syncError).toContain('Faculty can only record attendance');
   });
+
+  it('SYNC-02-FE: Full 403 recovery flow — unauthorized user fails, draft is preserved, authorized user retries and succeeds idempotently', async () => {
+    // 1. Initial draft created under User A (faculty id 4)
+    const op: PendingAttendanceOperation = {
+      operationId: 'op-recovery-flow-uuid-5678',
+      sessionId: '42',
+      userEmail: 'unauthorized.faculty@gcoek.ac.in',
+      userId: 99,
+      classKey: 'TY-A',
+      subject: 'CS501',
+      mode: 'MODE_1_ALL_PRESENT',
+      records: [
+        { student_id: 101, status: 'PRESENT' },
+        { student_id: 102, status: 'ABSENT' },
+      ],
+      structured_topic: 'Memory Management Unit',
+      finalize: true,
+      unmarkedCount: 0,
+      marksSnapshot: { '2026BTECS00001': 'present', '2026BTECS00002': 'absent' },
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      retryCount: 0,
+    };
+
+    let storedDraft: PendingAttendanceOperation | null = { ...op };
+    vi.spyOn(offlineStorage, 'updateOperation').mockImplementation(async (id, patch) => {
+      if (storedDraft && storedDraft.operationId === id) {
+        storedDraft = { ...storedDraft, ...patch };
+      }
+    });
+    vi.spyOn(offlineStorage, 'deleteOperation').mockImplementation(async (id) => {
+      if (storedDraft && storedDraft.operationId === id) {
+        storedDraft = null;
+      }
+    });
+
+    const patchedSessions: any[] = [];
+    const patchSession = (id: string, fn: any) => {
+      patchedSessions.push(fn({ id, syncStatus: 'pending' }));
+    };
+    const stamp = () => '2026-10-23T11:00:00';
+
+    // 2. User A attempts sync -> Backend returns 403 FORBIDDEN (not assigned faculty)
+    globalThis.fetch = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      json: async () => ({
+        success: false,
+        error: {
+          code: 'PERMISSION_DENIED',
+          message: 'Faculty can only record attendance for their own sessions.',
+        },
+      }),
+    } as unknown as Response);
+
+    const firstAttempt = await executeSyncOperation(storedDraft!, patchSession, stamp);
+
+    // Sync must fail
+    expect(firstAttempt).toBe(false);
+    // Draft MUST still exist in IndexedDB (NOT deleted, NOT lost)
+    expect(storedDraft).not.toBeNull();
+    expect(storedDraft?.status).toBe('failed');
+    expect(storedDraft?.lastErrorCategory).toBe('AUTH');
+    expect(storedDraft?.retryCount).toBe(0); // Automatic retry loop inhibited
+
+    // 3. User A signs out, User B (assigned faculty) logs in
+    clearAuth();
+    expect(localStorage.getItem('ams.auth.user')).toBeNull();
+
+    const authorizedUser = {
+      id: 4,
+      email: 's.patil@gcoek.ac.in',
+      full_name: 'Prof. S. R. Patil',
+      role: 'FACULTY' as const,
+      department: 1,
+      is_active: true,
+    };
+    localStorage.setItem('ams.auth.user', JSON.stringify(authorizedUser));
+
+    // 4. Authorized user triggers sync retry with the same stable idempotency key
+    globalThis.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: {
+          session_id: 42,
+          records_count: 2,
+          marked_at: '2026-10-23T11:00:05',
+          status: 'COMPLETED',
+        },
+      }),
+    } as unknown as Response);
+
+    const secondAttempt = await executeSyncOperation(storedDraft!, patchSession, stamp);
+
+    // Sync must now succeed
+    expect(secondAttempt).toBe(true);
+    // Draft must be cleaned from IndexedDB on successful sync
+    expect(storedDraft).toBeNull();
+
+    // UI session state reflects synced status
+    const lastSession = patchedSessions[patchedSessions.length - 1];
+    expect(lastSession.syncStatus).toBe('synced');
+    expect(lastSession.pendingSync).toBe(false);
+    expect(lastSession.syncError).toBeUndefined();
+  });
 });

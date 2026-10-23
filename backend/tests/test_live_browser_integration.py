@@ -62,6 +62,27 @@ def test_real_browser_to_django_live_workflow(live_server, academic_setup, facul
         token = auth_data["token"]
         assert token, "Token missing in response"
 
+        # SEC-01 Browser Verification: Verify real browser cookie attributes
+        cookies = context.cookies()
+        ams_cookie = next((c for c in cookies if c["name"] == "ams_token"), None)
+        assert ams_cookie is not None, "ams_token cookie was not set in browser context"
+        assert ams_cookie["httpOnly"] is True, "ams_token cookie must have httpOnly=True"
+        assert ams_cookie["sameSite"].lower() == "lax", "ams_token cookie must have SameSite=Lax"
+        assert ams_cookie["path"] == "/", "ams_token cookie must have path=/"
+
+        # Verify authenticated request succeeds using ONLY the HttpOnly cookie (NO Authorization header)
+        cookie_me_res = page.request.get(f"{live_server.url}/api/v1/auth/me/")
+        assert cookie_me_res.status == 200, f"Cookie-only request failed: {cookie_me_res.text()}"
+        assert cookie_me_res.json()["user"]["email"] == faculty_user.email
+
+        # Verify CSRF defense: Cookie-authenticated state-changing POST without CSRF token must be rejected with 403
+        no_csrf_res = page.request.post(
+            f"{live_server.url}/api/v1/attendance/sessions/{lecture.id}/submit/",
+            data=json.dumps({}),
+            headers={"Content-Type": "application/json"}
+        )
+        assert no_csrf_res.status == 403, f"Expected 403 CSRF failure without CSRF token, got {no_csrf_res.status}"
+
         # Step 3: Verify server-side RBAC rejection on unauthorized endpoint (audit logs are HOD/Admin only)
         unauthorized_res = page.request.get(
             f"{live_server.url}/api/v1/audit/logs/",

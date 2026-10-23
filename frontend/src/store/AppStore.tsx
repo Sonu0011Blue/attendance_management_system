@@ -72,7 +72,7 @@ export interface AppValue {
   saveDraft: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => void;
   submitSession: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<'reviewed' | 'incomplete'>;
   cancelSession: (id: string, reason: string) => void;
-  syncPending: () => Promise<number>;
+  syncPending: (forceRetryAll?: boolean) => Promise<number>;
   requestCorrection: (input: CorrectionInput) => Correction;
   decideCorrection: (id: string, approve: boolean, note: string) => void;
   setStudentStatus: (prn: string, status: StudentStatus, reason: string) => void;
@@ -439,7 +439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   // POST /api/v1/sync/attendance/ (idempotent batch queue drain with cross-tab Web Locks)
-  const syncPending = async (): Promise<number> => {
+  const syncPending = async (forceRetryAll = false): Promise<number> => {
     const result = await withSyncLock(async () => {
       const currentUser = getCurrentUser();
       const ops = await getAllPendingOperations(currentUser?.email);
@@ -448,7 +448,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let syncedCount = 0;
       for (const op of ops) {
         // SYNC-01-FE: Skip terminal authorization failures and conflicts from background auto-retry storms
-        if (op.lastErrorCategory === 'AUTH' || op.status === 'conflict') {
+        // UNLESS the user explicitly initiates a manual retry (forceRetryAll = true)
+        if (!forceRetryAll && (op.lastErrorCategory === 'AUTH' || op.status === 'conflict')) {
           continue;
         }
         const ok = await syncSingleOperation(op);

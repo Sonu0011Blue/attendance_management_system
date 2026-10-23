@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "statistics": {
     "total_files": 307,
-    "total_symbols": 658,
+    "total_symbols": 663,
     "total_endpoints": 35,
     "total_models": 26,
     "frontend_components_with_api": 6
@@ -106,10 +106,10 @@
         "main"
       ],
       "imports": [
-        "django.core.management.execute_from_command_line",
-        "pathlib.Path",
         "os",
-        "sys"
+        "sys",
+        "django.core.management.execute_from_command_line",
+        "pathlib.Path"
       ],
       "line_count": 23
     },
@@ -213,10 +213,10 @@
         "main"
       ],
       "imports": [
-        "django.core.management.execute_from_command_line",
-        "pathlib.Path",
         "os",
-        "sys"
+        "sys",
+        "django.core.management.execute_from_command_line",
+        "pathlib.Path"
       ],
       "line_count": 23
     },
@@ -234,12 +234,12 @@
       ],
       "functions": [],
       "imports": [
-        "models.Department",
-        "models.Semester",
         "django.contrib.admin",
+        "models.Semester",
+        "models.Department",
+        "models.Division",
         "models.Program",
         "models.AcademicYear",
-        "models.Division",
         "models.Subject"
       ],
       "line_count": 27
@@ -291,11 +291,11 @@
       "functions": [],
       "imports": [
         "rest_framework.serializers",
-        "models.Department",
         "models.Semester",
+        "models.Department",
+        "models.Division",
         "models.Program",
         "models.AcademicYear",
-        "models.Division",
         "models.Subject"
       ],
       "line_count": 42
@@ -307,15 +307,15 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "views.ProgramViewSet",
-        "views.SemesterViewSet",
-        "django.urls.path",
-        "views.AcademicYearViewSet",
-        "views.DepartmentViewSet",
         "views.SubjectViewSet",
-        "rest_framework.routers.DefaultRouter",
+        "views.AcademicYearViewSet",
+        "views.DivisionViewSet",
         "django.urls.include",
-        "views.DivisionViewSet"
+        "django.urls.path",
+        "views.DepartmentViewSet",
+        "views.SemesterViewSet",
+        "views.ProgramViewSet",
+        "rest_framework.routers.DefaultRouter"
       ],
       "line_count": 18
     },
@@ -336,21 +336,21 @@
       "functions": [],
       "imports": [
         "rest_framework.viewsets",
-        "models.Department",
-        "models.Semester",
-        "serializers.AcademicYearSerializer",
-        "apps.common.permissions.IsAdminRole",
-        "rest_framework.permissions",
-        "models.Program",
-        "models.AcademicYear",
-        "models.Division",
-        "serializers.DepartmentSerializer",
         "serializers.ProgramSerializer",
         "apps.common.permissions.IsHODOrAdminRole",
-        "serializers.SemesterSerializer",
+        "serializers.AcademicYearSerializer",
+        "serializers.SubjectSerializer",
+        "models.Semester",
+        "serializers.DepartmentSerializer",
         "serializers.DivisionSerializer",
-        "models.Subject",
-        "serializers.SubjectSerializer"
+        "serializers.SemesterSerializer",
+        "apps.common.permissions.IsAdminRole",
+        "models.Department",
+        "rest_framework.permissions",
+        "models.Division",
+        "models.Program",
+        "models.AcademicYear",
+        "models.Subject"
       ],
       "line_count": 58
     },
@@ -372,14 +372,14 @@
       ],
       "functions": [],
       "imports": [
-        "django.core.management.base.CommandError",
-        "django.db.transaction",
         "apps.students.models.Student",
-        "apps.academics.models.Division",
-        "json",
         "apps.academics.models.AcademicYear",
         "apps.academics.models.Semester",
-        "django.core.management.base.BaseCommand"
+        "apps.academics.models.Division",
+        "django.core.management.base.BaseCommand",
+        "django.core.management.base.CommandError",
+        "django.db.transaction",
+        "json"
       ],
       "line_count": 198
     },
@@ -392,8 +392,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
+        "django.db.models",
         "django.db.migrations"
       ],
       "line_count": 113
@@ -418,11 +418,11 @@
       ],
       "functions": [],
       "imports": [
-        "models.User",
-        "models.OTPRateLimit",
-        "django.contrib.admin",
+        "models.EmailOTP",
         "models.UserToken",
-        "models.EmailOTP"
+        "django.contrib.admin",
+        "models.User",
+        "models.OTPRateLimit"
       ],
       "line_count": 17
     },
@@ -449,10 +449,10 @@
       ],
       "functions": [],
       "imports": [
-        "drf_spectacular.extensions.OpenApiAuthenticationExtension",
+        "rest_framework.authentication.BaseAuthentication",
         "models.UserToken",
         "rest_framework.authentication.CSRFCheck",
-        "rest_framework.authentication.BaseAuthentication",
+        "drf_spectacular.extensions.OpenApiAuthenticationExtension",
         "rest_framework.exceptions"
       ],
       "line_count": 75
@@ -470,15 +470,15 @@
       ],
       "functions": [],
       "imports": [
-        "django.contrib.auth.models.AbstractBaseUser",
-        "hashlib",
-        "django.contrib.auth.models.BaseUserManager",
-        "datetime.timedelta",
         "django.db.models",
-        "apps.common.models.TimeStampedModel",
-        "secrets",
+        "django.contrib.auth.models.AbstractBaseUser",
         "django.utils.timezone",
-        "django.contrib.auth.models.PermissionsMixin"
+        "hashlib",
+        "secrets",
+        "django.contrib.auth.models.PermissionsMixin",
+        "apps.common.models.TimeStampedModel",
+        "datetime.timedelta",
+        "django.contrib.auth.models.BaseUserManager"
       ],
       "line_count": 170
     },
@@ -494,8 +494,8 @@
       ],
       "functions": [],
       "imports": [
-        "models.User",
-        "rest_framework.serializers"
+        "rest_framework.serializers",
+        "models.User"
       ],
       "line_count": 22
     },
@@ -511,18 +511,18 @@
         "get_auth_provider"
       ],
       "imports": [
-        "models.User",
-        "apps.notifications.services.get_email_service",
-        "models.OTPRateLimit",
-        "abc.abstractmethod",
-        "abc.ABC",
-        "logging",
-        "typing.Tuple",
-        "models.UserToken",
-        "django.core.exceptions.ValidationError",
         "models.EmailOTP",
+        "models.UserToken",
         "django.core.validators.validate_email",
-        "typing.Optional"
+        "abc.abstractmethod",
+        "typing.Tuple",
+        "typing.Optional",
+        "django.core.exceptions.ValidationError",
+        "models.User",
+        "logging",
+        "models.OTPRateLimit",
+        "abc.ABC",
+        "apps.notifications.services.get_email_service"
       ],
       "line_count": 89
     },
@@ -537,13 +537,13 @@
       ],
       "functions": [],
       "imports": [
-        "dataclasses.dataclass",
-        "urllib.parse",
-        "typing.Any",
         "abc.abstractmethod",
-        "abc.ABC",
+        "urllib.parse",
+        "typing.Optional",
         "typing.Dict",
-        "typing.Optional"
+        "abc.ABC",
+        "typing.Any",
+        "dataclasses.dataclass"
       ],
       "line_count": 61
     },
@@ -554,13 +554,13 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "views.OTPVerifyView",
-        "django.urls.path",
         "views.OTPRequestView",
-        "views.UserViewSet",
         "views.CurrentUserView",
-        "rest_framework.routers.DefaultRouter",
+        "views.OTPVerifyView",
+        "views.UserViewSet",
         "django.urls.include",
+        "django.urls.path",
+        "rest_framework.routers.DefaultRouter",
         "views.LogoutView"
       ],
       "line_count": 14
@@ -581,23 +581,23 @@
       ],
       "imports": [
         "rest_framework.viewsets",
-        "drf_spectacular.utils.extend_schema",
-        "drf_spectacular.utils.inline_serializer",
-        "models.User",
+        "models.UserToken",
+        "serializers.OTPVerifySerializer",
         "rest_framework.serializers",
+        "drf_spectacular.utils.extend_schema",
+        "models.User",
         "rest_framework.permissions.AllowAny",
+        "rest_framework.views.APIView",
+        "serializers.OTPRequestSerializer",
+        "services.get_auth_provider",
         "rest_framework.response.Response",
+        "rest_framework.status",
         "apps.common.permissions.IsAdminRole",
         "django.middleware.csrf.get_token",
-        "rest_framework.status",
-        "serializers.UserSerializer",
-        "serializers.OTPRequestSerializer",
-        "serializers.OTPVerifySerializer",
-        "models.UserToken",
-        "rest_framework.permissions.IsAuthenticated",
-        "rest_framework.views.APIView",
         "django.conf.settings",
-        "services.get_auth_provider"
+        "rest_framework.permissions.IsAuthenticated",
+        "serializers.UserSerializer",
+        "drf_spectacular.utils.inline_serializer"
       ],
       "line_count": 142
     },
@@ -628,12 +628,12 @@
       ],
       "functions": [],
       "imports": [
+        "django.utils.timezone",
         "apps.accounts.models.EmailOTP",
-        "apps.accounts.models.OTPRateLimit",
-        "datetime.timedelta",
         "apps.accounts.models.UserToken",
+        "apps.accounts.models.OTPRateLimit",
         "django.core.management.base.BaseCommand",
-        "django.utils.timezone"
+        "datetime.timedelta"
       ],
       "line_count": 64
     },
@@ -655,10 +655,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 76
     },
@@ -681,9 +681,9 @@
       ],
       "functions": [],
       "imports": [
-        "django.contrib.admin",
         "models.AttendanceSessionState",
-        "models.AttendanceRecord"
+        "models.AttendanceRecord",
+        "django.contrib.admin"
       ],
       "line_count": 13
     },
@@ -729,8 +729,8 @@
       "functions": [],
       "imports": [
         "models.AttendanceSessionState",
-        "rest_framework.serializers",
-        "models.AttendanceRecord"
+        "models.AttendanceRecord",
+        "rest_framework.serializers"
       ],
       "line_count": 45
     },
@@ -750,26 +750,26 @@
         "calculate_student_attendance"
       ],
       "imports": [
-        "django.db.transaction",
-        "django.dispatch.receiver",
-        "models.AttendanceSessionState",
-        "apps.students.models.Student",
-        "django.db.models.signals.post_delete",
-        "typing.List",
-        "django.db.models.Count",
-        "typing.Any",
-        "models.AttendanceRecord",
-        "django.db.models.signals.post_save",
-        "django.core.cache.cache",
-        "apps.notifications.services.evaluate_threshold_for_division",
-        "apps.audit.services.log_audit_entry",
         "django.db.models.Q",
-        "apps.timetable.models.LectureSession",
         "django.utils.timezone",
+        "apps.notifications.services.evaluate_threshold_for_division",
+        "django.dispatch.receiver",
+        "typing.Optional",
+        "apps.audit.services.log_audit_entry",
         "typing.Dict",
-        "typing.Optional"
+        "apps.students.models.Student",
+        "models.AttendanceSessionState",
+        "django.db.models.Count",
+        "models.AttendanceRecord",
+        "typing.Any",
+        "django.core.cache.cache",
+        "apps.timetable.models.LectureSession",
+        "typing.List",
+        "django.db.models.signals.post_save",
+        "django.db.transaction",
+        "django.db.models.signals.post_delete"
       ],
-      "line_count": 303
+      "line_count": 315
     },
     "backend/apps/attendance/urls.py": {
       "path": "backend/apps/attendance/urls.py",
@@ -778,11 +778,11 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "views.DivisionAttendanceSummaryView",
-        "django.urls.path",
         "views.StudentAttendanceMetricView",
+        "views.SubmitSessionAttendanceView",
+        "views.DivisionAttendanceSummaryView",
         "views.SessionRosterView",
-        "views.SubmitSessionAttendanceView"
+        "django.urls.path"
       ],
       "line_count": 12
     },
@@ -798,25 +798,25 @@
       ],
       "functions": [],
       "imports": [
-        "services.calculate_student_attendance",
         "rest_framework.views.APIView",
-        "drf_spectacular.utils.extend_schema",
-        "rest_framework.response.Response",
-        "rest_framework.permissions",
-        "models.AttendanceRecord",
-        "serializers.AttendanceRecordDetailSerializer",
-        "apps.common.throttling.HeavyAggregationThrottle",
-        "serializers.SubmitAttendanceSerializer",
-        "apps.reports.views.check_and_get_division_for_user",
-        "models.AttendanceSessionState",
-        "rest_framework.serializers",
-        "rest_framework.status",
-        "services.record_roster_attendance",
         "serializers.AttendanceCalculationSerializer",
-        "apps.timetable.models.LectureSession",
+        "rest_framework.serializers",
+        "apps.timetable.models.LectureTopic",
         "drf_spectacular.utils.inline_serializer",
+        "apps.common.throttling.HeavyAggregationThrottle",
+        "drf_spectacular.utils.extend_schema",
+        "apps.reports.views.check_and_get_division_for_user",
+        "services.record_roster_attendance",
+        "serializers.AttendanceRecordDetailSerializer",
+        "rest_framework.response.Response",
+        "models.AttendanceRecord",
+        "rest_framework.permissions",
+        "apps.timetable.models.LectureSession",
+        "models.AttendanceSessionState",
         "apps.students.models.Student",
-        "apps.timetable.models.LectureTopic"
+        "rest_framework.status",
+        "services.calculate_student_attendance",
+        "serializers.SubmitAttendanceSerializer"
       ],
       "line_count": 228
     },
@@ -838,10 +838,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 52
     },
@@ -891,8 +891,8 @@
       "functions": [],
       "imports": [
         "django.db.models",
-        "django.conf.settings",
-        "django.core.exceptions.PermissionDenied"
+        "django.core.exceptions.PermissionDenied",
+        "django.conf.settings"
       ],
       "line_count": 52
     },
@@ -919,10 +919,10 @@
         "log_audit_entry"
       ],
       "imports": [
-        "models.AuditEntry",
-        "typing.Any",
+        "typing.Optional",
         "typing.Dict",
-        "typing.Optional"
+        "typing.Any",
+        "models.AuditEntry"
       ],
       "line_count": 26
     },
@@ -933,9 +933,9 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "django.urls.path",
-        "django.urls.include",
         "views.AuditEntryViewSet",
+        "django.urls.include",
+        "django.urls.path",
         "rest_framework.routers.DefaultRouter"
       ],
       "line_count": 10
@@ -950,8 +950,8 @@
       "functions": [],
       "imports": [
         "rest_framework.viewsets",
-        "serializers.AuditEntrySerializer",
         "apps.common.permissions.IsHODOrAdminRole",
+        "serializers.AuditEntrySerializer",
         "models.AuditEntry"
       ],
       "line_count": 11
@@ -974,10 +974,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 37
     },
@@ -997,11 +997,17 @@
       "classes": [
         "CommonConfig"
       ],
-      "functions": [],
+      "functions": [
+        "ensure_cache_table_exists"
+      ],
       "imports": [
+        "django.core.management.call_command",
+        "django.db.connection",
+        "django.conf.settings",
+        "django.db.models.signals.post_migrate",
         "django.apps.AppConfig"
       ],
-      "line_count": 5
+      "line_count": 30
     },
     "backend/apps/common/crypto_backup.py": {
       "path": "backend/apps/common/crypto_backup.py",
@@ -1016,12 +1022,12 @@
         "decrypt_backup_file"
       ],
       "imports": [
-        "cryptography.hazmat.primitives.hashes",
         "cryptography.hazmat.primitives.kdf.pbkdf2.PBKDF2HMAC",
-        "struct",
-        "pathlib.Path",
         "os",
-        "cryptography.hazmat.primitives.ciphers.aead.AESGCM"
+        "pathlib.Path",
+        "cryptography.hazmat.primitives.ciphers.aead.AESGCM",
+        "struct",
+        "cryptography.hazmat.primitives.hashes"
       ],
       "line_count": 215
     },
@@ -1035,12 +1041,12 @@
         "validate_document_content"
       ],
       "imports": [
-        "pathlib.Path",
         "typing.Tuple",
-        "re",
+        "typing.Optional",
         "os",
-        "typing.Set",
-        "typing.Optional"
+        "pathlib.Path",
+        "re",
+        "typing.Set"
       ],
       "line_count": 73
     },
@@ -1053,11 +1059,11 @@
         "custom_exception_handler"
       ],
       "imports": [
+        "django.utils.timezone",
+        "datetime",
         "rest_framework.response.Response",
         "rest_framework.status",
-        "datetime",
-        "rest_framework.views.exception_handler",
-        "django.utils.timezone"
+        "rest_framework.views.exception_handler"
       ],
       "line_count": 56
     },
@@ -1074,9 +1080,9 @@
         "redact_sensitive_dict"
       ],
       "imports": [
-        "time",
         "uuid",
         "threading",
+        "time",
         "logging",
         "typing.Set"
       ],
@@ -1104,8 +1110,8 @@
       ],
       "functions": [],
       "imports": [
-        "rest_framework.pagination.PageNumberPagination",
-        "rest_framework.response.Response"
+        "rest_framework.response.Response",
+        "rest_framework.pagination.PageNumberPagination"
       ],
       "line_count": 18
     },
@@ -1135,8 +1141,8 @@
       ],
       "functions": [],
       "imports": [
-        "rest_framework.throttling.UserRateThrottle",
-        "rest_framework.throttling.AnonRateThrottle"
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle"
       ],
       "line_count": 8
     },
@@ -1156,23 +1162,23 @@
         "custom_server_error_view"
       ],
       "imports": [
-        "drf_spectacular.utils.extend_schema",
-        "drf_spectacular.utils.inline_serializer",
-        "rest_framework.serializers",
-        "time",
-        "rest_framework.response.Response",
-        "apps.notifications.models.NotificationOutbox",
-        "pathlib.Path",
-        "rest_framework.permissions",
-        "json",
-        "rest_framework.status",
-        "django.db.connection",
-        "os",
-        "django.http.JsonResponse",
-        "datetime.timezone",
         "datetime.datetime",
+        "drf_spectacular.utils.extend_schema",
+        "rest_framework.serializers",
+        "os",
         "rest_framework.views.APIView",
-        "django.conf.settings"
+        "pathlib.Path",
+        "time",
+        "django.db.connection",
+        "datetime.timezone",
+        "rest_framework.response.Response",
+        "rest_framework.status",
+        "apps.notifications.models.NotificationOutbox",
+        "rest_framework.permissions",
+        "django.http.JsonResponse",
+        "django.conf.settings",
+        "drf_spectacular.utils.inline_serializer",
+        "json"
       ],
       "line_count": 233
     },
@@ -1206,20 +1212,20 @@
         "prune_old_backups"
       ],
       "imports": [
-        "hashlib",
-        "django.core.management.base.CommandError",
-        "apps.common.crypto_backup.encrypt_backup_file",
-        "time",
-        "shutil",
-        "pathlib.Path",
-        "subprocess",
-        "boto3",
-        "sqlite3",
-        "os",
         "datetime.datetime",
+        "sys",
+        "apps.common.crypto_backup.encrypt_backup_file",
+        "os",
+        "hashlib",
+        "pathlib.Path",
+        "time",
+        "boto3",
+        "shutil",
         "django.core.management.base.BaseCommand",
+        "subprocess",
         "django.conf.settings",
-        "sys"
+        "django.core.management.base.CommandError",
+        "sqlite3"
       ],
       "line_count": 227
     },
@@ -1234,16 +1240,16 @@
         "compute_sha256"
       ],
       "imports": [
-        "hashlib",
-        "django.core.management.base.CommandError",
-        "pathlib.Path",
-        "subprocess",
-        "sqlite3",
+        "sys",
         "os",
-        "apps.common.crypto_backup.decrypt_backup_file",
+        "hashlib",
+        "pathlib.Path",
         "django.core.management.base.BaseCommand",
+        "apps.common.crypto_backup.decrypt_backup_file",
+        "subprocess",
         "django.conf.settings",
-        "sys"
+        "django.core.management.base.CommandError",
+        "sqlite3"
       ],
       "line_count": 159
     },
@@ -1256,15 +1262,15 @@
       ],
       "functions": [],
       "imports": [
-        "time",
+        "datetime.datetime",
         "django.core.management.call_command",
-        "datetime.timedelta",
-        "logging",
         "signal",
         "os",
+        "time",
+        "logging",
         "datetime.timezone",
-        "datetime.datetime",
-        "django.core.management.base.BaseCommand"
+        "django.core.management.base.BaseCommand",
+        "datetime.timedelta"
       ],
       "line_count": 123
     },
@@ -1277,24 +1283,24 @@
       ],
       "functions": [],
       "imports": [
-        "apps.faculty.models.FacultyAssignment",
-        "django.db.transaction",
-        "apps.students.models.Student",
-        "apps.academics.models.Division",
-        "apps.academics.models.Program",
-        "apps.academics.models.Subject",
         "apps.accounts.models.User",
-        "apps.academics.models.Department",
+        "django.utils.timezone",
+        "apps.academics.models.Subject",
+        "apps.rooms.models.Room",
+        "apps.students.models.Student",
         "apps.academics.models.AcademicYear",
         "datetime.time",
-        "apps.rooms.models.Room",
         "apps.academics.models.Semester",
-        "apps.timetable.models.TimetableSlot",
+        "apps.academics.models.Division",
         "datetime.date",
+        "apps.academics.models.Department",
+        "apps.timetable.models.TimetableSlot",
+        "apps.faculty.models.FacultyAssignment",
         "django.core.management.base.BaseCommand",
         "apps.timetable.models.LectureSession",
-        "django.utils.timezone",
-        "django.conf.settings"
+        "django.conf.settings",
+        "django.db.transaction",
+        "apps.academics.models.Program"
       ],
       "line_count": 167
     },
@@ -1316,8 +1322,8 @@
       ],
       "functions": [],
       "imports": [
-        "models.CorrectionRequest",
-        "django.contrib.admin"
+        "django.contrib.admin",
+        "models.CorrectionRequest"
       ],
       "line_count": 8
     },
@@ -1360,9 +1366,9 @@
       ],
       "functions": [],
       "imports": [
-        "models.CorrectionRequest",
+        "apps.attendance.models.AttendanceRecord",
         "rest_framework.serializers",
-        "apps.attendance.models.AttendanceRecord"
+        "models.CorrectionRequest"
       ],
       "line_count": 34
     },
@@ -1377,15 +1383,15 @@
         "review_correction_request"
       ],
       "imports": [
-        "django.db.transaction",
-        "apps.attendance.services.invalidate_student_attendance_cache",
-        "models.CorrectionRequest",
-        "datetime",
-        "apps.notifications.services.evaluate_threshold_for_division",
-        "apps.attendance.models.AttendanceRecord",
-        "apps.audit.services.log_audit_entry",
         "django.utils.timezone",
-        "django.conf.settings"
+        "apps.notifications.services.evaluate_threshold_for_division",
+        "models.CorrectionRequest",
+        "apps.audit.services.log_audit_entry",
+        "apps.attendance.services.invalidate_student_attendance_cache",
+        "datetime",
+        "django.conf.settings",
+        "django.db.transaction",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 180
     },
@@ -1396,12 +1402,12 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "views.ReviewCorrectionView",
+        "django.urls.include",
         "django.urls.path",
+        "views.CorrectionRequestViewSet",
         "views.SubmitCorrectionView",
         "rest_framework.routers.DefaultRouter",
-        "django.urls.include",
-        "views.CorrectionRequestViewSet"
+        "views.ReviewCorrectionView"
       ],
       "line_count": 12
     },
@@ -1417,19 +1423,19 @@
       "functions": [],
       "imports": [
         "rest_framework.viewsets",
+        "services.submit_correction_request",
+        "apps.common.permissions.IsHODOrAdminRole",
         "drf_spectacular.utils.extend_schema",
-        "services.review_correction_request",
+        "models.CorrectionRequest",
+        "serializers.ReviewCorrectionSerializer",
+        "rest_framework.views.APIView",
         "serializers.SubmitCorrectionSerializer",
         "rest_framework.response.Response",
-        "serializers.ReviewCorrectionSerializer",
-        "rest_framework.permissions",
         "rest_framework.status",
-        "models.CorrectionRequest",
-        "apps.common.permissions.IsHODOrAdminRole",
-        "apps.attendance.models.AttendanceRecord",
+        "rest_framework.permissions",
         "serializers.CorrectionRequestSerializer",
-        "services.submit_correction_request",
-        "rest_framework.views.APIView"
+        "services.review_correction_request",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 110
     },
@@ -1451,10 +1457,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 38
     },
@@ -1476,8 +1482,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.contrib.admin",
-        "models.FacultyAssignment"
+        "models.FacultyAssignment",
+        "django.contrib.admin"
       ],
       "line_count": 8
     },
@@ -1518,8 +1524,8 @@
       ],
       "functions": [],
       "imports": [
-        "rest_framework.serializers",
-        "models.FacultyAssignment"
+        "models.FacultyAssignment",
+        "rest_framework.serializers"
       ],
       "line_count": 14
     },
@@ -1530,8 +1536,8 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "django.urls.path",
         "django.urls.include",
+        "django.urls.path",
         "views.FacultyAssignmentViewSet",
         "rest_framework.routers.DefaultRouter"
       ],
@@ -1547,10 +1553,10 @@
       "functions": [],
       "imports": [
         "rest_framework.viewsets",
-        "models.FacultyAssignment",
-        "rest_framework.permissions",
         "apps.common.permissions.IsHODOrAdminRole",
-        "serializers.FacultyAssignmentSerializer"
+        "models.FacultyAssignment",
+        "serializers.FacultyAssignmentSerializer",
+        "rest_framework.permissions"
       ],
       "line_count": 24
     },
@@ -1572,10 +1578,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 35
     },
@@ -1599,8 +1605,8 @@
       "functions": [],
       "imports": [
         "django.contrib.admin",
-        "models.NotificationState",
-        "models.NotificationOutbox"
+        "models.NotificationOutbox",
+        "models.NotificationState"
       ],
       "line_count": 12
     },
@@ -1643,8 +1649,8 @@
       "functions": [],
       "imports": [
         "models.NotificationState",
-        "rest_framework.serializers",
-        "models.NotificationOutbox"
+        "models.NotificationOutbox",
+        "rest_framework.serializers"
       ],
       "line_count": 19
     },
@@ -1663,26 +1669,28 @@
         "process_outbox_queue"
       ],
       "imports": [
-        "django.db.transaction",
+        "os",
+        "django.db.connection",
+        "django.conf.settings",
         "models.NotificationState",
-        "apps.students.models.Student",
+        "django.core.mail.send_mail",
+        "typing.Optional",
+        "smtplib",
+        "django.db.transaction",
+        "apps.academics.models.Subject",
+        "models.NotificationOutbox",
         "apps.academics.models.Division",
         "apps.attendance.services.calculate_student_attendance",
-        "apps.academics.models.Subject",
-        "abc.abstractmethod",
-        "smtplib",
-        "abc.ABC",
-        "logging",
-        "datetime.timedelta",
-        "django.db.connection",
-        "models.NotificationOutbox",
         "django.db.models.Q",
-        "django.core.mail.send_mail",
         "django.utils.timezone",
-        "django.conf.settings",
-        "typing.Optional"
+        "django.core.mail.EmailMessage",
+        "abc.abstractmethod",
+        "apps.students.models.Student",
+        "logging",
+        "abc.ABC",
+        "datetime.timedelta"
       ],
-      "line_count": 204
+      "line_count": 234
     },
     "backend/apps/notifications/sms_provider.py": {
       "path": "backend/apps/notifications/sms_provider.py",
@@ -1697,14 +1705,14 @@
         "format_statutory_75_sms_template"
       ],
       "imports": [
-        "dataclasses.dataclass",
-        "typing.Any",
         "abc.abstractmethod",
-        "abc.ABC",
-        "logging",
-        "re",
+        "typing.Optional",
         "typing.Dict",
-        "typing.Optional"
+        "logging",
+        "abc.ABC",
+        "typing.Any",
+        "re",
+        "dataclasses.dataclass"
       ],
       "line_count": 74
     },
@@ -1715,12 +1723,12 @@
       "classes": [],
       "functions": [],
       "imports": [
+        "views.NotificationOutboxViewSet",
         "views.NotificationStateViewSet",
         "views.ProcessOutboxView",
+        "django.urls.include",
         "django.urls.path",
-        "views.NotificationOutboxViewSet",
-        "rest_framework.routers.DefaultRouter",
-        "django.urls.include"
+        "rest_framework.routers.DefaultRouter"
       ],
       "line_count": 12
     },
@@ -1736,22 +1744,22 @@
       "functions": [],
       "imports": [
         "rest_framework.viewsets",
-        "drf_spectacular.utils.extend_schema",
-        "drf_spectacular.utils.inline_serializer",
-        "models.NotificationState",
-        "rest_framework.serializers",
-        "services.process_outbox_queue",
-        "rest_framework.response.Response",
-        "serializers.NotificationStateSerializer",
-        "rest_framework.permissions",
-        "apps.common.permissions.IsAdminRole",
-        "rest_framework.status",
-        "serializers.NotificationOutboxSerializer",
         "django.db.models",
         "apps.common.permissions.IsHODOrAdminRole",
-        "models.NotificationOutbox",
+        "rest_framework.serializers",
+        "rest_framework.decorators.action",
+        "drf_spectacular.utils.extend_schema",
+        "services.process_outbox_queue",
         "rest_framework.views.APIView",
-        "rest_framework.decorators.action"
+        "models.NotificationOutbox",
+        "serializers.NotificationStateSerializer",
+        "rest_framework.response.Response",
+        "rest_framework.status",
+        "apps.common.permissions.IsAdminRole",
+        "rest_framework.permissions",
+        "serializers.NotificationOutboxSerializer",
+        "drf_spectacular.utils.inline_serializer",
+        "models.NotificationState"
       ],
       "line_count": 62
     },
@@ -1787,16 +1795,16 @@
       ],
       "functions": [],
       "imports": [
-        "time",
-        "json",
         "apps.notifications.services.process_outbox_queue",
-        "logging",
+        "datetime.datetime",
+        "sys",
         "signal",
         "os",
+        "time",
+        "logging",
         "datetime.timezone",
-        "datetime.datetime",
         "django.core.management.base.BaseCommand",
-        "sys"
+        "json"
       ],
       "line_count": 191
     },
@@ -1809,8 +1817,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
+        "django.db.models",
         "django.db.migrations"
       ],
       "line_count": 56
@@ -1824,8 +1832,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
-        "django.db.migrations"
+        "django.db.migrations",
+        "django.db.models"
       ],
       "line_count": 18
     },
@@ -1838,8 +1846,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
-        "django.db.migrations"
+        "django.db.migrations",
+        "django.db.models"
       ],
       "line_count": 18
     },
@@ -1872,11 +1880,11 @@
       "classes": [],
       "functions": [],
       "imports": [
+        "views.DeficiencyReportCSVView",
         "views.MonthlyAttendanceReportCSVView",
         "django.urls.path",
-        "views.MonthlyAttendanceReportPDFView",
-        "views.DeficiencyReportCSVView",
-        "views.MonthlyAttendanceReportDOCXView"
+        "views.MonthlyAttendanceReportDOCXView",
+        "views.MonthlyAttendanceReportPDFView"
       ],
       "line_count": 12
     },
@@ -1895,28 +1903,28 @@
         "build_report_data"
       ],
       "imports": [
+        "builders.pdf_builder.generate_attendance_pdf",
+        "django.http.HttpResponse",
+        "rest_framework.views.APIView",
+        "apps.attendance.models.AttendanceRecord",
+        "builders.csv_builder.stream_attendance_csv",
+        "django.db.models.OuterRef",
+        "builders.docx_builder.generate_attendance_docx",
         "apps.faculty.models.FacultyAssignment",
-        "apps.academics.models.Division",
-        "django.db.models.Count",
         "apps.academics.models.Subject",
         "builders.csv_builder.generate_attendance_csv",
-        "django.db.models.Exists",
-        "rest_framework.views.APIView",
         "drf_spectacular.utils.extend_schema",
-        "rest_framework.response.Response",
-        "rest_framework.permissions",
-        "django.http.HttpResponse",
-        "builders.pdf_builder.generate_attendance_pdf",
-        "rest_framework.status",
-        "apps.attendance.models.AttendanceRecord",
-        "apps.timetable.models.LectureSession",
-        "django.http.StreamingHttpResponse",
-        "builders.docx_builder.generate_attendance_docx",
-        "apps.students.models.Student",
-        "builders.csv_builder.stream_attendance_csv",
-        "django.db.models.Q",
         "apps.timetable.models.TimetableSlot",
-        "django.db.models.OuterRef"
+        "apps.academics.models.Division",
+        "django.db.models.Exists",
+        "django.db.models.Count",
+        "rest_framework.response.Response",
+        "django.http.StreamingHttpResponse",
+        "rest_framework.permissions",
+        "apps.timetable.models.LectureSession",
+        "django.db.models.Q",
+        "apps.students.models.Student",
+        "rest_framework.status"
       ],
       "line_count": 235
     },
@@ -1956,12 +1964,12 @@
         "generate_attendance_docx"
       ],
       "imports": [
-        "docx.shared.Inches",
-        "docx.shared.RGBColor",
         "docx.shared.Pt",
+        "docx.shared.Inches",
+        "docx.enum.table.WD_TABLE_ALIGNMENT",
+        "docx.shared.RGBColor",
         "docx.enum.text.WD_ALIGN_PARAGRAPH",
         "docx",
-        "docx.enum.table.WD_TABLE_ALIGNMENT",
         "io"
       ],
       "line_count": 76
@@ -1975,16 +1983,16 @@
         "generate_attendance_pdf"
       ],
       "imports": [
-        "reportlab.platypus.Spacer",
-        "reportlab.lib.pagesizes.A4",
-        "reportlab.lib.styles.getSampleStyleSheet",
-        "reportlab.platypus.SimpleDocTemplate",
-        "reportlab.lib.colors",
         "reportlab.lib.pagesizes.landscape",
-        "reportlab.platypus.Paragraph",
+        "reportlab.platypus.SimpleDocTemplate",
         "reportlab.platypus.Table",
+        "reportlab.platypus.Spacer",
+        "reportlab.lib.colors",
         "reportlab.platypus.TableStyle",
+        "reportlab.platypus.Paragraph",
         "reportlab.lib.styles.ParagraphStyle",
+        "reportlab.lib.styles.getSampleStyleSheet",
+        "reportlab.lib.pagesizes.A4",
         "io"
       ],
       "line_count": 103
@@ -2039,8 +2047,8 @@
       ],
       "functions": [],
       "imports": [
-        "models.Room",
-        "rest_framework.serializers"
+        "rest_framework.serializers",
+        "models.Room"
       ],
       "line_count": 7
     },
@@ -2051,9 +2059,9 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "django.urls.path",
-        "django.urls.include",
         "views.RoomViewSet",
+        "django.urls.include",
+        "django.urls.path",
         "rest_framework.routers.DefaultRouter"
       ],
       "line_count": 10
@@ -2068,11 +2076,11 @@
       "functions": [],
       "imports": [
         "rest_framework.viewsets",
-        "rest_framework.permissions",
-        "apps.academics.views.MasterDataCacheHeaderMixin",
         "apps.common.permissions.IsHODOrAdminRole",
+        "models.Room",
+        "apps.academics.views.MasterDataCacheHeaderMixin",
         "serializers.RoomSerializer",
-        "models.Room"
+        "rest_framework.permissions"
       ],
       "line_count": 16
     },
@@ -2094,8 +2102,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
-        "django.db.migrations"
+        "django.db.migrations",
+        "django.db.models"
       ],
       "line_count": 31
     },
@@ -2181,21 +2189,21 @@
         "parse_student_file"
       ],
       "imports": [
-        "django.db.transaction",
-        "openpyxl",
         "models.DivisionEnrollment",
-        "apps.academics.models.Division",
-        "typing.List",
-        "models.StudentImportLog",
-        "django.utils.timezone",
-        "typing.Any",
-        "datetime",
-        "models.Student",
-        "django.core.exceptions.ValidationError",
-        "csv",
         "django.core.validators.validate_email",
+        "django.utils.timezone",
+        "django.core.exceptions.ValidationError",
+        "openpyxl",
+        "typing.Dict",
+        "datetime",
+        "apps.academics.models.Division",
+        "csv",
+        "typing.Any",
+        "models.StudentImportLog",
+        "typing.List",
+        "django.db.transaction",
         "io",
-        "typing.Dict"
+        "models.Student"
       ],
       "line_count": 314
     },
@@ -2206,12 +2214,12 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "views.StudentViewSet",
-        "django.urls.path",
+        "views.StudentImportLogViewSet",
         "views.StudentImportView",
-        "rest_framework.routers.DefaultRouter",
         "django.urls.include",
-        "views.StudentImportLogViewSet"
+        "django.urls.path",
+        "views.StudentViewSet",
+        "rest_framework.routers.DefaultRouter"
       ],
       "line_count": 12
     },
@@ -2226,26 +2234,26 @@
       ],
       "functions": [],
       "imports": [
-        "apps.faculty.models.FacultyAssignment",
-        "serializers.StudentImportLogSerializer",
-        "serializers.StudentImportSerializer",
         "rest_framework.views.APIView",
-        "drf_spectacular.utils.extend_schema",
-        "rest_framework.response.Response",
-        "rest_framework.permissions",
-        "models.StudentImportLog",
+        "models.Student",
+        "services.parse_student_file",
         "apps.common.permissions.IsAdminRole",
-        "rest_framework.status",
-        "serializers.ClassroomStudentSerializer",
+        "apps.faculty.models.FacultyAssignment",
+        "models.StudentImportLog",
+        "apps.common.permissions.IsHODOrAdminRole",
+        "drf_spectacular.utils.extend_schema",
+        "apps.timetable.models.TimetableSlot",
+        "rest_framework.response.Response",
+        "rest_framework.parsers.MultiPartParser",
+        "serializers.StudentImportSerializer",
+        "rest_framework.permissions",
         "apps.timetable.models.LectureSession",
         "rest_framework.viewsets",
-        "serializers.AdminStudentSerializer",
-        "apps.common.permissions.IsHODOrAdminRole",
-        "models.Student",
+        "serializers.StudentImportLogSerializer",
         "rest_framework.parsers.FormParser",
-        "apps.timetable.models.TimetableSlot",
-        "rest_framework.parsers.MultiPartParser",
-        "services.parse_student_file"
+        "serializers.AdminStudentSerializer",
+        "rest_framework.status",
+        "serializers.ClassroomStudentSerializer"
       ],
       "line_count": 94
     },
@@ -2267,10 +2275,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 54
     },
@@ -2283,8 +2291,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
-        "django.db.migrations"
+        "django.db.migrations",
+        "django.db.models"
       ],
       "line_count": 18
     },
@@ -2297,8 +2305,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
+        "django.db.models",
         "django.db.migrations"
       ],
       "line_count": 32
@@ -2334,10 +2342,10 @@
       ],
       "functions": [],
       "imports": [
+        "uuid",
         "django.db.models",
         "apps.common.models.TimeStampedModel",
-        "django.conf.settings",
-        "uuid"
+        "django.conf.settings"
       ],
       "line_count": 29
     },
@@ -2350,9 +2358,9 @@
       ],
       "functions": [],
       "imports": [
-        "apps.attendance.serializers.AttendanceRecordItemSerializer",
+        "uuid",
         "rest_framework.serializers",
-        "uuid"
+        "apps.attendance.serializers.AttendanceRecordItemSerializer"
       ],
       "line_count": 16
     },
@@ -2368,22 +2376,22 @@
         "process_offline_sync"
       ],
       "imports": [
-        "hashlib",
-        "django.db.transaction",
+        "models.SyncIdempotencyLog",
+        "django.utils.timezone",
         "apps.attendance.models.AttendanceSessionState",
-        "typing.List",
+        "apps.timetable.models.LectureTopic",
+        "typing.Optional",
         "uuid",
+        "typing.Dict",
+        "hashlib",
+        "apps.audit.services.log_audit_entry",
         "django.db.IntegrityError",
         "typing.Any",
-        "json",
-        "models.SyncIdempotencyLog",
-        "apps.attendance.services.record_roster_attendance",
-        "apps.audit.services.log_audit_entry",
         "apps.timetable.models.LectureSession",
-        "django.utils.timezone",
-        "apps.timetable.models.LectureTopic",
-        "typing.Dict",
-        "typing.Optional"
+        "typing.List",
+        "django.db.transaction",
+        "apps.attendance.services.record_roster_attendance",
+        "json"
       ],
       "line_count": 190
     },
@@ -2394,8 +2402,8 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "django.urls.path",
-        "views.OfflineSyncAttendanceView"
+        "views.OfflineSyncAttendanceView",
+        "django.urls.path"
       ],
       "line_count": 6
     },
@@ -2408,14 +2416,14 @@
       ],
       "functions": [],
       "imports": [
-        "drf_spectacular.utils.extend_schema",
         "services.process_offline_sync",
-        "rest_framework.response.Response",
-        "services.SyncConflictError",
-        "rest_framework.permissions",
-        "rest_framework.status",
+        "drf_spectacular.utils.extend_schema",
+        "rest_framework.views.APIView",
         "serializers.OfflineSyncPayloadSerializer",
-        "rest_framework.views.APIView"
+        "rest_framework.response.Response",
+        "rest_framework.status",
+        "rest_framework.permissions",
+        "services.SyncConflictError"
       ],
       "line_count": 51
     },
@@ -2437,11 +2445,11 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.migrations",
-        "uuid",
         "django.db.models",
+        "uuid",
         "django.db.models.deletion",
-        "django.conf.settings"
+        "django.conf.settings",
+        "django.db.migrations"
       ],
       "line_count": 34
     },
@@ -2465,10 +2473,10 @@
       ],
       "functions": [],
       "imports": [
-        "models.LectureSession",
-        "django.contrib.admin",
         "models.LectureTopic",
-        "models.TimetableSlot"
+        "django.contrib.admin",
+        "models.TimetableSlot",
+        "models.LectureSession"
       ],
       "line_count": 17
     },
@@ -2496,16 +2504,16 @@
         "lock_slot_schedule"
       ],
       "imports": [
-        "hashlib",
-        "django.db.transaction",
-        "collections.defaultdict",
-        "typing.List",
-        "typing.Any",
-        "threading",
         "contextlib.contextmanager",
-        "django.db.connection",
+        "typing.Optional",
+        "hashlib",
+        "threading",
         "datetime.date",
-        "typing.Optional"
+        "django.db.connection",
+        "django.db.transaction",
+        "typing.Any",
+        "typing.List",
+        "collections.defaultdict"
       ],
       "line_count": 140
     },
@@ -2520,12 +2528,12 @@
       ],
       "functions": [],
       "imports": [
-        "services.find_slot_conflicts",
         "django.db.models",
         "django.core.exceptions.ValidationError",
         "services.find_timetable_conflicts",
         "apps.common.models.TimeStampedModel",
-        "django.conf.settings"
+        "django.conf.settings",
+        "services.find_slot_conflicts"
       ],
       "line_count": 212
     },
@@ -2542,13 +2550,13 @@
       ],
       "functions": [],
       "imports": [
+        "drf_spectacular.utils.extend_schema_field",
         "rest_framework.serializers",
+        "models.TimetableSlot",
+        "services.find_timetable_conflicts",
         "models.LectureTopic",
         "services.find_slot_conflicts",
-        "models.LectureSession",
-        "services.find_timetable_conflicts",
-        "models.TimetableSlot",
-        "drf_spectacular.utils.extend_schema_field"
+        "models.LectureSession"
       ],
       "line_count": 115
     },
@@ -2564,17 +2572,17 @@
         "reschedule_lecture_session"
       ],
       "imports": [
-        "django.db.transaction",
+        "django.utils.timezone",
         "models.TimetableSlot",
-        "typing.List",
-        "typing.Any",
-        "concurrency.lock_session_schedule",
-        "models.LectureSession",
+        "typing.Optional",
+        "typing.Dict",
         "datetime.time",
         "datetime.date",
-        "django.utils.timezone",
-        "typing.Dict",
-        "typing.Optional"
+        "concurrency.lock_session_schedule",
+        "typing.Any",
+        "typing.List",
+        "django.db.transaction",
+        "models.LectureSession"
       ],
       "line_count": 179
     },
@@ -2586,10 +2594,10 @@
       "functions": [],
       "imports": [
         "views.TimetableSlotViewSet",
+        "django.urls.include",
         "django.urls.path",
-        "views.LectureSessionViewSet",
         "rest_framework.routers.DefaultRouter",
-        "django.urls.include"
+        "views.LectureSessionViewSet"
       ],
       "line_count": 11
     },
@@ -2603,30 +2611,30 @@
       ],
       "functions": [],
       "imports": [
+        "rest_framework.decorators.action",
+        "apps.common.permissions.IsFacultyOrHODOrAdminRole",
         "models.LectureTopic",
         "serializers.TimetableSlotSerializer",
-        "drf_spectacular.utils.extend_schema",
+        "serializers.RescheduleSessionSerializer",
+        "services.reschedule_lecture_session",
+        "models.LectureSession",
+        "models.TimetableSlot",
+        "rest_framework.serializers",
+        "services.cancel_lecture_session",
         "concurrency.lock_slot_schedule",
+        "serializers.LectureTopicSerializer",
+        "django.db.transaction",
+        "services.find_slot_conflicts",
+        "apps.common.permissions.IsHODOrAdminRole",
+        "drf_spectacular.utils.extend_schema",
+        "services.find_timetable_conflicts",
         "rest_framework.response.Response",
         "rest_framework.permissions",
-        "concurrency.lock_session_schedule",
-        "serializers.RescheduleSessionSerializer",
-        "apps.common.permissions.IsFacultyOrHODOrAdminRole",
-        "serializers.CancelSessionSerializer",
-        "services.find_timetable_conflicts",
-        "models.TimetableSlot",
-        "django.db.transaction",
-        "rest_framework.serializers",
         "serializers.LectureSessionSerializer",
-        "serializers.LectureTopicSerializer",
-        "rest_framework.status",
-        "services.find_slot_conflicts",
-        "models.LectureSession",
-        "services.cancel_lecture_session",
         "rest_framework.viewsets",
-        "services.reschedule_lecture_session",
-        "apps.common.permissions.IsHODOrAdminRole",
-        "rest_framework.decorators.action"
+        "concurrency.lock_session_schedule",
+        "rest_framework.status",
+        "serializers.CancelSessionSerializer"
       ],
       "line_count": 302
     },
@@ -2648,15 +2656,15 @@
       ],
       "functions": [],
       "imports": [
-        "django.core.management.base.CommandError",
-        "apps.timetable.concurrency.lock_session_schedule",
-        "datetime.timedelta",
-        "apps.academics.models.AcademicYear",
         "datetime.datetime",
+        "apps.timetable.concurrency.lock_session_schedule",
+        "apps.academics.models.AcademicYear",
         "apps.timetable.models.TimetableSlot",
         "datetime.date",
         "django.core.management.base.BaseCommand",
-        "apps.timetable.models.LectureSession"
+        "apps.timetable.models.LectureSession",
+        "datetime.timedelta",
+        "django.core.management.base.CommandError"
       ],
       "line_count": 169
     },
@@ -2669,10 +2677,10 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
         "django.db.models.deletion",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.db.models",
+        "django.db.migrations",
+        "django.conf.settings"
       ],
       "line_count": 92
     },
@@ -2685,8 +2693,8 @@
       ],
       "functions": [],
       "imports": [
-        "django.db.models",
-        "django.db.migrations"
+        "django.db.migrations",
+        "django.db.models"
       ],
       "line_count": 23
     },
@@ -2699,9 +2707,9 @@
       ],
       "functions": [],
       "imports": [
+        "django.db.migrations",
         "django.db.models",
-        "django.conf.settings",
-        "django.db.migrations"
+        "django.conf.settings"
       ],
       "line_count": 33
     },
@@ -2721,10 +2729,10 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "pathlib.Path",
+        "django.core.asgi.get_asgi_application",
         "os",
         "sys",
-        "django.core.asgi.get_asgi_application"
+        "pathlib.Path"
       ],
       "line_count": 12
     },
@@ -2735,12 +2743,12 @@
       "classes": [],
       "functions": [],
       "imports": [
+        "os",
         "dotenv.load_dotenv",
         "pathlib.Path",
-        "os",
         "urllib.parse"
       ],
-      "line_count": 304
+      "line_count": 305
     },
     "backend/config/urls.py": {
       "path": "backend/config/urls.py",
@@ -2749,14 +2757,14 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "apps.common.views.HealthCheckView",
-        "drf_spectacular.views.SpectacularRedocView",
-        "drf_spectacular.views.SpectacularAPIView",
-        "django.urls.path",
         "django.contrib.admin",
+        "apps.common.views.HealthCheckView",
         "apps.common.views.MetricsView",
+        "drf_spectacular.views.SpectacularAPIView",
         "drf_spectacular.views.SpectacularSwaggerView",
-        "django.urls.include"
+        "drf_spectacular.views.SpectacularRedocView",
+        "django.urls.include",
+        "django.urls.path"
       ],
       "line_count": 40
     },
@@ -2767,10 +2775,10 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "pathlib.Path",
         "os",
+        "sys",
         "django.core.wsgi.get_wsgi_application",
-        "sys"
+        "pathlib.Path"
       ],
       "line_count": 12
     },
@@ -2805,21 +2813,21 @@
         "academic_setup"
       ],
       "imports": [
-        "apps.students.models.Student",
-        "apps.academics.models.Division",
-        "apps.academics.models.Program",
-        "apps.academics.models.Subject",
-        "rest_framework.test.APIClient",
-        "pytest",
         "apps.accounts.models.User",
-        "apps.academics.models.Department",
-        "apps.academics.models.AcademicYear",
-        "django.core.cache.cache",
-        "datetime.time",
-        "apps.accounts.models.UserToken",
+        "rest_framework.test.APIClient",
+        "apps.academics.models.Subject",
         "apps.rooms.models.Room",
+        "apps.students.models.Student",
+        "apps.academics.models.AcademicYear",
+        "datetime.time",
         "apps.academics.models.Semester",
-        "datetime.date"
+        "apps.academics.models.Division",
+        "datetime.date",
+        "apps.academics.models.Department",
+        "apps.accounts.models.UserToken",
+        "django.core.cache.cache",
+        "pytest",
+        "apps.academics.models.Program"
       ],
       "line_count": 125
     },
@@ -2839,22 +2847,22 @@
         "test_rollover_idempotent_repeated_execution"
       ],
       "imports": [
-        "django.core.management.CommandError",
-        "apps.academics.models.Division",
-        "apps.students.models.Student",
-        "django.core.management.call_command",
-        "apps.academics.models.Subject",
-        "pytest",
-        "json",
         "apps.accounts.models.User",
-        "apps.academics.models.Department",
-        "datetime",
-        "io.StringIO",
+        "django.core.management.call_command",
         "apps.rooms.models.Room",
-        "apps.academics.models.Semester",
-        "apps.attendance.models.AttendanceRecord",
+        "apps.students.models.Student",
+        "datetime",
         "apps.academics.models.AcademicYear",
-        "apps.timetable.models.LectureSession"
+        "io.StringIO",
+        "django.core.management.CommandError",
+        "apps.academics.models.Department",
+        "apps.academics.models.Semester",
+        "apps.academics.models.Division",
+        "apps.timetable.models.LectureSession",
+        "pytest",
+        "apps.academics.models.Subject",
+        "json",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 230
     },
@@ -2869,17 +2877,17 @@
         "auth_client"
       ],
       "imports": [
+        "apps.accounts.models.User",
+        "django.test.Client",
+        "django.urls.reverse",
+        "apps.academics.models.Semester",
         "apps.academics.models.Division",
+        "apps.academics.models.Department",
+        "rest_framework.status",
+        "apps.timetable.models.LectureSession",
         "pytest",
         "json",
-        "rest_framework.status",
-        "apps.academics.models.Department",
-        "django.test.Client",
-        "apps.academics.models.Semester",
-        "apps.attendance.models.AttendanceRecord",
-        "apps.accounts.models.User",
-        "apps.timetable.models.LectureSession",
-        "django.urls.reverse"
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 134
     },
@@ -2906,20 +2914,20 @@
         "test_historical_data_preservation_and_deletion_protection"
       ],
       "imports": [
-        "apps.attendance.models.AttendanceSessionState",
-        "apps.students.models.Student",
-        "apps.academics.models.Division",
         "apps.attendance.services.calculate_student_attendance",
-        "pytest",
         "rest_framework.test.APIClient",
+        "apps.students.models.Student",
         "datetime.time",
-        "apps.accounts.models.UserToken",
-        "django.db.models.ProtectedError",
-        "apps.attendance.models.AttendanceRecord",
-        "apps.attendance.services.record_roster_attendance",
         "apps.timetable.models.TimetableSlot",
+        "apps.academics.models.Division",
         "datetime.date",
-        "apps.timetable.models.LectureSession"
+        "apps.accounts.models.UserToken",
+        "apps.timetable.models.LectureSession",
+        "django.db.models.ProtectedError",
+        "pytest",
+        "apps.attendance.models.AttendanceSessionState",
+        "apps.attendance.services.record_roster_attendance",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 478
     },
@@ -2933,14 +2941,14 @@
         "test_primary_attendance_marking_emits_immutable_audit_entry"
       ],
       "imports": [
-        "pytest",
         "apps.audit.models.AuditEntry",
         "django.core.exceptions.PermissionDenied",
-        "datetime.time",
         "apps.audit.services.log_audit_entry",
-        "apps.attendance.services.record_roster_attendance",
+        "datetime.time",
         "datetime.date",
-        "apps.timetable.models.LectureSession"
+        "apps.timetable.models.LectureSession",
+        "pytest",
+        "apps.attendance.services.record_roster_attendance"
       ],
       "line_count": 72
     },
@@ -2966,18 +2974,20 @@
         "test_cookie_csrf_protection_on_state_modifying_requests"
       ],
       "imports": [
-        "apps.accounts.models.EmailOTP",
-        "apps.accounts.models.OTPRateLimit",
-        "apps.accounts.views.get_client_ip",
-        "django.core.management.call_command",
-        "pytest",
+        "django.utils.timezone",
         "rest_framework.test.APIClient",
-        "datetime.timedelta",
-        "apps.accounts.models.UserToken",
+        "django.core.management.call_command",
         "io.StringIO",
-        "django.utils.timezone"
+        "apps.accounts.models.EmailOTP",
+        "apps.accounts.models.UserToken",
+        "apps.accounts.models.OTPRateLimit",
+        "django.middleware.csrf._get_new_csrf_string",
+        "apps.accounts.views.get_client_ip",
+        "datetime.timedelta",
+        "pytest",
+        "django.middleware.csrf._mask_cipher_secret"
       ],
-      "line_count": 272
+      "line_count": 293
     },
     "backend/tests/test_backup_restore.py": {
       "path": "backend/tests/test_backup_restore.py",
@@ -2988,12 +2998,12 @@
         "test_backup_and_restore_checksum_validation"
       ],
       "imports": [
-        "tempfile",
+        "os",
         "hashlib",
-        "pytest",
+        "tempfile",
         "subprocess",
-        "sqlite3",
-        "os"
+        "pytest",
+        "sqlite3"
       ],
       "line_count": 63
     },
@@ -3008,26 +3018,29 @@
         "test_encrypted_backup_and_restore_roundtrip",
         "test_crypto_backup_v2_streaming_and_legacy_v1_compatibility",
         "test_backup_retention_pruning_and_offsite_sync",
-        "test_run_backup_schedule_run_once"
+        "test_run_backup_schedule_run_once",
+        "test_bounded_memory_encryption_and_decryption_large_payload",
+        "test_encrypted_backup_and_full_isolated_database_restoration"
       ],
       "imports": [
-        "django.core.management.base.CommandError",
-        "apps.common.crypto_backup.V1_NONCE_SIZE",
         "apps.common.crypto_backup.encrypt_backup_file",
-        "apps.common.crypto_backup.derive_key",
-        "time",
         "django.core.management.call_command",
-        "pathlib.Path",
-        "pytest",
         "apps.common.crypto_backup.SALT_SIZE",
-        "sqlite3",
         "os",
-        "apps.common.crypto_backup.decrypt_backup_file",
         "apps.common.crypto_backup.CHUNK_SIZE",
+        "pathlib.Path",
+        "time",
+        "tracemalloc",
+        "apps.common.crypto_backup.derive_key",
+        "django.conf.settings",
+        "apps.common.crypto_backup.decrypt_backup_file",
+        "django.core.management.base.CommandError",
+        "pytest",
         "cryptography.hazmat.primitives.ciphers.aead.AESGCM",
-        "django.conf.settings"
+        "apps.common.crypto_backup.V1_NONCE_SIZE",
+        "sqlite3"
       ],
-      "line_count": 375
+      "line_count": 522
     },
     "backend/tests/test_browser_acceptance.py": {
       "path": "backend/tests/test_browser_acceptance.py",
@@ -3051,13 +3064,13 @@
         "test_browser_mobile_and_tablet_responsive_attendance_workflow"
       ],
       "imports": [
-        "pytest",
-        "pathlib",
-        "json",
-        "threading",
         "os",
+        "threading",
+        "pathlib",
+        "http.server",
         "playwright.sync_api.sync_playwright",
-        "http.server"
+        "pytest",
+        "json"
       ],
       "line_count": 863
     },
@@ -3085,22 +3098,22 @@
         "test_division_enrollment_history_scopes_denominators"
       ],
       "imports": [
-        "apps.reports.views.build_report_data",
-        "apps.students.models.Student",
-        "apps.academics.models.Division",
         "apps.attendance.services.calculate_student_attendance",
-        "apps.notifications.models.NotificationOutbox",
+        "apps.corrections.services.review_correction_request",
+        "apps.notifications.services.evaluate_threshold_for_division",
         "apps.corrections.services.submit_correction_request",
+        "apps.students.services.enroll_student_in_division",
+        "apps.students.models.Student",
+        "datetime.time",
+        "apps.academics.models.Division",
+        "datetime.date",
+        "apps.notifications.models.NotificationOutbox",
+        "apps.timetable.models.LectureSession",
+        "apps.students.models.DivisionEnrollment",
         "pytest",
         "apps.notifications.models.NotificationState",
-        "datetime.time",
-        "apps.students.services.enroll_student_in_division",
-        "apps.notifications.services.evaluate_threshold_for_division",
-        "apps.attendance.models.AttendanceRecord",
-        "apps.students.models.DivisionEnrollment",
-        "datetime.date",
-        "apps.timetable.models.LectureSession",
-        "apps.corrections.services.review_correction_request"
+        "apps.reports.views.build_report_data",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 861
     },
@@ -3119,22 +3132,22 @@
         "test_openapi_schema_generation_and_validation"
       ],
       "imports": [
-        "scripts.codebase.model.RiskLevel",
-        "scripts.codebase.validate.check_protected_database",
-        "scripts.codebase.validate.check_graph_and_index_integrity",
-        "pathlib.Path",
-        "pytest",
-        "json",
-        "scripts.codebase.impact.ShotgunImpactAnalyzer",
-        "django.core.management.call_command",
-        "scripts.codebase.validate.check_benchmark_impact_scenarios",
-        "scripts.codebase.model.CodebaseGraph",
-        "io.StringIO",
-        "scripts.codebase.knowledge_graph.build_knowledge_graph",
-        "scripts.codebase.indexer.CodebaseIndexer",
-        "scripts.codebase.model.EntityType",
+        "sys",
         "scripts.codebase.validate.check_secret_exclusion",
-        "sys"
+        "scripts.codebase.validate.check_graph_and_index_integrity",
+        "django.core.management.call_command",
+        "scripts.codebase.indexer.CodebaseIndexer",
+        "scripts.codebase.knowledge_graph.build_knowledge_graph",
+        "pathlib.Path",
+        "scripts.codebase.model.EntityType",
+        "io.StringIO",
+        "scripts.codebase.validate.check_benchmark_impact_scenarios",
+        "scripts.codebase.model.RiskLevel",
+        "scripts.codebase.model.CodebaseGraph",
+        "scripts.codebase.validate.check_protected_database",
+        "pytest",
+        "scripts.codebase.impact.ShotgunImpactAnalyzer",
+        "json"
       ],
       "line_count": 117
     },
@@ -3154,19 +3167,19 @@
         "test_faculty_correction_weekend_awareness"
       ],
       "imports": [
-        "time",
-        "apps.corrections.services.submit_correction_request",
-        "pytest",
-        "apps.corrections.services.calculate_working_hours_elapsed",
+        "django.utils.timezone",
+        "apps.corrections.services.review_correction_request",
         "apps.audit.models.AuditEntry",
-        "datetime.timedelta",
+        "apps.corrections.services.submit_correction_request",
         "datetime",
         "datetime.time",
-        "apps.attendance.models.AttendanceRecord",
+        "time",
         "datetime.date",
         "apps.timetable.models.LectureSession",
-        "django.utils.timezone",
-        "apps.corrections.services.review_correction_request"
+        "datetime.timedelta",
+        "pytest",
+        "apps.corrections.services.calculate_working_hours_elapsed",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 201
     },
@@ -3179,22 +3192,22 @@
         "test_full_attendance_lifecycle_e2e"
       ],
       "imports": [
-        "apps.attendance.models.AttendanceSessionState",
-        "apps.accounts.models.EmailOTP",
-        "uuid",
-        "apps.synchronization.services.SyncConflictError",
-        "pytest",
-        "rest_framework.test.APIClient",
-        "apps.audit.models.AuditEntry",
-        "apps.corrections.models.CorrectionRequest",
-        "datetime.timedelta",
-        "apps.synchronization.services.process_offline_sync",
-        "datetime.time",
-        "apps.accounts.models.UserToken",
-        "apps.attendance.models.AttendanceRecord",
         "apps.accounts.models.User",
+        "django.utils.timezone",
+        "rest_framework.test.APIClient",
+        "apps.corrections.models.CorrectionRequest",
+        "apps.audit.models.AuditEntry",
+        "apps.synchronization.services.SyncConflictError",
+        "uuid",
+        "datetime.time",
+        "apps.accounts.models.EmailOTP",
+        "apps.synchronization.services.process_offline_sync",
+        "apps.accounts.models.UserToken",
         "apps.timetable.models.LectureSession",
-        "django.utils.timezone"
+        "datetime.timedelta",
+        "pytest",
+        "apps.attendance.models.AttendanceSessionState",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 232
     },
@@ -3211,12 +3224,12 @@
         "test_smtp_send_email_handles_failure"
       ],
       "imports": [
-        "apps.notifications.services.SMTPEmailProvider",
-        "unittest.mock.patch",
-        "pytest",
         "apps.notifications.services.ConsoleEmailProvider",
+        "unittest.mock.patch",
         "apps.notifications.services.get_email_service",
-        "django.conf.settings"
+        "apps.notifications.services.SMTPEmailProvider",
+        "django.conf.settings",
+        "pytest"
       ],
       "line_count": 84
     },
@@ -3230,9 +3243,9 @@
         "test_health_check_endpoint_db_failure"
       ],
       "imports": [
-        "unittest.mock.patch",
-        "rest_framework.test.APIClient",
         "pytest",
+        "rest_framework.test.APIClient",
+        "unittest.mock.patch",
         "rest_framework.status"
       ],
       "line_count": 35
@@ -3246,17 +3259,17 @@
         "test_real_browser_to_django_live_workflow"
       ],
       "imports": [
+        "apps.accounts.models.User",
+        "django.utils.timezone",
+        "os",
         "apps.accounts.models.EmailOTP",
+        "apps.timetable.models.LectureSession",
+        "playwright.sync_api.sync_playwright",
         "pytest",
         "json",
-        "os",
-        "apps.timetable.models.LectureSession",
-        "apps.attendance.models.AttendanceRecord",
-        "apps.accounts.models.User",
-        "playwright.sync_api.sync_playwright",
-        "django.utils.timezone"
+        "apps.attendance.models.AttendanceRecord"
       ],
-      "line_count": 126
+      "line_count": 147
     },
     "backend/tests/test_logging.py": {
       "path": "backend/tests/test_logging.py",
@@ -3268,8 +3281,8 @@
         "test_correlation_id_middleware_attachment"
       ],
       "imports": [
-        "pytest",
         "apps.common.logging_middleware.get_current_correlation_id",
+        "pytest",
         "apps.common.logging_middleware.redact_sensitive_dict"
       ],
       "line_count": 52
@@ -3285,29 +3298,34 @@
         "test_notification_dead_letter_queue_and_endpoint",
         "test_run_notification_worker_daemon_bounded_run",
         "test_notification_worker_heartbeat_and_health_probe",
-        "test_outbox_processing_lease_claiming_and_recovery"
+        "test_outbox_processing_lease_claiming_and_recovery",
+        "test_staging_recipient_override_and_credential_sanitization",
+        "test_concurrent_workers_claim_isolation"
       ],
       "imports": [
+        "apps.notifications.services.process_outbox_queue",
+        "os",
+        "datetime.time",
+        "django.conf.settings",
+        "apps.attendance.models.AttendanceRecord",
+        "apps.notifications.services.evaluate_threshold_for_division",
+        "datetime",
+        "smtplib",
+        "django.core.mail",
+        "apps.notifications.models.NotificationState",
+        "django.core.management.call_command",
         "time",
         "apps.notifications.models.NotificationOutbox",
-        "apps.notifications.models.NotificationState",
-        "pytest",
-        "django.core.management.call_command",
         "apps.notifications.services.SMTPEmailProvider",
-        "json",
-        "apps.notifications.services.process_outbox_queue",
-        "datetime",
-        "logging",
-        "datetime.time",
-        "io.StringIO",
-        "apps.notifications.services.evaluate_threshold_for_division",
-        "apps.attendance.models.AttendanceRecord",
-        "os",
-        "datetime.date",
         "apps.timetable.models.LectureSession",
-        "django.utils.timezone"
+        "pytest",
+        "django.utils.timezone",
+        "io.StringIO",
+        "datetime.date",
+        "logging",
+        "json"
       ],
-      "line_count": 316
+      "line_count": 408
     },
     "backend/tests/test_offline_sync.py": {
       "path": "backend/tests/test_offline_sync.py",
@@ -3329,20 +3347,20 @@
         "test_offline_sync_partial_sync_batch_independence"
       ],
       "imports": [
-        "apps.attendance.models.AttendanceSessionState",
-        "apps.synchronization.models.SyncIdempotencyLog",
-        "uuid",
-        "apps.synchronization.services.SyncConflictError",
-        "pytest",
         "apps.accounts.models.User",
-        "apps.timetable.services.cancel_lecture_session",
-        "apps.synchronization.services.process_offline_sync",
-        "datetime.time",
-        "apps.attendance.models.AttendanceRecord",
-        "datetime.date",
-        "apps.timetable.models.LectureSession",
+        "apps.synchronization.services.SyncConflictError",
         "apps.timetable.models.LectureTopic",
-        "django.db.IntegrityError"
+        "uuid",
+        "datetime.time",
+        "datetime.date",
+        "django.db.IntegrityError",
+        "apps.synchronization.services.process_offline_sync",
+        "apps.timetable.services.cancel_lecture_session",
+        "apps.timetable.models.LectureSession",
+        "apps.synchronization.models.SyncIdempotencyLog",
+        "pytest",
+        "apps.attendance.models.AttendanceSessionState",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 394
     },
@@ -3357,12 +3375,12 @@
         "test_sms_provider_dlt_template_and_dispatch"
       ],
       "imports": [
-        "apps.notifications.sms_provider.format_statutory_75_sms_template",
         "apps.accounts.sso_provider.MockSSOProvider",
-        "pytest",
         "apps.notifications.sms_provider.MockSMSProvider",
-        "apps.common.document_validation.validate_document_content",
-        "apps.common.document_validation.sanitize_upload_filename"
+        "apps.common.document_validation.sanitize_upload_filename",
+        "apps.notifications.sms_provider.format_statutory_75_sms_template",
+        "pytest",
+        "apps.common.document_validation.validate_document_content"
       ],
       "line_count": 91
     },
@@ -3377,38 +3395,43 @@
         "test_perf_01_attendance_calculation_caching_and_invalidation",
         "test_perf_02_master_data_cache_control_headers",
         "test_perf_01_cross_worker_shared_cache_consistency",
-        "test_metrics_endpoint_access_and_payload"
+        "test_metrics_endpoint_access_and_payload",
+        "test_cache_failure_safety_and_graceful_degradation",
+        "test_post_migrate_ensures_cache_table_reproducibly"
       ],
       "imports": [
-        "apps.attendance.models.AttendanceSessionState",
-        "apps.students.services.parse_student_file",
-        "apps.academics.models.Division",
-        "apps.attendance.services.calculate_student_attendance",
-        "apps.academics.models.Subject",
-        "django.core.management.call_command",
-        "apps.students.models.DivisionEnrollment",
-        "django.utils.timezone",
-        "io",
         "apps.attendance.services.invalidate_student_attendance_cache",
-        "pytest",
-        "django.core.cache.cache",
         "django.db.connection",
-        "apps.academics.models.Semester",
+        "django.core.cache.backends.db.DatabaseCache",
+        "django.conf.settings",
+        "rest_framework.test.APIClient",
+        "apps.attendance.models.AttendanceRecord",
         "apps.accounts.models.User",
         "apps.corrections.services.review_correction_request",
-        "rest_framework.test.APIClient",
-        "apps.rooms.models.Room",
-        "apps.attendance.models.AttendanceRecord",
+        "datetime",
+        "apps.academics.models.Semester",
+        "apps.students.services.parse_student_file",
+        "django.core.cache.cache",
+        "apps.students.models.DivisionEnrollment",
         "apps.attendance.services.record_roster_attendance",
-        "apps.timetable.models.LectureSession",
-        "apps.students.models.Student",
-        "apps.academics.models.Program",
-        "apps.corrections.services.submit_correction_request",
+        "apps.academics.models.Subject",
+        "io",
+        "django.core.management.call_command",
+        "apps.rooms.models.Room",
+        "apps.academics.models.Division",
         "apps.academics.models.Department",
-        "django.core.cache.backends.db.DatabaseCache",
-        "apps.academics.models.AcademicYear"
+        "apps.timetable.models.LectureSession",
+        "pytest",
+        "apps.attendance.models.AttendanceSessionState",
+        "apps.attendance.services.calculate_student_attendance",
+        "django.utils.timezone",
+        "apps.common.apps.ensure_cache_table_exists",
+        "apps.corrections.services.submit_correction_request",
+        "apps.students.models.Student",
+        "apps.academics.models.AcademicYear",
+        "apps.academics.models.Program"
       ],
-      "line_count": 304
+      "line_count": 397
     },
     "backend/tests/test_rbac.py": {
       "path": "backend/tests/test_rbac.py",
@@ -3433,22 +3456,22 @@
         "test_hod_departmental_isolation_on_corrections_and_summaries"
       ],
       "imports": [
-        "apps.attendance.models.AttendanceSessionState",
-        "apps.students.models.Student",
-        "apps.academics.models.Division",
-        "uuid",
-        "apps.academics.models.Program",
-        "pytest",
         "apps.accounts.models.User",
         "rest_framework.test.APIClient",
         "apps.corrections.models.CorrectionRequest",
-        "apps.academics.models.Department",
+        "uuid",
+        "apps.students.models.Student",
         "datetime.time",
-        "apps.accounts.models.UserToken",
         "apps.academics.models.Semester",
-        "apps.attendance.models.AttendanceRecord",
+        "apps.academics.models.Division",
         "datetime.date",
-        "apps.timetable.models.LectureSession"
+        "apps.academics.models.Department",
+        "apps.accounts.models.UserToken",
+        "apps.timetable.models.LectureSession",
+        "pytest",
+        "apps.attendance.models.AttendanceSessionState",
+        "apps.academics.models.Program",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 563
     },
@@ -3467,12 +3490,12 @@
       ],
       "imports": [
         "apps.students.models.Student",
-        "pytest",
         "datetime.time",
-        "apps.attendance.models.AttendanceRecord",
         "apps.reports.builders.csv_builder.generate_attendance_csv",
         "datetime.date",
-        "apps.timetable.models.LectureSession"
+        "apps.timetable.models.LectureSession",
+        "pytest",
+        "apps.attendance.models.AttendanceRecord"
       ],
       "line_count": 99
     },
@@ -3491,16 +3514,16 @@
         "test_student_import_dry_run_prevalidation"
       ],
       "imports": [
-        "apps.students.services.parse_student_file",
-        "apps.students.models.Student",
-        "django.core.files.uploadedfile.SimpleUploadedFile",
-        "apps.academics.models.Division",
         "django.core.management.call_command",
-        "pytest",
+        "apps.students.models.Student",
         "apps.academics.models.AcademicYear",
         "io.StringIO",
         "apps.academics.models.Semester",
         "datetime.date",
+        "django.core.files.uploadedfile.SimpleUploadedFile",
+        "apps.academics.models.Division",
+        "apps.students.services.parse_student_file",
+        "pytest",
         "io"
       ],
       "line_count": 263
@@ -3538,26 +3561,26 @@
         "test_concurrent_cross_connection_advisory_locks_stress_test"
       ],
       "imports": [
-        "django.core.management.call_command",
-        "apps.timetable.services.cancel_lecture_session",
+        "apps.timetable.services.find_slot_conflicts",
+        "apps.timetable.concurrency.compute_advisory_lock_id",
         "datetime.time",
+        "django.db.connection",
         "apps.timetable.services.find_timetable_conflicts",
         "apps.timetable.services.reschedule_lecture_session",
-        "pytest",
         "threading",
-        "django.db.connection",
-        "django.core.exceptions.ValidationError",
-        "django.db.connections",
         "django.db.transaction",
-        "apps.timetable.concurrency.lock_session_schedule",
-        "apps.timetable.concurrency.compute_advisory_lock_id",
-        "datetime.date",
+        "django.core.management.call_command",
+        "django.core.exceptions.ValidationError",
+        "apps.timetable.models.TimetableSlot",
         "apps.timetable.models.LectureSession",
-        "django.db.utils.IntegrityError",
-        "django.core.management.CommandError",
-        "apps.timetable.services.find_slot_conflicts",
+        "pytest",
+        "django.db.connections",
+        "apps.timetable.concurrency.lock_session_schedule",
         "io.StringIO",
-        "apps.timetable.models.TimetableSlot"
+        "datetime.date",
+        "apps.timetable.services.cancel_lecture_session",
+        "django.db.utils.IntegrityError",
+        "django.core.management.CommandError"
       ],
       "line_count": 965
     },
@@ -4507,18 +4530,18 @@
         "generate_docx"
       ],
       "imports": [
-        "docx.oxml.ns.nsdecls",
-        "docx.enum.table.WD_ALIGN_VERTICAL",
+        "docx.shared.Pt",
         "docx.shared.Inches",
+        "docx.enum.table.WD_TABLE_ALIGNMENT",
+        "docx.enum.table.WD_ALIGN_VERTICAL",
+        "os",
+        "docx.oxml.ns.nsdecls",
+        "docx.oxml.OxmlElement",
+        "docx.oxml.parse_xml",
         "docx.shared.RGBColor",
         "subprocess",
-        "docx.shared.Pt",
-        "docx",
         "docx.enum.text.WD_ALIGN_PARAGRAPH",
-        "os",
-        "docx.enum.table.WD_TABLE_ALIGNMENT",
-        "docx.oxml.parse_xml",
-        "docx.oxml.OxmlElement",
+        "docx",
         "docx.oxml.ns.qn"
       ],
       "line_count": 1268
@@ -4532,16 +4555,16 @@
         "main"
       ],
       "imports": [
-        "docx.oxml.ns.nsdecls",
+        "docx.shared.Pt",
         "docx.shared.Inches",
+        "docx.enum.table.WD_TABLE_ALIGNMENT",
+        "docx.oxml.ns.nsdecls",
+        "os",
+        "docx.oxml.parse_xml",
         "docx.shared.RGBColor",
         "subprocess",
-        "docx.shared.Pt",
-        "docx",
         "docx.enum.text.WD_ALIGN_PARAGRAPH",
-        "os",
-        "docx.enum.table.WD_TABLE_ALIGNMENT",
-        "docx.oxml.parse_xml"
+        "docx"
       ],
       "line_count": 1099
     },
@@ -4554,14 +4577,14 @@
         "create_full_docx"
       ],
       "imports": [
-        "docx.oxml.ns.nsdecls",
-        "docx.shared.Inches",
-        "docx.shared.RGBColor",
-        "docx.enum.text.WD_ALIGN_PARAGRAPH",
         "docx.shared.Pt",
-        "docx",
+        "docx.shared.Inches",
         "docx.enum.table.WD_TABLE_ALIGNMENT",
-        "docx.oxml.parse_xml"
+        "docx.oxml.parse_xml",
+        "docx.shared.RGBColor",
+        "docx.oxml.ns.nsdecls",
+        "docx.enum.text.WD_ALIGN_PARAGRAPH",
+        "docx"
       ],
       "line_count": 179
     },
@@ -4906,8 +4929,6 @@
       "exports": [
         "ApiUser",
         "ApiError",
-        "getToken",
-        "setToken",
         "clearAuth",
         "getStoredUser",
         "getCurrentUser",
@@ -4931,7 +4952,7 @@
         "/api/v1/corrections/request/",
         "/api/v1/sync/attendance/"
       ],
-      "line_count": 542
+      "line_count": 526
     },
     "frontend/src/lib/format.ts": {
       "path": "frontend/src/lib/format.ts",
@@ -5059,7 +5080,7 @@
       "components": [],
       "exports": [],
       "api_calls": [],
-      "line_count": 355
+      "line_count": 382
     },
     "frontend/src/pages/faculty/Timetable.tsx": {
       "path": "frontend/src/pages/faculty/Timetable.tsx",
@@ -5127,7 +5148,7 @@
         "/api/v1/timetable/* (cancelSession)",
         "/api/v1/timetable/* (getSessions)"
       ],
-      "line_count": 553
+      "line_count": 554
     },
     "frontend/src/store/slices/authSlice.ts": {
       "path": "frontend/src/store/slices/authSlice.ts",
@@ -5182,7 +5203,7 @@
         "/api/v1/auth/* (verifyOtp)",
         "/api/v1/sync/* (syncAttendance)"
       ],
-      "line_count": 124
+      "line_count": 232
     },
     "frontend/src/test/setup.ts": {
       "path": "frontend/src/test/setup.ts",
@@ -5205,25 +5226,25 @@
         "main"
       ],
       "imports": [
-        "scripts.codebase.impact.ShotgunImpactAnalyzer",
-        "scripts.codebase.indexer.rebuild_index",
         "scripts.codebase.indexer.CodebaseIndexer",
-        "sys",
-        "argparse",
-        "typing.Any",
-        "scripts.codebase.model.RelationType",
-        "typing.Optional",
-        "__future__.annotations",
-        "typing.List",
-        "pathlib.Path",
-        "json",
-        "scripts.codebase.validate.run_all_validations",
         "scripts.codebase.knowledge_graph.build_knowledge_graph",
-        "scripts.codebase.model.EntityType",
+        "scripts.codebase.validate.run_all_validations",
+        "typing.Optional",
         "typing.Dict",
-        "scripts.codebase.knowledge_graph.DOMAINS",
+        "scripts.codebase.model.RelationType",
+        "argparse",
+        "sys",
+        "scripts.codebase.knowledge_graph.EXECUTION_FLOWS",
+        "pathlib.Path",
+        "typing.Any",
         "scripts.codebase.model.CodebaseGraph",
-        "scripts.codebase.knowledge_graph.EXECUTION_FLOWS"
+        "scripts.codebase.impact.ShotgunImpactAnalyzer",
+        "__future__.annotations",
+        "scripts.codebase.knowledge_graph.DOMAINS",
+        "scripts.codebase.indexer.rebuild_index",
+        "scripts.codebase.model.EntityType",
+        "typing.List",
+        "json"
       ],
       "line_count": 272
     },
@@ -5239,31 +5260,31 @@
         "main"
       ],
       "imports": [
-        "scripts.codebase.model.Entity",
-        "collections.deque",
         "typing.Tuple",
-        "scripts.codebase.model.Relationship",
-        "typing.Set",
-        "sys",
-        "argparse",
-        "scripts.codebase.rules_catalog.BUSINESS_RULES",
-        "typing.Any",
-        "scripts.codebase.model.RelationType",
-        "dataclasses.field",
-        "typing.Optional",
-        "__future__.annotations",
-        "dataclasses.dataclass",
-        "typing.List",
-        "pathlib.Path",
-        "json",
-        "scripts.codebase.knowledge_graph.build_knowledge_graph",
-        "scripts.codebase.model.EntityType",
-        "typing.Dict",
-        "scripts.codebase.model.RiskLevel",
-        "collections.defaultdict",
+        "scripts.codebase.model.Entity",
         "os",
+        "scripts.codebase.knowledge_graph.build_knowledge_graph",
+        "scripts.codebase.model.Relationship",
+        "collections.deque",
+        "typing.Optional",
+        "typing.Dict",
+        "collections.defaultdict",
+        "scripts.codebase.model.RelationType",
+        "scripts.codebase.model.RiskLevel",
+        "argparse",
+        "sys",
+        "pathlib.Path",
+        "scripts.codebase.rules_catalog.BUSINESS_RULES",
+        "dataclasses.field",
+        "scripts.codebase.model.Confidence",
+        "typing.Any",
         "scripts.codebase.model.CodebaseGraph",
-        "scripts.codebase.model.Confidence"
+        "__future__.annotations",
+        "scripts.codebase.model.EntityType",
+        "typing.List",
+        "typing.Set",
+        "dataclasses.dataclass",
+        "json"
       ],
       "line_count": 527
     },
@@ -5278,17 +5299,17 @@
         "rebuild_index"
       ],
       "imports": [
-        "__future__.annotations",
-        "typing.List",
-        "pathlib.Path",
-        "json",
         "ast",
+        "__future__.annotations",
+        "typing.Optional",
+        "os",
+        "typing.Dict",
+        "pathlib.Path",
+        "typing.List",
         "typing.Any",
         "re",
-        "os",
         "typing.Set",
-        "typing.Dict",
-        "typing.Optional"
+        "json"
       ],
       "line_count": 499
     },
@@ -5304,24 +5325,24 @@
       ],
       "imports": [
         "scripts.codebase.model.Entity",
-        "scripts.codebase.model.Relationship",
-        "typing.Set",
-        "scripts.codebase.indexer.rebuild_index",
         "scripts.codebase.indexer.CodebaseIndexer",
-        "sys",
-        "scripts.codebase.rules_catalog.BUSINESS_RULES",
-        "typing.Any",
-        "scripts.codebase.model.RelationType",
+        "scripts.codebase.model.Relationship",
         "typing.Optional",
-        "__future__.annotations",
-        "typing.List",
-        "pathlib.Path",
-        "json",
-        "scripts.codebase.model.EntityType",
         "typing.Dict",
+        "scripts.codebase.model.RelationType",
         "scripts.codebase.model.RiskLevel",
+        "sys",
+        "pathlib.Path",
+        "scripts.codebase.rules_catalog.BUSINESS_RULES",
+        "scripts.codebase.model.Confidence",
+        "typing.Any",
         "scripts.codebase.model.CodebaseGraph",
-        "scripts.codebase.model.Confidence"
+        "__future__.annotations",
+        "scripts.codebase.indexer.rebuild_index",
+        "scripts.codebase.model.EntityType",
+        "typing.List",
+        "typing.Set",
+        "json"
       ],
       "line_count": 483
     },
@@ -5340,17 +5361,17 @@
       ],
       "functions": [],
       "imports": [
-        "dataclasses.dataclass",
         "__future__.annotations",
-        "dataclasses.asdict",
-        "typing.List",
         "enum.Enum",
-        "json",
-        "typing.Any",
-        "dataclasses.field",
-        "typing.Set",
+        "typing.Optional",
         "typing.Dict",
-        "typing.Optional"
+        "dataclasses.asdict",
+        "dataclasses.field",
+        "typing.Any",
+        "typing.List",
+        "typing.Set",
+        "dataclasses.dataclass",
+        "json"
       ],
       "line_count": 213
     },
@@ -5361,17 +5382,17 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "scripts.codebase.model.RiskLevel",
-        "scripts.codebase.model.Entity",
-        "typing.List",
-        "pathlib.Path",
-        "typing.Any",
-        "scripts.codebase.model.RelationType",
         "sys",
-        "scripts.codebase.model.Relationship",
-        "scripts.codebase.model.Confidence",
+        "scripts.codebase.model.Entity",
+        "typing.Dict",
+        "pathlib.Path",
         "scripts.codebase.model.EntityType",
-        "typing.Dict"
+        "scripts.codebase.model.Relationship",
+        "scripts.codebase.model.RelationType",
+        "scripts.codebase.model.Confidence",
+        "scripts.codebase.model.RiskLevel",
+        "typing.Any",
+        "typing.List"
       ],
       "line_count": 292
     },
@@ -5388,19 +5409,19 @@
         "run_all_validations"
       ],
       "imports": [
-        "scripts.codebase.model.RiskLevel",
-        "hashlib",
         "__future__.annotations",
-        "scripts.codebase.knowledge_graph.build_knowledge_graph",
-        "typing.List",
-        "pathlib.Path",
-        "json",
-        "typing.Dict",
-        "scripts.codebase.impact.ShotgunImpactAnalyzer",
+        "sys",
         "typing.Tuple",
         "os",
+        "hashlib",
+        "typing.Dict",
+        "scripts.codebase.knowledge_graph.build_knowledge_graph",
+        "pathlib.Path",
         "scripts.codebase.indexer.rebuild_index",
-        "sys"
+        "scripts.codebase.model.RiskLevel",
+        "typing.List",
+        "scripts.codebase.impact.ShotgunImpactAnalyzer",
+        "json"
       ],
       "line_count": 172
     },
@@ -5411,11 +5432,11 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "django.core.management.call_command",
-        "pathlib.Path",
+        "sys",
         "django",
+        "django.core.management.call_command",
         "os",
-        "sys"
+        "pathlib.Path"
       ],
       "line_count": 27
     },
@@ -5428,32 +5449,32 @@
         "run_benchmark"
       ],
       "imports": [
-        "apps.academics.models.Division",
-        "apps.attendance.services.calculate_student_attendance",
-        "django.core.management.call_command",
-        "apps.academics.models.Subject",
-        "datetime.time",
         "apps.attendance.services.invalidate_student_attendance_cache",
-        "sys",
-        "datetime.timedelta",
-        "django.db.connection",
-        "django",
-        "apps.academics.models.Semester",
-        "apps.accounts.models.User",
-        "django.conf.settings",
-        "django.db.transaction",
-        "pathlib.Path",
-        "apps.rooms.models.Room",
-        "apps.attendance.models.AttendanceRecord",
-        "datetime.date",
-        "apps.timetable.models.LectureSession",
-        "apps.students.models.Student",
-        "time",
-        "apps.academics.models.Program",
-        "apps.academics.models.Department",
         "os",
+        "datetime.time",
+        "django.db.connection",
+        "django.conf.settings",
+        "apps.attendance.models.AttendanceRecord",
+        "apps.accounts.models.User",
+        "apps.academics.models.Semester",
+        "django.db.transaction",
+        "apps.academics.models.Subject",
+        "sys",
+        "django",
+        "django.core.management.call_command",
+        "apps.rooms.models.Room",
+        "datetime.timedelta",
+        "pathlib.Path",
+        "time",
+        "apps.academics.models.Department",
+        "apps.academics.models.Division",
+        "apps.timetable.models.LectureSession",
+        "apps.attendance.services.calculate_student_attendance",
+        "apps.students.models.Student",
         "apps.academics.models.AcademicYear",
-        "django.db.reset_queries"
+        "datetime.date",
+        "django.db.reset_queries",
+        "apps.academics.models.Program"
       ],
       "line_count": 147
     },
@@ -5464,11 +5485,11 @@
       "classes": [],
       "functions": [],
       "imports": [
-        "pathlib.Path",
         "apps.notifications.services.process_outbox_queue",
+        "sys",
         "django",
         "os",
-        "sys"
+        "pathlib.Path"
       ],
       "line_count": 27
     },
@@ -5487,12 +5508,12 @@
         "main"
       ],
       "imports": [
-        "http.client",
+        "sys",
         "urllib.error",
-        "json",
-        "re",
+        "http.client",
         "urllib.request",
-        "sys"
+        "re",
+        "json"
       ],
       "line_count": 141
     },
@@ -7584,7 +7605,7 @@
         "name": "invalidate_student_attendance_cache",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 15,
+        "line": 18,
         "docstring": "Invalidates all cached statutory calculations for a student.",
         "calls": [
           "incr",
@@ -7600,7 +7621,7 @@
         "name": "get_division_cache_version",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 22,
+        "line": 28,
         "docstring": "",
         "calls": [
           "get"
@@ -7615,7 +7636,7 @@
         "name": "invalidate_division_attendance_cache",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 27,
+        "line": 36,
         "docstring": "Invalidates calculation cache across all students in a division when session counts change.",
         "calls": [
           "incr",
@@ -7631,7 +7652,7 @@
         "name": "_on_attendance_record_changed",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 38,
+        "line": 50,
         "docstring": "",
         "calls": [
           "invalidate_student_attendance_cache",
@@ -7645,7 +7666,7 @@
         "name": "_on_lecture_session_changed",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 44,
+        "line": 56,
         "docstring": "",
         "calls": [
           "invalidate_division_attendance_cache",
@@ -7659,7 +7680,7 @@
         "name": "record_roster_attendance",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 48,
+        "line": 60,
         "docstring": "Submits attendance records for a session and manages session state.\nEnforces the Conservative Auto-Finalization Rule:\nNEVER GUESS UNMARKED STUDENTS. If unmarked students exist on finalize, flag as INC",
         "calls": [
           "ValueError",
@@ -7704,7 +7725,7 @@
         "name": "calculate_student_attendance",
         "type": "function",
         "file": "backend/apps/attendance/services.py",
-        "line": 177,
+        "line": 189,
         "docstring": "Server-authoritative attendance percentage calculation.\nStatutory rule: exactly 75.00% is compliant; < 75.00% is deficient.\nCancelled sessions are excluded from both numerator and denominator.\n\nZero-s",
         "calls": [
           "Q",
@@ -7962,15 +7983,38 @@
         ]
       }
     ],
+    "ensure_cache_table_exists": [
+      {
+        "name": "ensure_cache_table_exists",
+        "type": "function",
+        "file": "backend/apps/common/apps.py",
+        "line": 5,
+        "docstring": "PERF-01-PROD: Guarantees reproducible zero-manual-intervention cache table\ninitialization on fresh PostgreSQL or staging deployments upon running 'migrate'.",
+        "calls": [
+          "call_command",
+          "cursor",
+          "get",
+          "table_names"
+        ],
+        "model_queries": [
+          "connection",
+          "default_cache"
+        ]
+      }
+    ],
     "CommonConfig": [
       {
         "name": "CommonConfig",
         "type": "class",
         "file": "backend/apps/common/apps.py",
-        "line": 3,
+        "line": 25,
         "docstring": "",
-        "calls": [],
-        "model_queries": []
+        "calls": [
+          "connect"
+        ],
+        "model_queries": [
+          "post_migrate"
+        ]
       }
     ],
     "derive_key": [
@@ -8983,7 +9027,7 @@
         "name": "BaseEmailProvider",
         "type": "class",
         "file": "backend/apps/notifications/services.py",
-        "line": 15,
+        "line": 16,
         "docstring": "",
         "calls": [],
         "model_queries": []
@@ -8994,7 +9038,7 @@
         "name": "ConsoleEmailProvider",
         "type": "class",
         "file": "backend/apps/notifications/services.py",
-        "line": 20,
+        "line": 21,
         "docstring": "",
         "calls": [
           "info"
@@ -9009,17 +9053,23 @@
         "name": "SMTPEmailProvider",
         "type": "class",
         "file": "backend/apps/notifications/services.py",
-        "line": 25,
+        "line": 26,
         "docstring": "",
         "calls": [
+          "EmailMessage",
           "ValueError",
           "error",
           "getattr",
+          "getenv",
+          "info",
+          "send",
           "send_mail",
           "str"
         ],
         "model_queries": [
-          "logger"
+          "logger",
+          "msg",
+          "os"
         ]
       }
     ],
@@ -9028,7 +9078,7 @@
         "name": "get_email_service",
         "type": "function",
         "file": "backend/apps/notifications/services.py",
-        "line": 46,
+        "line": 70,
         "docstring": "",
         "calls": [
           "ConsoleEmailProvider",
@@ -9044,7 +9094,7 @@
         "name": "evaluate_threshold_for_division",
         "type": "function",
         "file": "backend/apps/notifications/services.py",
-        "line": 52,
+        "line": 76,
         "docstring": "Evaluates attendance percentages against the statutory 75% threshold for all active students.\n1. Triggers immediate alert when a student drops below 75%.\n2. Enforces a 7-day cooldown before repeating ",
         "calls": [
           "calculate_student_attendance",
@@ -9071,7 +9121,7 @@
         "name": "process_outbox_queue",
         "type": "function",
         "file": "backend/apps/notifications/services.py",
-        "line": 137,
+        "line": 161,
         "docstring": "Background worker function to dispatch pending emails from the outbox (RELIAB-QUEUE-01).\nUses atomic work claiming with SELECT FOR UPDATE (SKIP LOCKED) on PostgreSQL and\nin-flight lease recovery. Guar",
         "calls": [
           "Q",
@@ -9079,9 +9129,12 @@
           "critical",
           "filter",
           "get_email_service",
+          "getattr",
+          "len",
           "list",
           "now",
           "order_by",
+          "replace",
           "save",
           "select_for_update",
           "send_email",
@@ -9095,6 +9148,7 @@
           "logger",
           "outbox_item",
           "qs",
+          "raw_err",
           "timezone",
           "transaction"
         ]
@@ -11570,7 +11624,11 @@
         "docstring": "SEC-01: Verify CSRF defense enforcement on cookie-authenticated unsafe requests.\nA state-changing request (POST) using cookie auth without a valid CSRF token is rejected.",
         "calls": [
           "APIClient",
+          "_get_new_csrf_string",
+          "_mask_cipher_secret",
           "credentials",
+          "exists",
+          "filter",
           "generate",
           "post",
           "str"
@@ -11578,7 +11636,8 @@
         "model_queries": [
           "UserToken",
           "client",
-          "header_client"
+          "header_client",
+          "valid_client"
         ]
       }
     ],
@@ -11816,6 +11875,71 @@
           "conn",
           "monkeypatch",
           "sqlite3"
+        ]
+      }
+    ],
+    "test_bounded_memory_encryption_and_decryption_large_payload": [
+      {
+        "name": "test_bounded_memory_encryption_and_decryption_large_payload",
+        "type": "function",
+        "file": "backend/tests/test_backup_restore_command.py",
+        "line": 375,
+        "docstring": "OPS-02-OOM / V2 STREAMING: Empirically verifies using tracemalloc that peak memory\nduring 10MB file encryption and decryption is strictly bounded by the 64KB chunk buffer,\nproving O(1) memory overhead",
+        "calls": [
+          "decrypt_backup_file",
+          "encrypt_backup_file",
+          "exists",
+          "get_traced_memory",
+          "open",
+          "range",
+          "read",
+          "start",
+          "stat",
+          "stop",
+          "urandom",
+          "write"
+        ],
+        "model_queries": [
+          "dec_file",
+          "enc_file",
+          "f",
+          "f_dec",
+          "f_orig",
+          "os",
+          "source_file",
+          "tracemalloc"
+        ]
+      }
+    ],
+    "test_encrypted_backup_and_full_isolated_database_restoration": [
+      {
+        "name": "test_encrypted_backup_and_full_isolated_database_restoration",
+        "type": "function",
+        "file": "backend/tests/test_backup_restore_command.py",
+        "line": 433,
+        "docstring": "PROD-OPS-02: Verifies full end-to-end recovery:\n1. Creates an isolated database with multi-table relational schema and foreign keys.\n2. Runs backup_database with AES-256-GCM encryption and SHA-256 che",
+        "calls": [
+          "call_command",
+          "close",
+          "commit",
+          "connect",
+          "cursor",
+          "endswith",
+          "execute",
+          "exists",
+          "fetchall",
+          "fetchone",
+          "mkdir",
+          "str"
+        ],
+        "model_queries": [
+          "backup_dir",
+          "backup_file",
+          "conn",
+          "cursor",
+          "restored_conn",
+          "sqlite3",
+          "target_db"
         ]
       }
     ],
@@ -13034,6 +13158,7 @@
         "calls": [
           "close",
           "continue_",
+          "cookies",
           "count",
           "create",
           "create_for_user",
@@ -13045,8 +13170,10 @@
           "get",
           "json",
           "launch",
+          "lower",
           "new_context",
           "new_page",
+          "next",
           "now",
           "post",
           "replace",
@@ -13063,6 +13190,7 @@
           "LectureSession",
           "browser",
           "context",
+          "cookie_me_res",
           "json",
           "page",
           "records",
@@ -13252,6 +13380,53 @@
           "fresh_item",
           "stale_item",
           "timezone"
+        ]
+      }
+    ],
+    "test_staging_recipient_override_and_credential_sanitization": [
+      {
+        "name": "test_staging_recipient_override_and_credential_sanitization",
+        "type": "function",
+        "file": "backend/tests/test_notifications.py",
+        "line": 318,
+        "docstring": "OPS-SMTP-SAFETY: Verifies that STAGING_EMAIL_OVERRIDE redirects dispatches to a safe sink,\nand that SMTP exception messages sanitize secret passwords before storing in outbox error_message.",
+        "calls": [
+          "SMTPAuthenticationError",
+          "SMTPEmailProvider",
+          "create",
+          "len",
+          "process_outbox_queue",
+          "refresh_from_db",
+          "send_email",
+          "setattr"
+        ],
+        "model_queries": [
+          "NotificationOutbox",
+          "monkeypatch",
+          "outbox_item",
+          "provider",
+          "smtplib"
+        ]
+      }
+    ],
+    "test_concurrent_workers_claim_isolation": [
+      {
+        "name": "test_concurrent_workers_claim_isolation",
+        "type": "function",
+        "file": "backend/tests/test_notifications.py",
+        "line": 370,
+        "docstring": "RELIAB-QUEUE-01: Verifies that multiple worker sweeps safely partition\npending outbox items without double-claiming or race conditions.\nWorker 1 claims batch 1; Worker 2 immediately sweeps and only cl",
+        "calls": [
+          "append",
+          "count",
+          "create",
+          "filter",
+          "process_outbox_queue",
+          "range"
+        ],
+        "model_queries": [
+          "NotificationOutbox",
+          "items"
         ]
       }
     ],
@@ -13719,6 +13894,49 @@
           "monkeypatch",
           "resp",
           "resp_token"
+        ]
+      }
+    ],
+    "test_cache_failure_safety_and_graceful_degradation": [
+      {
+        "name": "test_cache_failure_safety_and_graceful_degradation",
+        "type": "function",
+        "file": "backend/tests/test_performance_and_caching.py",
+        "line": 306,
+        "docstring": "PERF-CACHE-SAFETY: Verifies that cache exceptions, table absence, or backend outages\nNEVER crash attendance calculation, NEVER return stale/incorrect percentages,\nand safely fall back to authoritative",
+        "calls": [
+          "RuntimeError",
+          "calculate_student_attendance",
+          "create",
+          "date",
+          "setattr",
+          "time"
+        ],
+        "model_queries": [
+          "AttendanceRecord",
+          "LectureSession",
+          "Room",
+          "datetime",
+          "monkeypatch"
+        ]
+      }
+    ],
+    "test_post_migrate_ensures_cache_table_reproducibly": [
+      {
+        "name": "test_post_migrate_ensures_cache_table_reproducibly",
+        "type": "function",
+        "file": "backend/tests/test_performance_and_caching.py",
+        "line": 362,
+        "docstring": "PERF-01-PROD: Verify that ensure_cache_table_exists creates the cache table\nautomatically when DatabaseCache is configured without requiring manual steps.",
+        "calls": [
+          "cursor",
+          "ensure_cache_table_exists",
+          "execute",
+          "table_names"
+        ],
+        "model_queries": [
+          "connection",
+          "cursor"
         ]
       }
     ],
@@ -16555,28 +16773,6 @@
         "model_queries": []
       }
     ],
-    "getToken": [
-      {
-        "name": "getToken",
-        "type": "frontend_symbol",
-        "file": "frontend/src/lib/api.ts",
-        "line": null,
-        "docstring": "Frontend symbol getToken",
-        "calls": [],
-        "model_queries": []
-      }
-    ],
-    "setToken": [
-      {
-        "name": "setToken",
-        "type": "frontend_symbol",
-        "file": "frontend/src/lib/api.ts",
-        "line": null,
-        "docstring": "Frontend symbol setToken",
-        "calls": [],
-        "model_queries": []
-      }
-    ],
     "clearAuth": [
       {
         "name": "clearAuth",
@@ -18632,7 +18828,9 @@
       "test_backup_restore_command.py::test_encrypted_backup_and_restore_roundtrip",
       "test_backup_restore_command.py::test_crypto_backup_v2_streaming_and_legacy_v1_compatibility",
       "test_backup_restore_command.py::test_backup_retention_pruning_and_offsite_sync",
-      "test_backup_restore_command.py::test_run_backup_schedule_run_once"
+      "test_backup_restore_command.py::test_run_backup_schedule_run_once",
+      "test_backup_restore_command.py::test_bounded_memory_encryption_and_decryption_large_payload",
+      "test_backup_restore_command.py::test_encrypted_backup_and_full_isolated_database_restoration"
     ],
     "browser_acceptance": [
       "test_browser_acceptance.py::test_browser_otp_login_and_role_navigation",
@@ -18709,7 +18907,9 @@
       "test_notifications.py::test_notification_dead_letter_queue_and_endpoint",
       "test_notifications.py::test_run_notification_worker_daemon_bounded_run",
       "test_notifications.py::test_notification_worker_heartbeat_and_health_probe",
-      "test_notifications.py::test_outbox_processing_lease_claiming_and_recovery"
+      "test_notifications.py::test_outbox_processing_lease_claiming_and_recovery",
+      "test_notifications.py::test_staging_recipient_override_and_credential_sanitization",
+      "test_notifications.py::test_concurrent_workers_claim_isolation"
     ],
     "offline_sync": [
       "test_offline_sync.py::test_offline_sync_idempotency",
@@ -18734,7 +18934,9 @@
       "test_performance_and_caching.py::test_perf_01_attendance_calculation_caching_and_invalidation",
       "test_performance_and_caching.py::test_perf_02_master_data_cache_control_headers",
       "test_performance_and_caching.py::test_perf_01_cross_worker_shared_cache_consistency",
-      "test_performance_and_caching.py::test_metrics_endpoint_access_and_payload"
+      "test_performance_and_caching.py::test_metrics_endpoint_access_and_payload",
+      "test_performance_and_caching.py::test_cache_failure_safety_and_graceful_degradation",
+      "test_performance_and_caching.py::test_post_migrate_ensures_cache_table_reproducibly"
     ],
     "rbac": [
       "test_rbac.py::test_unauthenticated_access_denied",

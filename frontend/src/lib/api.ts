@@ -4,7 +4,6 @@
  */
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
-const TOKEN_KEY = 'ams.auth.token';
 const USER_KEY = 'ams.auth.user';
 
 export interface ApiUser {
@@ -23,26 +22,11 @@ export interface ApiError {
   details?: Record<string, unknown>;
 }
 
-export function getToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setToken(token: string): void {
-  try {
-    localStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    // LocalStorage quota or access blocked
-  }
-}
-
 export function clearAuth(): void {
   try {
-    localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    // Remove any stale legacy token if present from prior versions
+    localStorage.removeItem('ams.auth.token');
   } catch {
     // LocalStorage quota or access blocked
   }

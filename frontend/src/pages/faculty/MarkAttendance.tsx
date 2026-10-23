@@ -14,7 +14,7 @@ type Filter = 'all' | 'unmarked' | 'absent' | 'present';
 
 export default function MarkAttendance() {
   const { id } = useParams();
-  const { sessions, students, saveDraft, submitSession, loadSessionRoster } = useApp();
+  const { sessions, students, saveDraft, submitSession, loadSessionRoster, syncPending } = useApp();
   const session = sessions.find((s) => s.id === id);
   const navigate = useNavigate();
   const toast = useToast();
@@ -160,6 +160,8 @@ export default function MarkAttendance() {
   const time = `${PERIODS[session.period].start}–${session.type === 'lab' ? PERIODS[session.period + 1].end : PERIODS[session.period].end}`;
   const syncPill = session.syncStatus === 'conflict'
     ? <Pill tone="red" size="md">Sync Conflict</Pill>
+    : session.syncStatus === 'failed'
+    ? <Pill tone="red" size="md">Sync Failed</Pill>
     : session.pendingSync
     ? <Pill tone="amber" icon={<CloudOff className="h-3.5 w-3.5" />} size="md">Saved offline</Pill>
     : session.draftSavedAt ? <Pill tone="green" size="md">Synced</Pill> : null;
@@ -183,6 +185,31 @@ export default function MarkAttendance() {
 
       <div className="flex-1 bg-surface md:mx-auto md:w-full md:max-w-3xl md:border-x md:border-line md:bg-white">
         <div className="space-y-3 px-3 pt-3 md:px-5 md:pt-5">
+          {session?.syncStatus === 'failed' && (
+            <Banner
+              tone="red"
+              icon={<AlertTriangle className="h-5 w-5" />}
+              action={
+                <button
+                  type="button"
+                  onClick={async () => {
+                    toast('Retrying synchronization...', 'info');
+                    const synced = await syncPending(true);
+                    if (synced > 0) {
+                      toast(`Successfully synchronized ${synced} attendance draft(s).`, 'success');
+                    } else {
+                      toast('Synchronization did not complete. Check credentials and permissions.', 'warning');
+                    }
+                  }}
+                  className="rounded bg-red-700 px-3 py-1 text-xs font-semibold text-white hover:bg-red-800 focus:outline-none"
+                >
+                  Retry Sync
+                </button>
+              }
+            >
+              <span className="font-semibold">Sync Authorization Failure</span> — {session.syncError || 'Permission denied. Your offline draft is preserved safely. Switch to an authorized account or retry.'}
+            </Banner>
+          )}
           {session?.syncStatus === 'conflict' && (
             <Banner tone="red" icon={<AlertTriangle className="h-5 w-5" />}>
               <span className="font-semibold">Sync Conflict Detected</span> — {session.syncError || 'This session was modified on the server while offline. Your local draft has been safely retained.'}

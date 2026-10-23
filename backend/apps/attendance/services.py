@@ -10,19 +10,28 @@ from apps.students.models import Student
 from .models import AttendanceSessionState, AttendanceRecord
 
 def get_student_cache_version(student_id: int) -> int:
-    return cache.get(f"ams:stu_ver:{student_id}") or 1
+    try:
+        return cache.get(f"ams:stu_ver:{student_id}") or 1
+    except Exception:
+        return 1
 
 def invalidate_student_attendance_cache(student_id: int) -> None:
     """Invalidates all cached statutory calculations for a student."""
     try:
         cache.incr(f"ams:stu_ver:{student_id}")
     except (ValueError, Exception):
-        cache.set(f"ams:stu_ver:{student_id}", 2, timeout=86400 * 30)
+        try:
+            cache.set(f"ams:stu_ver:{student_id}", 2, timeout=86400 * 30)
+        except Exception:
+            pass
 
 def get_division_cache_version(division_id: Optional[int]) -> int:
     if not division_id:
         return 1
-    return cache.get(f"ams:div_ver:{division_id}") or 1
+    try:
+        return cache.get(f"ams:div_ver:{division_id}") or 1
+    except Exception:
+        return 1
 
 def invalidate_division_attendance_cache(division_id: Optional[int]) -> None:
     """Invalidates calculation cache across all students in a division when session counts change."""
@@ -31,7 +40,10 @@ def invalidate_division_attendance_cache(division_id: Optional[int]) -> None:
     try:
         cache.incr(f"ams:div_ver:{division_id}")
     except (ValueError, Exception):
-        cache.set(f"ams:div_ver:{division_id}", 2, timeout=86400 * 30)
+        try:
+            cache.set(f"ams:div_ver:{division_id}", 2, timeout=86400 * 30)
+        except Exception:
+            pass
 
 @receiver(post_save, sender=AttendanceRecord)
 @receiver(post_delete, sender=AttendanceRecord)

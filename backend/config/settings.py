@@ -238,6 +238,7 @@ EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 'ye
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', 'resend' if EMAIL_PROVIDER == 'smtp' else 'ams-alerts@college.edu')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'College Attendance Cell <ams-alerts@college.edu>')
+STAGING_EMAIL_OVERRIDE = os.getenv('STAGING_EMAIL_OVERRIDE')
 
 # Production email validation: if smtp is active, verify that credentials are configured
 if EMAIL_PROVIDER == 'smtp' and not EMAIL_HOST_PASSWORD and not DEBUG:

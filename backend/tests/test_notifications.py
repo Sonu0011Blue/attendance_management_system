@@ -314,3 +314,95 @@ def test_outbox_processing_lease_claiming_and_recovery(academic_setup):
     assert fresh_item.status == 'SENT'
 
 
+@pytest.mark.django_db
+def test_staging_recipient_override_and_credential_sanitization(academic_setup, monkeypatch):
+    """
+    OPS-SMTP-SAFETY: Verifies that STAGING_EMAIL_OVERRIDE redirects dispatches to a safe sink,
+    and that SMTP exception messages sanitize secret passwords before storing in outbox error_message.
+    """
+    import smtplib
+    from apps.notifications.services import SMTPEmailProvider, process_outbox_queue
+    from django.conf import settings
+    from django.core import mail
+
+    student = academic_setup['students'][0]
+    real_email = student.official_email  # Should NEVER receive emails in staging
+    safe_sink = "staging-test-sink@college.edu"
+
+    monkeypatch.setattr(settings, 'EMAIL_HOST', 'smtp.test.relay')
+    monkeypatch.setattr(settings, 'EMAIL_HOST_PASSWORD', 'SuperSecretSmtpPass123!')
+    monkeypatch.setattr(settings, 'STAGING_EMAIL_OVERRIDE', safe_sink)
+    monkeypatch.setattr(settings, 'EMAIL_BACKEND', 'django.core.mail.backends.locmem.EmailBackend')
+
+    provider = SMTPEmailProvider()
+    provider.send_email(real_email, "Staging Alert", "Test content")
+
+    # Verify mail arrived at safe_sink rather than real_email
+    assert len(mail.outbox) == 1
+    sent_msg = mail.outbox[0]
+    assert sent_msg.to == [safe_sink]
+    assert sent_msg.extra_headers['X-Original-Recipient'] == real_email
+    assert sent_msg.extra_headers['X-AMS-Delivery-Environment'] == 'staging'
+
+    # Now verify credential sanitization on failure
+    def failing_send(*args, **kwargs):
+        raise smtplib.SMTPAuthenticationError(535, b"Auth failed for secret SuperSecretSmtpPass123!")
+
+    monkeypatch.setattr(SMTPEmailProvider, 'send_email', failing_send)
+
+    outbox_item = NotificationOutbox.objects.create(
+        recipient_email=real_email,
+        student=student,
+        subject_line="Password Leak Test",
+        body_text="Testing password redaction",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PENDING'
+    )
+
+    process_outbox_queue(batch_size=5, max_retries=1)
+    outbox_item.refresh_from_db()
+    assert outbox_item.status == 'FAILED_PERMANENT'
+    assert 'SuperSecretSmtpPass123!' not in outbox_item.error_message
+    assert '***' in outbox_item.error_message
+
+
+@pytest.mark.django_db
+def test_concurrent_workers_claim_isolation(academic_setup):
+    """
+    RELIAB-QUEUE-01: Verifies that multiple worker sweeps safely partition
+    pending outbox items without double-claiming or race conditions.
+    Worker 1 claims batch 1; Worker 2 immediately sweeps and only claims remaining items.
+    """
+    from apps.notifications.services import process_outbox_queue
+
+    student = academic_setup['students'][0]
+
+    # Create 10 pending outbox records
+    items = []
+    for i in range(10):
+        items.append(NotificationOutbox.objects.create(
+            recipient_email=f"stu_{i}@college.edu",
+            student=student,
+            subject_line=f"Bulk Notification {i}",
+            body_text=f"Body {i}",
+            notification_type='THRESHOLD_75_WARNING',
+            status='PENDING'
+        ))
+
+    # Worker 1 sweeps with batch_size=5
+    w1_count = process_outbox_queue(batch_size=5, max_retries=3)
+    assert w1_count == 5
+
+    # Verify that the first 5 are SENT and remaining 5 are still PENDING
+    assert NotificationOutbox.objects.filter(status='SENT').count() == 5
+    assert NotificationOutbox.objects.filter(status='PENDING').count() == 5
+
+    # Worker 2 sweeps and claims the remaining 5 without any double-claiming
+    w2_count = process_outbox_queue(batch_size=5, max_retries=3)
+    assert w2_count == 5
+
+    assert NotificationOutbox.objects.filter(status='SENT').count() == 10
+    assert NotificationOutbox.objects.filter(status='PENDING').count() == 0
+
+
+

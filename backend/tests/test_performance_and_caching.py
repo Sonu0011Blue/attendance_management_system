@@ -302,3 +302,96 @@ def test_metrics_endpoint_access_and_payload(setup_perf_env, monkeypatch):
     assert resp_token.json()["database"]["connected"] is True
 
 
+@pytest.mark.django_db
+def test_cache_failure_safety_and_graceful_degradation(setup_perf_env, monkeypatch):
+    """
+    PERF-CACHE-SAFETY: Verifies that cache exceptions, table absence, or backend outages
+    NEVER crash attendance calculation, NEVER return stale/incorrect percentages,
+    and safely fall back to authoritative database calculation.
+    """
+    student = setup_perf_env["student"]
+    subj = setup_perf_env["subj"]
+    div = setup_perf_env["div"]
+    faculty = setup_perf_env["faculty"]
+
+    # Create 2 conducted sessions with marks: 1 Present, 1 Absent (50.00% attendance)
+    from apps.timetable.models import LectureSession
+    from apps.attendance.models import AttendanceRecord
+    from apps.rooms.models import Room
+    import datetime
+
+    room = Room.objects.create(name="Room 101", capacity=60, room_type="CLASSROOM")
+
+    s1 = LectureSession.objects.create(
+        division=div, subject=subj, faculty=faculty, room=room,
+        session_date=datetime.date(2026, 10, 1), start_time=datetime.time(10, 0), end_time=datetime.time(11, 0),
+        session_type='THEORY', status='CONDUCTED'
+    )
+    s2 = LectureSession.objects.create(
+        division=div, subject=subj, faculty=faculty, room=room,
+        session_date=datetime.date(2026, 10, 2), start_time=datetime.time(10, 0), end_time=datetime.time(11, 0),
+        session_type='THEORY', status='CONDUCTED'
+    )
+    AttendanceRecord.objects.create(session=s1, student=student, status='PRESENT', marked_by=faculty)
+    AttendanceRecord.objects.create(session=s2, student=student, status='ABSENT', marked_by=faculty)
+
+    # Baseline calculation with cache active
+    res_normal = calculate_student_attendance(student, subject_id=subj.id, use_cache=True)
+    assert res_normal['overall_percentage'] == 50.00
+    assert res_normal['is_deficient'] is True
+
+    # Simulate catastrophic cache backend failure (e.g. database disconnection or missing cache table)
+    def broken_cache_get(*args, **kwargs):
+        raise RuntimeError("OperationalError: relation ams_cache_table does not exist")
+
+    def broken_cache_set(*args, **kwargs):
+        raise RuntimeError("DatabaseError: Connection pool exhausted")
+
+    monkeypatch.setattr(cache, 'get', broken_cache_get)
+    monkeypatch.setattr(cache, 'set', broken_cache_set)
+
+    # Calculation MUST succeed without crashing and return the 100% authoritative database calculation
+    res_degraded = calculate_student_attendance(student, subject_id=subj.id, use_cache=True)
+    assert res_degraded['overall_percentage'] == 50.00
+    assert res_degraded['total_conducted'] == 2
+    assert res_degraded['total_attended'] == 1
+    assert res_degraded['is_deficient'] is True
+
+
+@pytest.mark.django_db
+def test_post_migrate_ensures_cache_table_reproducibly():
+    """
+    PERF-01-PROD: Verify that ensure_cache_table_exists creates the cache table
+    automatically when DatabaseCache is configured without requiring manual steps.
+    """
+    from django.conf import settings
+    from apps.common.apps import ensure_cache_table_exists
+    from django.db import connection
+
+    original_caches = settings.CACHES
+    test_table = "ams_auto_init_cache"
+    settings.CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            'LOCATION': test_table,
+            'TIMEOUT': 300,
+        }
+    }
+
+    try:
+        # Run ensure_cache_table_exists
+        ensure_cache_table_exists(sender=None)
+
+        # Verify table exists in the database
+        with connection.cursor() as cursor:
+            tables = connection.introspection.table_names(cursor)
+            assert test_table in tables
+
+        # Clean up
+        with connection.cursor() as cursor:
+            cursor.execute(f"DROP TABLE IF EXISTS {test_table}")
+    finally:
+        settings.CACHES = original_caches
+
+
+

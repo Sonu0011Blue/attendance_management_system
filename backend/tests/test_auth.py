@@ -264,9 +264,30 @@ def test_cookie_csrf_protection_on_state_modifying_requests(faculty_user):
     assert client_csrf.status_code == 403
     assert 'CSRF' in str(client_csrf.data)
 
+    # POST with invalid / mismatched CSRF token must be rejected with 403 Forbidden
+    client.cookies['csrftoken'] = 'valid-format-csrf-token-1234567890123456789012'
+    mismatched_resp = client.post(
+        '/api/v1/auth/logout/',
+        HTTP_X_CSRFTOKEN='completely-wrong-mismatched-csrf-token'
+    )
+    assert mismatched_resp.status_code == 403
+    assert 'CSRF' in str(mismatched_resp.data)
+
+    # POST with valid matching CSRF token succeeds
+    from django.middleware.csrf import _get_new_csrf_string, _mask_cipher_secret
+    raw_csrf = _get_new_csrf_string()
+    masked_csrf = _mask_cipher_secret(raw_csrf)
+    valid_client = APIClient(enforce_csrf_checks=True)
+    valid_client.cookies['ams_token'] = token.key
+    valid_client.cookies['csrftoken'] = raw_csrf
+    resp_valid = valid_client.post('/api/v1/auth/logout/', HTTP_X_CSRFTOKEN=masked_csrf)
+    assert resp_valid.status_code == 200
+    assert not UserToken.objects.filter(key=token.key).exists()
+
     # Bearer token via Authorization header bypasses CSRF check (machine API client)
+    token2 = UserToken.generate(faculty_user)
     header_client = APIClient(enforce_csrf_checks=True)
-    header_client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.key}')
+    header_client.credentials(HTTP_AUTHORIZATION=f'Bearer {token2.key}')
     resp_header = header_client.post('/api/v1/auth/logout/')
     assert resp_header.status_code == 200
 

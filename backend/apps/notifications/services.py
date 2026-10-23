@@ -1,3 +1,4 @@
+import os
 import logging
 import smtplib
 from abc import ABC, abstractmethod
@@ -5,7 +6,7 @@ from datetime import timedelta
 from typing import Optional
 from django.utils import timezone
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMessage, send_mail
 from apps.academics.models import Division, Subject
 from apps.students.models import Student
 from .models import NotificationState, NotificationOutbox
@@ -29,19 +30,42 @@ class SMTPEmailProvider(BaseEmailProvider):
         if not host or not password:
             logger.error("SMTP delivery aborted: Missing EMAIL_HOST or EMAIL_HOST_PASSWORD configuration.")
             raise ValueError("Email delivery error: SMTP host or credentials not configured.")
-        try:
-            from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'ams-alerts@college.edu')
-            send_mail(
-                subject=subject,
-                message=body,
-                from_email=from_email,
-                recipient_list=[to_email],
-                fail_silently=False,
-            )
-            return True
-        except Exception as e:
-            logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
-            raise e
+
+        # Staging recipient safety guard: prevent accidental dispatches to real students/faculty
+        staging_override = getattr(settings, 'STAGING_EMAIL_OVERRIDE', os.getenv('STAGING_EMAIL_OVERRIDE'))
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'ams-alerts@college.edu')
+
+        if staging_override:
+            logger.info("[STAGING_RECIPIENT_INTERCEPT] Intercepted dispatch for '%s' -> redirected to '%s'", to_email, staging_override)
+            try:
+                msg = EmailMessage(
+                    subject=subject,
+                    body=body,
+                    from_email=from_email,
+                    to=[staging_override],
+                    headers={
+                        'X-Original-Recipient': to_email,
+                        'X-AMS-Delivery-Environment': 'staging',
+                    }
+                )
+                msg.send(fail_silently=False)
+                return True
+            except Exception as e:
+                logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
+                raise e
+        else:
+            try:
+                send_mail(
+                    subject=subject,
+                    message=body,
+                    from_email=from_email,
+                    recipient_list=[to_email],
+                    fail_silently=False,
+                )
+                return True
+            except Exception as e:
+                logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
+                raise e
 
 def get_email_service() -> BaseEmailProvider:
     provider_name = getattr(settings, 'EMAIL_PROVIDER', 'console').lower()
@@ -186,6 +210,12 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
                 outbox_item.save(update_fields=['status', 'sent_at', 'error_message', 'updated_at'])
                 dispatched_count += 1
         except Exception as e:
+            raw_err = str(e)
+            smtp_pw = getattr(settings, 'EMAIL_HOST_PASSWORD', '')
+            if smtp_pw and len(smtp_pw) > 3:
+                raw_err = raw_err.replace(smtp_pw, '***')
+            sanitized_err = raw_err[:500]
+
             outbox_item.retry_count += 1
             if outbox_item.retry_count >= max_retries:
                 outbox_item.status = 'FAILED_PERMANENT'
@@ -194,11 +224,11 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
                     outbox_item.id,
                     outbox_item.recipient_email,
                     outbox_item.retry_count,
-                    str(e)[:500]
+                    sanitized_err
                 )
             else:
                 outbox_item.status = 'FAILED'
-            outbox_item.error_message = str(e)[:500]
+            outbox_item.error_message = sanitized_err
             outbox_item.save(update_fields=['retry_count', 'status', 'error_message', 'updated_at'])
 
     return dispatched_count
