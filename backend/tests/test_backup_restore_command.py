@@ -260,3 +260,116 @@ def test_crypto_backup_v2_streaming_and_legacy_v1_compatibility(tmp_path):
         decrypt_backup_file(enc_multi, tmp_path / "wrong_pw_out.bin", "WrongPassphrase123!")
 
 
+def test_backup_retention_pruning_and_offsite_sync(tmp_path, monkeypatch):
+    """
+    OPS-BACKUP-01 & OPS-DR: Verify that backup execution prunes old dumps
+    exceeding retention threshold and successfully replicates to offsite path.
+    """
+    import time
+    from django.core.management import call_command
+    from django.conf import settings
+
+    backup_dir = tmp_path / "local_backups"
+    backup_dir.mkdir()
+    offsite_dir = tmp_path / "offsite_storage"
+    offsite_dir.mkdir()
+
+    # Create dummy source SQLite DB
+    db_file = tmp_path / "source.db"
+    conn = sqlite3.connect(str(db_file))
+    conn.execute("CREATE TABLE test_data (id INTEGER PRIMARY KEY, note TEXT);")
+    conn.execute("INSERT INTO test_data (note) VALUES ('Retained record');")
+    conn.commit()
+    conn.close()
+
+    # Create an old backup file that should be pruned (modified 10 days ago)
+    old_backup = backup_dir / "ams_sqlite_20261001_000000.dump"
+    old_backup.write_text("old dump content")
+    ten_days_ago = time.time() - (10 * 86400)
+    os.utime(str(old_backup), (ten_days_ago, ten_days_ago))
+
+    # Configure isolated settings
+    original_db = settings.DATABASES
+    settings.DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': str(db_file),
+        }
+    }
+
+    try:
+        call_command(
+            'backup_database',
+            output_dir=str(backup_dir),
+            retention_days=7,
+            offsite_path=str(offsite_dir),
+            encrypt=True,
+            passphrase="PruningTestPassphrase2026!"
+        )
+
+        # 1. Verify old backup was pruned
+        assert not old_backup.exists(), "Backups older than retention period must be pruned"
+
+        # 2. Verify new backup exists in local backup_dir
+        local_files = list(backup_dir.glob("ams_*.dump.enc"))
+        assert len(local_files) == 1
+        new_backup = local_files[0]
+        assert new_backup.exists()
+
+        # 3. Verify offsite replication succeeded
+        offsite_files = list(offsite_dir.glob("ams_*.dump.enc"))
+        assert len(offsite_files) == 1
+        assert offsite_files[0].name == new_backup.name
+        assert offsite_files[0].stat().st_size == new_backup.stat().st_size
+
+        # Check that sha256 checksum was also replicated
+        offsite_checksums = list(offsite_dir.glob("*.sha256"))
+        assert len(offsite_checksums) == 1
+
+    finally:
+        settings.DATABASES = original_db
+
+
+def test_run_backup_schedule_run_once(tmp_path, monkeypatch):
+    """
+    OPS-BACKUP-01: Verify run_backup_schedule command in --run-once mode
+    creates encrypted backup with retention pruning.
+    """
+    from django.core.management import call_command
+    from django.conf import settings
+
+    backup_dir = tmp_path / "scheduled_backups"
+    backup_dir.mkdir()
+
+    db_file = tmp_path / "sched_source.db"
+    conn = sqlite3.connect(str(db_file))
+    conn.execute("CREATE TABLE sched_test (id INT);")
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("BACKUP_ENCRYPTION_KEY", "ScheduledPassphrase2026!")
+
+    original_db = settings.DATABASES
+    settings.DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': str(db_file),
+        }
+    }
+
+    try:
+        call_command(
+            'run_backup_schedule',
+            run_once=True,
+            output_dir=str(backup_dir),
+            retention_days=7
+        )
+
+        backups = list(backup_dir.glob("ams_*.dump.enc"))
+        assert len(backups) == 1
+        assert backups[0].stat().st_size > 0
+    finally:
+        settings.DATABASES = original_db
+
+
+

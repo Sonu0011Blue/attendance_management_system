@@ -1,4 +1,4 @@
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.db.models import Count, Q
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -10,7 +10,7 @@ from apps.timetable.models import LectureSession
 from apps.attendance.models import AttendanceRecord
 from .builders.pdf_builder import generate_attendance_pdf
 from .builders.docx_builder import generate_attendance_docx
-from .builders.csv_builder import generate_attendance_csv
+from .builders.csv_builder import generate_attendance_csv, stream_attendance_csv
 
 def check_and_get_division_for_user(user, division_id):
     """
@@ -183,6 +183,30 @@ class MonthlyAttendanceReportDOCXView(APIView):
         response['Content-Disposition'] = f'attachment; filename="Attendance_Report_{division.name.replace(" ", "_")}.docx"'
         return response
 
+class MonthlyAttendanceReportCSVView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(responses={(200, 'text/csv'): str})
+    def get(self, request):
+        div_id = request.query_params.get('division_id')
+        sub_id = request.query_params.get('subject_id')
+        if not div_id:
+            return Response({'success': False, 'error': {'code': 'MISSING_PARAM', 'message': 'division_id query parameter is required.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        division, err_code = check_and_get_division_for_user(request.user, div_id)
+        if err_code == 'NOT_FOUND':
+            return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Division not found.'}}, status=status.HTTP_404_NOT_FOUND)
+        if err_code == 'PERMISSION_DENIED':
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not assigned to this division.'}}, status=status.HTTP_403_FORBIDDEN)
+
+        division, subject, sub_title, headers, rows = build_report_data(div_id, sub_id, division_obj=division)
+        response = StreamingHttpResponse(
+            stream_attendance_csv(headers, rows),
+            content_type='text/csv'
+        )
+        response['Content-Disposition'] = f'attachment; filename="Monthly_Attendance_{division.name.replace(" ", "_")}.csv"'
+        return response
+
 class DeficiencyReportCSVView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -200,10 +224,12 @@ class DeficiencyReportCSVView(APIView):
             return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not assigned to this division.'}}, status=status.HTTP_403_FORBIDDEN)
 
         division, subject, sub_title, headers, rows = build_report_data(div_id, sub_id, division_obj=division)
-        # Filter strictly for deficient rows (< 75%)
-        deficient_rows = [r for r in rows if r[-1] == 'DEFICIENT']
-        csv_stream = generate_attendance_csv(headers, deficient_rows)
+        # Filter strictly for deficient rows (< 75%) using a generator for bounded memory streaming
+        deficient_rows_generator = (r for r in rows if r[-1] == 'DEFICIENT')
 
-        response = HttpResponse(csv_stream.getvalue(), content_type='text/csv')
+        response = StreamingHttpResponse(
+            stream_attendance_csv(headers, deficient_rows_generator),
+            content_type='text/csv'
+        )
         response['Content-Disposition'] = f'attachment; filename="Deficiency_Warning_Report_{division.name.replace(" ", "_")}.csv"'
         return response

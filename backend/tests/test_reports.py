@@ -22,7 +22,24 @@ def test_deficiency_csv_export(auth_client_faculty, academic_setup):
     resp = auth_client_faculty.get(f'/api/v1/reports/deficiency/csv/?division_id={div.id}')
     assert resp.status_code == 200
     assert 'text/csv' in resp['Content-Type']
-    assert "Roll No,PRN (Last 4),Student Name" in resp.content.decode('utf-8')
+    assert resp.streaming is True
+    content = b"".join(resp.streaming_content).decode('utf-8')
+    assert "Roll No,PRN (Last 4),Student Name" in content
+
+
+@pytest.mark.django_db
+def test_monthly_csv_export_streaming(auth_client_faculty, academic_setup):
+    """
+    PERF-CSV-01: Verify monthly attendance statement supports streaming HTTP response with bounded memory.
+    """
+    div = academic_setup['division']
+    resp = auth_client_faculty.get(f'/api/v1/reports/monthly/csv/?division_id={div.id}')
+    assert resp.status_code == 200
+    assert 'text/csv' in resp['Content-Type']
+    assert resp.streaming is True
+    content = b"".join(resp.streaming_content).decode('utf-8')
+    assert "Roll No,PRN (Last 4),Student Name" in content
+    assert "attachment; filename=" in resp['Content-Disposition']
 
 
 def test_csv_formula_injection_sanitization():

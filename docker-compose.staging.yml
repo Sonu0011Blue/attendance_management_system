@@ -43,10 +43,12 @@ services:
       EMAIL_HOST_USER: ${EMAIL_HOST_USER:-resend}
       EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
+      NOTIFICATION_WORKER_HEARTBEAT_FILE: /var/run/ams/worker_heartbeat.json
     volumes:
       - staging_static_data:/app/staticfiles
       - staging_media_data:/app/media
       - staging_backups:/app/backups
+      - staging_worker_heartbeat:/var/run/ams
     expose:
       - "8000"
     networks:
@@ -81,6 +83,15 @@ services:
       EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
       SECRET_KEY: ${SECRET_KEY:-staging-secret-key-must-be-at-least-50-characters-long-in-prod}
+      NOTIFICATION_WORKER_HEARTBEAT_FILE: /var/run/ams/worker_heartbeat.json
+    volumes:
+      - staging_worker_heartbeat:/var/run/ams
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "run_notification_worker", "--check-health", "--max-stale", "45"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
     networks:
       - ams-staging-net
 
@@ -110,3 +121,4 @@ volumes:
   staging_static_data:
   staging_media_data:
   staging_backups:
+  staging_worker_heartbeat:

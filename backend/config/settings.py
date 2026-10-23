@@ -103,6 +103,8 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database Configuration
 # Default to SQLite for local development & pytest tests; PostgreSQL in production via DATABASE_URL
 DATABASE_URL = os.getenv('DATABASE_URL', '')
+DB_CONN_MAX_AGE = int(os.getenv('DB_CONN_MAX_AGE', '60'))
+
 if DATABASE_URL.startswith('postgres://') or DATABASE_URL.startswith('postgresql://'):
     import urllib.parse
     url = urllib.parse.urlparse(DATABASE_URL)
@@ -114,6 +116,7 @@ if DATABASE_URL.startswith('postgres://') or DATABASE_URL.startswith('postgresql
             'PASSWORD': url.password,
             'HOST': url.hostname,
             'PORT': url.port or 5432,
+            'CONN_MAX_AGE': DB_CONN_MAX_AGE,
         }
     }
 else:

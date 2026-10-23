@@ -134,20 +134,45 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
             state.last_percentage = overall_pct
             state.save()
 
-def process_outbox_queue(batch_size: int = 50, max_retries: int = 3) -> int:
+def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeout_seconds: int = 300) -> int:
     """
-    Background worker function to dispatch pending emails from the outbox.
-    Can be run via cron, Celery, or management command without Redis.
+    Background worker function to dispatch pending emails from the outbox (RELIAB-QUEUE-01).
+    Uses atomic work claiming with SELECT FOR UPDATE (SKIP LOCKED) on PostgreSQL and
+    in-flight lease recovery. Guarantees that concurrent workers never double-dispatch,
+    and no database row locks are held during slow SMTP/network calls.
     """
-    pending = NotificationOutbox.objects.filter(
-        status__in=['PENDING', 'FAILED'],
-        retry_count__lt=max_retries
-    ).order_by('created_at')[:batch_size]
+    from django.db import connection, transaction
+    from django.db.models import Q
+
+    stale_cutoff = timezone.now() - timedelta(seconds=lease_timeout_seconds)
+    claim_q = (
+        Q(status__in=['PENDING', 'FAILED']) |
+        Q(status='PROCESSING', updated_at__lte=stale_cutoff)
+    )
+
+    with transaction.atomic():
+        qs = NotificationOutbox.objects.filter(
+            claim_q,
+            retry_count__lt=max_retries
+        ).order_by('created_at')
+
+        if connection.vendor == 'postgresql':
+            qs = qs.select_for_update(skip_locked=True)
+
+        candidate_items = list(qs[:batch_size])
+        if not candidate_items:
+            return 0
+
+        claimed_ids = [item.id for item in candidate_items]
+        NotificationOutbox.objects.filter(id__in=claimed_ids).update(
+            status='PROCESSING',
+            updated_at=timezone.now()
+        )
 
     email_service = get_email_service()
     dispatched_count = 0
 
-    for outbox_item in pending:
+    for outbox_item in candidate_items:
         try:
             success = email_service.send_email(
                 to_email=outbox_item.recipient_email,

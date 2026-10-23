@@ -260,3 +260,45 @@ def test_perf_01_cross_worker_shared_cache_consistency():
     with connection.cursor() as cursor:
         cursor.execute(f"DROP TABLE IF EXISTS {table_name}")
 
+
+@pytest.mark.django_db
+def test_metrics_endpoint_access_and_payload(setup_perf_env, monkeypatch):
+    """
+    PERF-METRICS-01: Verify /api/v1/metrics/ RBAC isolation, metric payloads,
+    and token-based monitoring access.
+    """
+    admin = setup_perf_env["admin"]
+    faculty = setup_perf_env["faculty"]
+
+    client = APIClient()
+
+    # 1. Anonymous access is forbidden
+    resp = client.get('/api/v1/metrics/')
+    assert resp.status_code in [401, 403]
+
+    # 2. Faculty access is forbidden
+    client.force_authenticate(user=faculty)
+    resp = client.get('/api/v1/metrics/')
+    assert resp.status_code == 403
+
+    # 3. Admin access succeeds and returns complete operational metrics
+    client.force_authenticate(user=admin)
+    resp = client.get('/api/v1/metrics/')
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "system_status" in data
+    assert "database" in data
+    assert data["database"]["connected"] is True
+    assert "outbox_queue" in data
+    assert "pending" in data["outbox_queue"]
+    assert "notification_worker" in data
+    assert "backups" in data
+
+    # 4. Token-based access works for external monitoring without user session
+    client.force_authenticate(user=None)
+    monkeypatch.setenv("METRICS_AUTH_TOKEN", "PrometheusMonitoringSecret2026")
+    resp_token = client.get('/api/v1/metrics/', HTTP_X_METRICS_TOKEN="PrometheusMonitoringSecret2026")
+    assert resp_token.status_code == 200
+    assert resp_token.json()["database"]["connected"] is True
+
+

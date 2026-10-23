@@ -178,3 +178,139 @@ def test_run_notification_worker_daemon_bounded_run(academic_setup):
     assert "AMS Notification Worker cleanly stopped." in output
     assert NotificationOutbox.objects.filter(status='SENT').count() == 1
 
+
+@pytest.mark.django_db
+def test_notification_worker_heartbeat_and_health_probe(academic_setup, tmp_path):
+    """
+    DEFECT-OPS-01: Verify that run_notification_worker emits atomic heartbeat JSON,
+    and that --check-health validates heartbeat freshness and operational status.
+    """
+    import os
+    import json
+    import time
+    from django.core.management import call_command
+    from io import StringIO
+
+    heartbeat_path = str(tmp_path / "test_heartbeat.json")
+
+    # 1. Healthcheck fails when heartbeat file does not exist
+    with pytest.raises(SystemExit) as exc_info:
+        call_command(
+            'run_notification_worker',
+            check_health=True,
+            heartbeat_file=heartbeat_path,
+            stderr=StringIO()
+        )
+    assert exc_info.value.code == 1
+
+    # 2. Run 1 bounded iteration of worker with custom heartbeat path
+    student = academic_setup['students'][0]
+    NotificationOutbox.objects.create(
+        recipient_email=student.official_email,
+        student=student,
+        subject_line="Heartbeat Test Alert",
+        body_text="Testing heartbeat generation",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PENDING'
+    )
+
+    out = StringIO()
+    call_command(
+        'run_notification_worker',
+        poll_interval=1,
+        batch_size=5,
+        max_iterations=1,
+        heartbeat_file=heartbeat_path,
+        stdout=out
+    )
+    assert os.path.exists(heartbeat_path)
+    with open(heartbeat_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    # The worker terminates cleanly at max_iterations, setting status to 'stopped'
+    assert data["status"] == "stopped"
+    assert data["iterations"] == 1
+    assert data["dispatched_total"] == 1
+
+    # 3. Simulate a running worker heartbeat
+    data["status"] = "running"
+    data["timestamp"] = time.time()
+    with open(heartbeat_path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+    # Healthcheck should succeed (exit 0)
+    health_out = StringIO()
+    with pytest.raises(SystemExit) as exc_info:
+        call_command(
+            'run_notification_worker',
+            check_health=True,
+            heartbeat_file=heartbeat_path,
+            max_stale=30,
+            stdout=health_out
+        )
+    assert exc_info.value.code == 0
+    assert "Healthcheck OK: Worker running" in health_out.getvalue()
+
+    # 4. Simulate stale heartbeat (age > max_stale)
+    data["timestamp"] = time.time() - 100
+    with open(heartbeat_path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+    health_err = StringIO()
+    with pytest.raises(SystemExit) as exc_info:
+        call_command(
+            'run_notification_worker',
+            check_health=True,
+            heartbeat_file=heartbeat_path,
+            max_stale=30,
+            stderr=health_err
+        )
+    assert exc_info.value.code == 1
+    assert "Worker heartbeat is stale" in health_err.getvalue()
+
+
+@pytest.mark.django_db
+def test_outbox_processing_lease_claiming_and_recovery(academic_setup):
+    """
+    RELIAB-QUEUE-01: Verify atomic status='PROCESSING' state claiming,
+    in-flight lock release during SMTP dispatch, and stale lease recovery.
+    """
+    import datetime
+    from django.utils import timezone
+    from apps.notifications.services import process_outbox_queue
+
+    student = academic_setup['students'][0]
+
+    # Stale item stuck in 'PROCESSING' over 5 minutes ago
+    stale_item = NotificationOutbox.objects.create(
+        recipient_email=student.official_email,
+        student=student,
+        subject_line="Stale Alert",
+        body_text="Abandoned in flight",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PROCESSING'
+    )
+    # Force updated_at back 10 minutes
+    NotificationOutbox.objects.filter(id=stale_item.id).update(
+        updated_at=timezone.now() - datetime.timedelta(minutes=10)
+    )
+
+    # Normal pending item
+    fresh_item = NotificationOutbox.objects.create(
+        recipient_email=student.official_email,
+        student=student,
+        subject_line="Fresh Alert",
+        body_text="New alert",
+        notification_type='THRESHOLD_75_WARNING',
+        status='PENDING'
+    )
+
+    # Process outbox queue - should recover stale item and process fresh item
+    dispatched = process_outbox_queue(batch_size=10, max_retries=3)
+    assert dispatched == 2
+
+    stale_item.refresh_from_db()
+    fresh_item.refresh_from_db()
+    assert stale_item.status == 'SENT'
+    assert fresh_item.status == 'SENT'
+
+

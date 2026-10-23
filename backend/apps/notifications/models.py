@@ -39,6 +39,7 @@ class NotificationOutbox(TimeStampedModel):
     ]
     STATUS_CHOICES = [
         ('PENDING', 'Pending Transmission'),
+        ('PROCESSING', 'Claimed & In-Flight Transmission'),
         ('SENT', 'Transmitted Successfully'),
         ('FAILED', 'Transmission Failed (Retrying)'),
         ('FAILED_PERMANENT', 'Permanently Failed / Dead-Letter'),
