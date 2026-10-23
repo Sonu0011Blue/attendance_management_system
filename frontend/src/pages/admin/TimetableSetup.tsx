@@ -22,9 +22,11 @@ export default function TimetableSetup() {
   const [clashes, setClashes] = useState<Clash[] | null>(null);
   const [override, setOverride] = useState('');
   const [overrideError, setOverrideError] = useState('');
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
 
-  const set = (patch: Partial<Omit<Slot, 'id'>>) => { setDraft((d) => ({ ...d, ...patch })); setClashes(null); };
+  const set = (patch: Partial<Omit<Slot, 'id'>>) => { setDraft((d) => ({ ...d, ...patch })); setClashes(null); setServerError(null); };
   const year = CLASSES[draft.classKey].year;
   const subjects = Object.values(SUBJECTS).filter((s) => s.classYear === year);
   const startOptions = draft.type === 'lab' ? LAB_START_PERIODS : PERIODS.map((_, i) => i);
@@ -37,23 +39,33 @@ export default function TimetableSetup() {
         s.type === 'lab' ? 'border-navy/40 bg-info-fill' : 'border-line bg-white',
         s.id === lastAdded && 'ring-2 ring-accent')}>
         <div className="text-sm font-semibold text-ink-900">{subjectName(s.subject).replace(/ Lab$/, '')}</div>
-        <div className="text-ink-700">{PEOPLE[s.facultyId].name}</div>
+        <div className="text-ink-700">{PEOPLE[s.facultyId]?.name || s.facultyId}</div>
         <div className="text-ink-700">{s.room}{s.batch && ` · ${s.batch}`}</div>
       </div>
     ),
   }));
 
   const check = () => {
+    setServerError(null);
     const found = findClashes(slots, draft);
     if (found.length === 0) save();
     else setClashes(found);
   };
-  const save = (reason?: string) => {
-    setLastAdded(addSlot(draft, reason));
-    setViewing(draft.classKey);
-    setClashes(null);
-    setOverride('');
-    toast(reason ? 'Slot saved with override. Logged with your reason.' : 'Slot saved. No clashes.');
+  const save = async (reason?: string) => {
+    setSaving(true);
+    setServerError(null);
+    try {
+      const id = await addSlot(draft, reason);
+      setLastAdded(id);
+      setViewing(draft.classKey);
+      setClashes(null);
+      setOverride('');
+      toast(reason ? 'Slot saved with override. Logged with your reason.' : 'Slot saved. No clashes.');
+    } catch (err: any) {
+      setServerError(err?.message || 'Server rejected slot assignment.');
+    } finally {
+      setSaving(false);
+    }
   };
   const saveOverride = () => {
     if (override.trim().length < 5) { setOverrideError('Enter a reason — overrides are logged.'); return; }
@@ -136,6 +148,13 @@ export default function TimetableSetup() {
               </Field>
             )}
 
+            {serverError && (
+              <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
+                <div className="font-semibold">Failed to save slot</div>
+                <div className="mt-0.5 text-xs">{serverError}</div>
+              </Banner>
+            )}
+
             {clashes && clashes.length > 0 ? (
               <div className="space-y-3">
                 <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
@@ -144,7 +163,7 @@ export default function TimetableSetup() {
                     {clashes.map((c, i) => (
                       <li key={i}>
                         <span className="font-semibold capitalize">{c.kind}:</span>{' '}
-                        {c.kind === 'faculty' ? PEOPLE[c.slot.facultyId].name : c.kind === 'room' ? c.slot.room : CLASSES[c.slot.classKey].label} already has {c.slot.subject} · {CLASSES[c.slot.classKey].short} · {DAYS[c.slot.day].short} {PERIODS[c.slot.period].start}
+                        {c.kind === 'faculty' ? PEOPLE[c.slot.facultyId]?.name || c.slot.facultyId : c.kind === 'room' ? c.slot.room : CLASSES[c.slot.classKey]?.label || c.slot.classKey} already has {c.slot.subject} · {CLASSES[c.slot.classKey]?.short || c.slot.classKey} · {DAYS[c.slot.day]?.short || c.slot.day} {PERIODS[c.slot.period]?.start || ''}
                       </li>
                     ))}
                   </ul>
@@ -153,12 +172,15 @@ export default function TimetableSetup() {
                   {(id) => <Textarea id={id} value={override} invalid={!!overrideError} onChange={(e) => { setOverride(e.target.value); setOverrideError(''); }} placeholder="e.g. Shared room agreed with Prof. More for this semester" />}
                 </Field>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button onClick={() => setClashes(null)}>Change slot</Button>
-                  <Button variant="danger" onClick={saveOverride}>Save with override</Button>
+                  <Button onClick={() => setClashes(null)} disabled={saving}>Change slot</Button>
+                  <Button variant="danger" onClick={saveOverride} disabled={saving}>{saving ? 'Saving...' : 'Save with override'}</Button>
                 </div>
               </div>
             ) : (
-              <Button variant="primary" size="lg" block onClick={check}><CheckCircle2 className="h-4 w-4" />Check &amp; save slot</Button>
+              <Button variant="primary" size="lg" block onClick={check} disabled={saving}>
+                <CheckCircle2 className="h-4 w-4" />
+                {saving ? 'Saving slot...' : 'Check & save slot'}
+              </Button>
             )}
             <p className="text-[13px] text-ink-500">Slots repeat weekly from 26 Oct. Changing a slot later never alters past sessions.</p>
           </div>

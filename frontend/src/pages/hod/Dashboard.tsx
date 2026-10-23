@@ -1,13 +1,14 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ClassKey } from '../../types';
 import { CLASSES, CLASS_KEYS, COLLEGE, NOW, PEOPLE, THRESHOLD } from '../../data/catalog';
 import { useApp } from '../../store/AppStore';
 import { Page } from '../../components/Shell';
-import { Button, Card, Dialog, Empty, KpiCard, PageHeader, PctPill, Pill, SearchInput, Select } from '../../components/ui';
+import { Banner, Button, Card, Dialog, Empty, KpiCard, PageHeader, PctPill, Pill, SearchInput, Select } from '../../components/ui';
 import { AttendanceChart } from '../../components/AttendanceChart';
 import { useToast } from '../../components/Toast';
 import { cn, fmtDayMonth, hoursBetween, parseDate } from '../../lib/format';
+import { attendanceApi, academicsApi } from '../../lib/api';
 
 type Year = 'all' | 'SY' | 'TY' | 'BT';
 
@@ -24,7 +25,60 @@ export default function Dashboard() {
   const [showAll, setShowAll] = useState(false);
   const [reminded, setReminded] = useState(false);
   const [ttOpen, setTtOpen] = useState(false);
+  const [serverSummary, setServerSummary] = useState<any>(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [divisionMap, setDivisionMap] = useState<Record<string, number>>({
+    'SY-A': 1, 'SY-B': 2, 'TY-A': 3, 'TY-B': 4, 'BT-A': 5, 'BT-B': 6
+  });
   const tableRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    academicsApi.getDivisions().then((res) => {
+      if (res.ok && res.data?.results) {
+        const map: Record<string, number> = {};
+        for (const div of res.data.results) {
+          const key = (div.code || div.name).toUpperCase();
+          if (key.includes('TY') && key.includes('B')) map['TY-B'] = div.id;
+          else if (key.includes('TY')) map['TY-A'] = div.id;
+          else if (key.includes('SY') && key.includes('B')) map['SY-B'] = div.id;
+          else if (key.includes('SY')) map['SY-A'] = div.id;
+          else if (key.includes('BT') && key.includes('B')) map['BT-B'] = div.id;
+          else if (key.includes('BT')) map['BT-A'] = div.id;
+          map[div.name] = div.id;
+        }
+        setDivisionMap((prev) => ({ ...prev, ...map }));
+      }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const targetKey = classFilter || 'TY-A';
+    const divId = divisionMap[targetKey] || 1;
+
+    setLoadingSummary(true);
+    setSummaryError(null);
+
+    attendanceApi.getDivisionSummary(divId)
+      .then((res) => {
+        if (!isCurrent) return;
+        if (res.ok && res.data && res.data.students) {
+          setServerSummary(res.data);
+        } else if (!res.ok) {
+          setSummaryError(res.error?.message || 'Failed to load authoritative division summary.');
+        }
+      })
+      .catch((err) => {
+        if (!isCurrent) return;
+        setSummaryError(err instanceof Error ? err.message : 'Network error loading division summary.');
+      })
+      .finally(() => {
+        if (isCurrent) setLoadingSummary(false);
+      });
+
+    return () => { isCurrent = false; };
+  }, [classFilter, divisionMap]);
 
   const active = students.filter((s) => s.status === 'Active' && stats[s.prn]);
   const sum = (list: typeof active) => {
@@ -86,6 +140,26 @@ export default function Dashboard() {
           <Button variant="primary" onClick={() => navigate('/hod/reports?type=defaulter')}>Generate report</Button>
         </>}
       />
+
+      {summaryError && (
+        <div className="mb-4">
+          <Banner tone="amber">
+            Authoritative calculation notice: {summaryError} (Displaying cached baseline).
+          </Banner>
+        </div>
+      )}
+      {serverSummary && classFilter && (
+        <div className="mb-4">
+          <Banner tone="info">
+            Authoritative {CLASSES[classFilter].label} metrics: {serverSummary.deficient_students_count} students below 75% out of {serverSummary.total_students} enrolled.
+          </Banner>
+        </div>
+      )}
+      {loadingSummary && (
+        <div className="mb-3 text-xs font-medium text-emerald-700 animate-pulse">
+          Synchronizing authoritative attendance metrics from PostgreSQL...
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Department attendance" value={`${deptPct.toFixed(1)}%`} valueTone={deptPct < THRESHOLD ? 'red' : undefined}>

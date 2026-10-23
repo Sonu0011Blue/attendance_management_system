@@ -95,6 +95,32 @@ services:
     networks:
       - ams-staging-net
 
+  # Automated daily database backup scheduler daemon (OPS-BACKUP-01 / OPS-DR).
+  # Triggers daily encrypted backup at 02:00, prunes older than 7 days, and writes SHA-256 digests.
+  backup-scheduler:
+    image: attendance_management_system-backend:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ams-staging-backup-scheduler
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: python manage.py run_backup_schedule --schedule-hour 2 --schedule-minute 0 --retention-days 7 --output-dir /app/backups/
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings
+      DEBUG: "False"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:-change_me_in_staging_secrets}@db:5432/${POSTGRES_DB:-ams_staging}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      SECRET_KEY: ${SECRET_KEY:-staging-secret-key-must-be-at-least-50-characters-long-in-prod}
+    volumes:
+      - staging_backups:/app/backups
+    networks:
+      - ams-staging-net
+
   nginx:
     image: nginx:1.25-alpine
     container_name: ams-staging-nginx

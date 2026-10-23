@@ -133,8 +133,8 @@ class MonthlyAttendanceReportPDFView(APIView):
 
     @extend_schema(responses={(200, 'application/pdf'): bytes})
     def get(self, request):
-        div_id = request.query_params.get('division_id')
-        sub_id = request.query_params.get('subject_id')
+        div_id = request.query_params.get('division_id') or request.query_params.get('division')
+        sub_id = request.query_params.get('subject_id') or request.query_params.get('subject')
         if not div_id:
             return Response({'success': False, 'error': {'code': 'MISSING_PARAM', 'message': 'division_id query parameter is required.'}}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -161,8 +161,8 @@ class MonthlyAttendanceReportDOCXView(APIView):
 
     @extend_schema(responses={(200, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'): bytes})
     def get(self, request):
-        div_id = request.query_params.get('division_id')
-        sub_id = request.query_params.get('subject_id')
+        div_id = request.query_params.get('division_id') or request.query_params.get('division')
+        sub_id = request.query_params.get('subject_id') or request.query_params.get('subject')
         if not div_id:
             return Response({'success': False, 'error': {'code': 'MISSING_PARAM', 'message': 'division_id query parameter is required.'}}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -188,8 +188,8 @@ class MonthlyAttendanceReportCSVView(APIView):
 
     @extend_schema(responses={(200, 'text/csv'): str})
     def get(self, request):
-        div_id = request.query_params.get('division_id')
-        sub_id = request.query_params.get('subject_id')
+        div_id = request.query_params.get('division_id') or request.query_params.get('division')
+        sub_id = request.query_params.get('subject_id') or request.query_params.get('subject')
         if not div_id:
             return Response({'success': False, 'error': {'code': 'MISSING_PARAM', 'message': 'division_id query parameter is required.'}}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -212,8 +212,8 @@ class DeficiencyReportCSVView(APIView):
 
     @extend_schema(responses={(200, 'text/csv'): str})
     def get(self, request):
-        div_id = request.query_params.get('division_id')
-        sub_id = request.query_params.get('subject_id')
+        div_id = request.query_params.get('division_id') or request.query_params.get('division')
+        sub_id = request.query_params.get('subject_id') or request.query_params.get('subject')
         if not div_id:
             return Response({'success': False, 'error': {'code': 'MISSING_PARAM', 'message': 'division_id query parameter is required.'}}, status=status.HTTP_400_BAD_REQUEST)
 

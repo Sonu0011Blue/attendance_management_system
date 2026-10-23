@@ -79,7 +79,7 @@ Checksum file written: /app/backups/ams_pg_ams_db_20261022_160000.dump.sha256
 1. **Put System in Maintenance Mode (Reverse Proxy):**
    ```bash
    # Temporarily route incoming web traffic to maintenance page
-   docker compose -f docker-compose.staging.yml exec reverse-proxy \
+   docker compose -f docker-compose.staging.yml exec nginx \
      cp /etc/nginx/maintenance.html /usr/share/nginx/html/index.html
    ```
 
@@ -106,7 +106,7 @@ Checksum file written: /app/backups/ams_pg_ams_db_20261022_160000.dump.sha256
 5. **Disable Maintenance Mode:**
    ```bash
    # Restore normal Vite application bundle
-   docker compose -f docker-compose.staging.yml exec reverse-proxy nginx -s reload
+   docker compose -f docker-compose.staging.yml exec nginx nginx -s reload
    ```
 
 ---
@@ -170,7 +170,7 @@ Checksum file written: /app/backups/ams_pg_ams_db_20261022_160000.dump.sha256
 
 | Step | Check Item | Expected Result | Verified By |
 |---|---|---|---|
-| 1 | Docker Containers Status | All 4 services (`backend`, `db`, `reverse-proxy`, `notification-scheduler`) `Up` | `docker compose ps` |
+| 1 | Docker Containers Status | All 5 services (`backend`, `db`, `nginx`, `notification-worker`, `backup-scheduler`) `Up` | `docker compose ps` |
 | 2 | API Health Probe | HTTP 200 `{"status": "healthy", "database": "connected"}` | `curl /api/v1/health/` |
 | 3 | Static Master Data | Departments, programs, classrooms loaded | Web Browser / Faculty Dashboard |
 | 4 | Offline Sync Drain | Queue drains without 500 error | Browser Console IndexedDB check |

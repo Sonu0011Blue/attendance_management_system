@@ -261,3 +261,61 @@ def test_student_import_dry_run_prevalidation(academic_setup, admin_user, auth_c
     assert resp.data['data']['errors'] == 3
     assert not Student.objects.filter(prn="23060361245555").exists()
 
+
+@pytest.mark.django_db
+def test_student_status_update_and_audit(academic_setup, auth_client_admin, auth_client_faculty):
+    """
+    Verify student status modification persists, supports both PK and PRN lookups,
+    creates immutable AuditEntry, and rejects unauthorized modifications.
+    """
+    from apps.audit.models import AuditEntry
+    div = academic_setup['division']
+    student = Student.objects.create(
+        prn="23060361249999",
+        roll_number="IT-99",
+        full_name="Persistent Test Student",
+        official_email="persist.test@college.edu",
+        division=div,
+        status="ACTIVE"
+    )
+
+    # 1. Faculty attempt -> 403 Forbidden
+    resp_faculty = auth_client_faculty.patch(
+        f'/api/v1/students/records/{student.id}/',
+        {'status': 'INACTIVE', 'reason': 'Faculty cannot change status'},
+        format='json'
+    )
+    assert resp_faculty.status_code == 403
+
+    # 2. Admin update via integer PK -> 200 OK
+    resp_admin_pk = auth_client_admin.patch(
+        f'/api/v1/students/records/{student.id}/',
+        {'status': 'INACTIVE', 'reason': 'Medical leave approved'},
+        format='json'
+    )
+    assert resp_admin_pk.status_code == 200
+    student.refresh_from_db()
+    assert student.status == 'INACTIVE'
+
+    audit_entry = AuditEntry.objects.filter(entity_name='Student', entity_id=student.prn).latest('created_at')
+    assert audit_entry.action_type == 'UPDATE'
+    assert audit_entry.old_values == {'status': 'ACTIVE'}
+    assert audit_entry.new_values == {'status': 'INACTIVE'}
+    assert 'Medical leave' in audit_entry.reason
+
+    # 3. Admin update via string PRN -> 200 OK
+    resp_admin_prn = auth_client_admin.patch(
+        f'/api/v1/students/records/{student.prn}/',
+        {'status': 'ARCHIVED', 'reason': 'Student graduated'},
+        format='json'
+    )
+    assert resp_admin_prn.status_code == 200
+    student.refresh_from_db()
+    assert student.status == 'ARCHIVED'
+
+    latest_audit = AuditEntry.objects.filter(entity_name='Student', entity_id=student.prn).latest('created_at')
+    assert latest_audit.old_values == {'status': 'INACTIVE'}
+    assert latest_audit.new_values == {'status': 'ARCHIVED'}
+    assert 'graduated' in latest_audit.reason
+
+

@@ -97,3 +97,28 @@ def test_report_generation_query_count_scales_o1(django_assert_num_queries, auth
     with django_assert_num_queries(8):
         resp = auth_client_faculty.get(f'/api/v1/reports/deficiency/csv/?division_id={div.id}')
         assert resp.status_code == 200
+
+
+@pytest.mark.django_db
+def test_reports_accept_both_division_and_division_id_params(auth_client_faculty, academic_setup):
+    """
+    Verify report endpoints accept both 'division' and 'division_id' query parameters for client interoperability.
+    """
+    div = academic_setup['division']
+    sub = academic_setup['subject_theory']
+
+    # PDF with division= instead of division_id=
+    resp_pdf = auth_client_faculty.get(f'/api/v1/reports/monthly/pdf/?division={div.id}&subject={sub.id}')
+    assert resp_pdf.status_code == 200
+    assert resp_pdf.content.startswith(b'%PDF')
+
+    # DOCX with division= instead of division_id=
+    resp_docx = auth_client_faculty.get(f'/api/v1/reports/monthly/docx/?division={div.id}&subject={sub.id}')
+    assert resp_docx.status_code == 200
+    assert resp_docx.content.startswith(b'PK')
+
+    # CSV with division= instead of division_id=
+    resp_csv = auth_client_faculty.get(f'/api/v1/reports/monthly/csv/?division={div.id}&subject={sub.id}')
+    assert resp_csv.status_code == 200
+    assert resp_csv.streaming is True
+

@@ -7,7 +7,7 @@ import { SEED_STUDENTS, computeStats, type StudentStat } from '../data/students'
 import { SEED_SLOTS } from '../data/timetable';
 import { EXTERNAL_SESSIONS, SEED_AUDIT, SEED_CORRECTIONS, seedSessions } from '../data/sessions';
 import { fmtDayMonth, hoursBetween, sessionStart } from '../lib/format';
-import { correctionsApi, timetableApi, attendanceApi, getCurrentUser } from '../lib/api';
+import { correctionsApi, timetableApi, attendanceApi, studentsApi, getCurrentUser } from '../lib/api';
 import {
   savePendingOperation,
   getAllPendingOperations,
@@ -75,13 +75,23 @@ export interface AppValue {
   syncPending: (forceRetryAll?: boolean) => Promise<number>;
   requestCorrection: (input: CorrectionInput) => Correction;
   decideCorrection: (id: string, approve: boolean, note: string) => void;
-  setStudentStatus: (prn: string, status: StudentStatus, reason: string) => void;
-  importStudents: (rows: Student[], fileName: string) => { added: number; skipped: number };
-  addSlot: (slot: Omit<Slot, 'id'>, overrideReason?: string) => string;
+  setStudentStatus: (prn: string, status: StudentStatus, reason: string) => Promise<void>;
+  importStudents: (rows: Student[], fileName: string, fileObj?: File) => Promise<{ added: number; skipped: number }>;
+  addSlot: (slot: Omit<Slot, 'id'>, overrideReason?: string) => Promise<string>;
+  refreshStudents?: () => Promise<void>;
+  refreshSlots?: () => Promise<void>;
   log: (action: string, entity: string, old: string, next: string) => void;
 }
 
 const Ctx = createContext<AppValue | null>(null);
+
+function toStudentStatus(s?: string): StudentStatus {
+  if (!s) return 'Active';
+  const u = s.toUpperCase();
+  if (u === 'INACTIVE') return 'Inactive';
+  if (u === 'ARCHIVED') return 'Archived';
+  return 'Active';
+}
 
 function toClassKey(name?: string): ClassKey {
   if (!name) return 'TY-A';
@@ -268,11 +278,70 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshStudents = useCallback(async () => {
+    try {
+      const res = await studentsApi.getStudents();
+      if (res.ok && res.data?.results && res.data.results.length > 0) {
+        const liveStudents: Student[] = res.data.results.map((st) => ({
+          id: st.id,
+          prn: (st as any).prn || `STU${st.id}`,
+          name: st.full_name,
+          rollNumber: st.roll_number,
+          classroomDisplay: st.classroom_display,
+          classKey: toClassKey(st.division_name),
+          email: `${((st as any).prn || `stu${st.id}`).toLowerCase()}@${COLLEGE.emailDomain}`,
+          status: toStudentStatus(st.status),
+          batch: (st as any).batch || 'A1',
+        }));
+        setStudents(liveStudents);
+      }
+    } catch {
+      // Fallback to existing state
+    }
+  }, []);
+
+  const refreshSlots = useCallback(async () => {
+    try {
+      const res = await timetableApi.getSlots();
+      if (res.ok && res.data?.results && res.data.results.length > 0) {
+        const liveSlots: Slot[] = res.data.results.map((item: any) => {
+          const startHour = parseInt((item.start_time || '09:00').split(':')[0], 10);
+          let period = 0;
+          if (startHour === 9) period = 0;
+          else if (startHour === 10) period = 1;
+          else if (startHour === 11) period = 2;
+          else if (startHour === 12) period = 3;
+          else if (startHour === 14) period = 4;
+          else if (startHour === 15) period = 5;
+
+          return {
+            id: String(item.id),
+            subject: item.subject_code || 'CS301',
+            facultyId: 'f-patil',
+            classKey: toClassKey(item.division_name),
+            room: item.room_name || 'Room 206',
+            day: Number(item.day_of_week ?? 0) as any,
+            period,
+            type: item.session_type === 'LAB' ? 'lab' : 'theory',
+            batch: item.batch,
+          };
+        });
+        setSlots(liveSlots);
+      }
+    } catch {
+      // Fallback
+    }
+  }, []);
+
   useEffect(() => {
     if (role) {
       refreshSessions().catch(() => {});
+      if (role === 'admin' || role === 'hod') {
+        refreshStudents().catch(() => {});
+        refreshSlots().catch(() => {});
+      }
     }
-  }, [role, refreshSessions]);
+  }, [role, refreshSessions, refreshStudents, refreshSlots]);
 
   // On mount: Restore pending operations from IndexedDB so offline work survives page reloads
   useEffect(() => {
@@ -506,14 +575,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   // PATCH /api/v1/students/{prn}/status/
-  const setStudentStatus: AppValue['setStudentStatus'] = (prn, status, reason) => {
-    const st = students.find((s) => s.prn === prn)!;
+  const setStudentStatus: AppValue['setStudentStatus'] = async (prn, status, reason) => {
+    const st = students.find((s) => s.prn === prn);
+    const oldStatus = st ? st.status : 'Active';
     setStudents((prev) => prev.map((s) => (s.prn === prn ? { ...s, status } : s)));
-    log('Status changed', `${prn} · ${st.name}`, st.status, `${status} — ${reason}`);
+    log('Status changed', `${prn} · ${st?.name || prn}`, oldStatus, `${status} — ${reason}`);
+
+    try {
+      const targetId = st?.id || prn;
+      const res = await studentsApi.updateStatus(targetId, status, reason);
+      if (!res.ok) {
+        console.warn('Server student status update failed:', res.error);
+      }
+    } catch (err) {
+      console.warn('Network error during student status update:', err);
+    }
   };
 
   // POST /api/v1/students/import/
-  const importStudents: AppValue['importStudents'] = (rows, fileName) => {
+  const importStudents: AppValue['importStudents'] = async (rows, fileName, fileObj) => {
+    if (fileObj) {
+      try {
+        const res = await studentsApi.importFile(fileObj);
+        if (res.ok && res.data && (res.data as any).data) {
+          const importedCount = (res.data as any).data.imported || 0;
+          const skippedCount = ((res.data as any).data.total_rows || 0) - importedCount;
+          log('Students imported', fileName, '—', `${importedCount} rows · ${skippedCount} skipped`);
+          await refreshStudents();
+          return { added: importedCount, skipped: skippedCount };
+        }
+      } catch (err) {
+        console.warn('Failed to upload student file to server:', err);
+      }
+    }
+
     const existing = new Set(students.map((s) => s.prn));
     const fresh = rows.filter((r) => !existing.has(r.prn));
     setStudents((prev) => [...prev, ...fresh].sort((a, b) => a.prn.localeCompare(b.prn)));
@@ -523,19 +618,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   // POST /api/v1/timetable/slots/
-  const addSlot: AppValue['addSlot'] = (slot, overrideReason) => {
-    const id = `slot-${Date.now()}`;
-    setSlots((prev) => [...prev, { ...slot, id }]);
+  const addSlot: AppValue['addSlot'] = async (slot, overrideReason) => {
+    const localId = `slot-${Date.now()}`;
+    setSlots((prev) => [...prev, { ...slot, id: localId }]);
     const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][slot.day];
     log(overrideReason ? 'Slot saved with override' : 'Slot saved',
       `${slot.subject} · ${CLASSES[slot.classKey].label} · ${day} ${PERIODS[slot.period].start}`,
-      '—', overrideReason ? `Clash overridden — ${overrideReason}` : `${slot.room} · ${PEOPLE[slot.facultyId].name}`);
-    return id;
+      '—', overrideReason ? `Clash overridden — ${overrideReason}` : `${slot.room} · ${PEOPLE[slot.facultyId]?.name || 'Faculty'}`);
+
+    try {
+      const periodInfo = PERIODS[slot.period];
+      const startTime = `${periodInfo.start}:00`;
+      const endTime = slot.type === 'lab' ? `${PERIODS[slot.period + 1]?.end || '17:00'}:00` : `${periodInfo.end}:00`;
+
+      const res = await timetableApi.createSlot({
+        academic_year: 1,
+        division: 1,
+        subject: 1,
+        faculty: 1,
+        room: 1,
+        day_of_week: slot.day,
+        start_time: startTime,
+        end_time: endTime,
+        session_type: slot.type === 'lab' ? 'LAB' : 'THEORY',
+        override_reason: overrideReason || '',
+      });
+
+      if (res.ok && res.data && (res.data as any).id) {
+        const serverId = String((res.data as any).id);
+        setSlots((prev) => prev.map((s) => (s.id === localId ? { ...s, id: serverId } : s)));
+        return serverId;
+      } else if (!res.ok && res.error) {
+        throw new Error(res.error.message || 'Timetable slot rejected by server.');
+      }
+    } catch (err) {
+      console.warn('Backend slot creation error:', err);
+      if (err instanceof Error && !err.message.includes('Network') && !err.message.includes('Failed to fetch')) {
+        throw err;
+      }
+    }
+    return localId;
   };
 
   const value: AppValue = {
     role, signIn, signOut, students, stats, slots, sessions, externalSessions: EXTERNAL_SESSIONS, corrections, audit,
-    isLoading, loadError, refreshSessions, loadSessionRoster,
+    isLoading, loadError, refreshSessions, loadSessionRoster, refreshStudents, refreshSlots,
     saveDraft, submitSession, cancelSession, syncPending, requestCorrection, decideCorrection,
     setStudentStatus, importStudents, addSlot, log,
   };

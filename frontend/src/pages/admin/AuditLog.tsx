@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Download, Lock } from 'lucide-react';
-import type { AuditRole } from '../../types';
+import { useEffect, useState } from 'react';
+import { Download, Lock, RefreshCw, AlertCircle } from 'lucide-react';
+import type { AuditRole, AuditEntry } from '../../types';
 import { TODAY } from '../../data/catalog';
 import { useApp } from '../../store/AppStore';
+import { auditApi } from '../../lib/api';
 import { Page } from '../../components/Shell';
 import { Banner, Button, Card, Empty, PageHeader, SearchInput, Select } from '../../components/ui';
 import { useToast } from '../../components/Toast';
@@ -28,9 +29,61 @@ export default function AuditLog() {
   const [range, setRange] = useState<Range>('week');
   const [page, setPage] = useState(0);
 
-  const actions = [...new Set(audit.map((a) => a.action))].sort();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [liveEntries, setLiveEntries] = useState<AuditEntry[] | null>(null);
+
+  const fetchAudit = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await auditApi.getAuditEntries({ page_size: '100' });
+      if (res.ok && res.data) {
+        const rawList = Array.isArray(res.data) ? res.data : (res.data as any).results || [];
+        const mapped: AuditEntry[] = rawList.map((item: any) => {
+          let roleName: AuditRole = 'System';
+          const r = String(item.actor_role || '').toUpperCase();
+          if (r === 'ADMIN') roleName = 'Admin';
+          else if (r === 'HOD') roleName = 'HOD';
+          else if (r === 'FACULTY') roleName = 'Faculty';
+
+          const oldStr = typeof item.old_values === 'object' && Object.keys(item.old_values || {}).length > 0
+            ? JSON.stringify(item.old_values)
+            : String(item.old_values || '—');
+          const nextStr = typeof item.new_values === 'object' && Object.keys(item.new_values || {}).length > 0
+            ? JSON.stringify(item.new_values)
+            : item.reason || String(item.new_values || '—');
+
+          return {
+            id: String(item.id),
+            at: item.created_at,
+            actor: item.actor_name || item.actor_email || 'System',
+            role: roleName,
+            action: item.action_type || 'Action',
+            entity: `${item.entity_name || 'Record'}${item.entity_id ? ` #${item.entity_id}` : ''}`,
+            old: oldStr === '{}' ? '—' : oldStr,
+            next: nextStr === '{}' ? '—' : nextStr,
+          };
+        });
+        setLiveEntries(mapped);
+      } else if (!res.ok) {
+        setError(res.error?.message || 'Failed to fetch authoritative audit logs from backend.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Network error fetching audit logs.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAudit();
+  }, []);
+
+  const effectiveAudit = liveEntries !== null ? liveEntries : audit;
+  const actions = [...new Set(effectiveAudit.map((a) => a.action))].sort();
   const q = query.trim().toLowerCase();
-  const list = [...audit]
+  const list = [...effectiveAudit]
     .sort((a, b) => b.at.localeCompare(a.at))
     .filter((a) => (role === 'all' || a.role === role) && (action === 'all' || a.action === action) && a.at >= RANGE_START[range])
     .filter((a) => !q || `${a.actor} ${a.entity} ${a.action}`.toLowerCase().includes(q));
@@ -53,13 +106,28 @@ export default function AuditLog() {
       <PageHeader
         title="Audit log"
         subtitle="Every sign-in, attendance submission, correction, status change and export."
-        actions={<Button onClick={exportCsv}><Download className="h-4 w-4" />Export CSV</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Button onClick={fetchAudit} disabled={loading}>
+              <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
+              Refresh
+            </Button>
+            <Button onClick={exportCsv}><Download className="h-4 w-4" />Export CSV</Button>
+          </div>
+        }
       />
       <div className="mb-5">
         <Banner tone="info" icon={<Lock className="h-4 w-4" />}>
           <span className="font-semibold text-ink-900">Read-only.</span> Audit records cannot be edited or deleted by anyone, including administrators.
         </Banner>
       </div>
+      {error && (
+        <div className="mb-5">
+          <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
+            <span className="font-semibold">{error}</span>
+          </Banner>
+        </div>
+      )}
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center">
           <SearchInput value={query} onChange={(v) => { setQuery(v); reset(); }} placeholder="Search actor, entity or PRN" className="lg:w-72" />

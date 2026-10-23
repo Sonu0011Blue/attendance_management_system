@@ -59,6 +59,41 @@ class StudentViewSet(viewsets.ModelViewSet):
             return [IsAdminRole()]
         return [permissions.IsAuthenticated()]
 
+    def get_object(self):
+        lookup_url_kwarg = self.lookup_url_kwarg or self.lookup_field
+        val = self.kwargs.get(lookup_url_kwarg)
+        qs = self.filter_queryset(self.get_queryset())
+        if str(val).isdigit():
+            obj = qs.filter(pk=int(val)).first()
+            if obj:
+                self.check_object_permissions(self.request, obj)
+                return obj
+        obj = qs.filter(prn=val).first()
+        if obj:
+            self.check_object_permissions(self.request, obj)
+            return obj
+        from rest_framework.exceptions import NotFound
+        raise NotFound(f"Student with identifier '{val}' not found.")
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        old_status = instance.status
+        updated = serializer.save()
+        if old_status != updated.status:
+            from apps.audit.services import log_audit_entry
+            reason = self.request.data.get('reason', '') if hasattr(self, 'request') and self.request else ''
+            client_ip = self.request.META.get('REMOTE_ADDR', '') if hasattr(self, 'request') and self.request else ''
+            log_audit_entry(
+                actor=self.request.user if hasattr(self, 'request') and self.request else None,
+                action_type='UPDATE',
+                entity_name='Student',
+                entity_id=updated.prn,
+                old_values={'status': old_status},
+                new_values={'status': updated.status},
+                reason=reason or f"Student status changed from {old_status} to {updated.status}",
+                client_ip=client_ip
+            )
+
 class StudentImportView(APIView):
     permission_classes = [IsAdminRole]
     parser_classes = [MultiPartParser, FormParser]

@@ -490,37 +490,149 @@ export const studentsApi = {
       };
     }
   },
+
+  async updateStatus(studentIdOrPrn: number | string, status: string, reason?: string) {
+    return apiRequest<{
+      id: number;
+      prn: string;
+      status: string;
+    }>(`/students/records/${studentIdOrPrn}/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: status.toUpperCase(), reason }),
+    });
+  },
 };
 
 // ============================================================================
 // 7. Reports Endpoints (/api/v1/reports/)
 // ============================================================================
 export const reportsApi = {
-  getMonthlyPdfUrl(params: { division: number; subject: number; month: number; year: number }): string {
-    const qs = new URLSearchParams({
+  getMonthlyPdfUrl(params: { division: number; subject?: number; month?: number; year?: number }): string {
+    const qsObj: Record<string, string> = {
       division: String(params.division),
-      subject: String(params.subject),
-      month: String(params.month),
-      year: String(params.year),
-    }).toString();
+      division_id: String(params.division),
+    };
+    if (params.subject) {
+      qsObj.subject = String(params.subject);
+      qsObj.subject_id = String(params.subject);
+    }
+    if (params.month) qsObj.month = String(params.month);
+    if (params.year) qsObj.year = String(params.year);
+    const qs = new URLSearchParams(qsObj).toString();
     return `${API_BASE}/reports/monthly/pdf/?${qs}`;
   },
 
-  getMonthlyDocxUrl(params: { division: number; subject: number; month: number; year: number }): string {
-    const qs = new URLSearchParams({
+  getMonthlyDocxUrl(params: { division: number; subject?: number; month?: number; year?: number }): string {
+    const qsObj: Record<string, string> = {
       division: String(params.division),
-      subject: String(params.subject),
-      month: String(params.month),
-      year: String(params.year),
-    }).toString();
+      division_id: String(params.division),
+    };
+    if (params.subject) {
+      qsObj.subject = String(params.subject);
+      qsObj.subject_id = String(params.subject);
+    }
+    if (params.month) qsObj.month = String(params.month);
+    if (params.year) qsObj.year = String(params.year);
+    const qs = new URLSearchParams(qsObj).toString();
     return `${API_BASE}/reports/monthly/docx/?${qs}`;
   },
 
-  getDeficiencyCsvUrl(params: { division: number; subject: number }): string {
-    const qs = new URLSearchParams({
+  getMonthlyCsvUrl(params: { division: number; subject?: number; month?: number; year?: number }): string {
+    const qsObj: Record<string, string> = {
       division: String(params.division),
-      subject: String(params.subject),
-    }).toString();
+      division_id: String(params.division),
+    };
+    if (params.subject) {
+      qsObj.subject = String(params.subject);
+      qsObj.subject_id = String(params.subject);
+    }
+    if (params.month) qsObj.month = String(params.month);
+    if (params.year) qsObj.year = String(params.year);
+    const qs = new URLSearchParams(qsObj).toString();
+    return `${API_BASE}/reports/monthly/csv/?${qs}`;
+  },
+
+  getDeficiencyCsvUrl(params: { division?: number; subject?: number; threshold?: number }): string {
+    const qsObj: Record<string, string> = {};
+    if (params.division) {
+      qsObj.division = String(params.division);
+      qsObj.division_id = String(params.division);
+    }
+    if (params.subject) {
+      qsObj.subject = String(params.subject);
+      qsObj.subject_id = String(params.subject);
+    }
+    if (params.threshold) {
+      qsObj.threshold = String(params.threshold);
+    }
+    const qs = new URLSearchParams(qsObj).toString();
     return `${API_BASE}/reports/deficiency/csv/?${qs}`;
+  },
+
+  async downloadReport(url: string, filename: string): Promise<boolean> {
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to download report: HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(blobUrl);
+    return true;
+  },
+};
+
+// ============================================================================
+// 8. Audit Trail Endpoints (/api/v1/audit/)
+// ============================================================================
+export const auditApi = {
+  async getAuditEntries(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count: number;
+      next: string | null;
+      previous: string | null;
+      results: Array<{
+        id: number;
+        actor: number | null;
+        actor_name: string;
+        actor_email: string;
+        action_type: string;
+        entity_name: string;
+        entity_id: string;
+        old_values: Record<string, unknown>;
+        new_values: Record<string, unknown>;
+        reason: string;
+        client_ip: string;
+        created_at: string;
+      }>;
+    }>(`/audit/${qs ? `?${qs}` : ''}`);
+  },
+};
+
+// ============================================================================
+// 9. Academic Master Data Endpoints (/api/v1/academics/)
+// ============================================================================
+export const academicsApi = {
+  async getDivisions(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count: number;
+      results: Array<{
+        id: number;
+        name: string;
+        code: string;
+        semester: number;
+        semester_info?: string;
+      }>;
+    }>(`/academics/divisions/${qs ? `?${qs}` : ''}`);
   },
 };

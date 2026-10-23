@@ -115,15 +115,24 @@ function StatusDialog({ student, onClose }: { student: Student; onClose: () => v
   const [next, setNext] = useState<StudentStatus>(options[0]);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
-  const save = () => {
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
     if (reason.trim().length < 4) { setError('Enter a reason — it is saved to the audit log.'); return; }
-    setStudentStatus(student.prn, next, reason.trim());
-    toast(`${student.name} is now ${next}.`);
-    onClose();
+    setSaving(true);
+    try {
+      await setStudentStatus(student.prn, next, reason.trim());
+      toast(`${student.name} is now ${next}.`);
+      onClose();
+    } catch {
+      toast('Failed to update student status on server.', 'warning');
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Dialog open onClose={onClose} title="Change status"
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save}>Save status</Button></>}>
+      footer={<><Button onClick={onClose} disabled={saving}>Cancel</Button><Button variant="primary" disabled={saving} onClick={save}>{saving ? 'Saving...' : 'Save status'}</Button></>}>
       <p className="text-sm text-ink-700"><span className="font-semibold text-ink-900">{student.name}</span> · {student.prn} · {CLASSES[student.classKey].label}</p>
       <p className="mt-1 text-sm text-ink-700">Current status: <StatusPill status={student.status} /></p>
       <Field label="New status" className="mt-4">
@@ -161,6 +170,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [parsed, setParsed] = useState<{ rows: Student[]; errors: string[] } | null>(null);
   const [excel, setExcel] = useState(false);
+  const [loading, setLoading] = useState(false);
   const existing = new Set(students.map((s) => s.prn));
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -173,17 +183,24 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
   };
 
   const dupes = parsed ? parsed.rows.filter((r) => existing.has(r.prn)).length : 0;
-  const confirm = () => {
-    if (!parsed || !file) return;
-    const res = importStudents(parsed.rows, file.name);
-    toast(`${res.added} students imported · ${res.skipped + parsed.errors.length} skipped.`);
-    onClose();
+  const confirm = async () => {
+    if (!file) return;
+    setLoading(true);
+    try {
+      const res = await importStudents(parsed ? parsed.rows : [], file.name, file);
+      toast(`${res.added} students imported · ${res.skipped + (parsed?.errors.length || 0)} skipped.`);
+      onClose();
+    } catch {
+      toast('Student import failed. Please verify the file structure.', 'warning');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <Dialog open onClose={onClose} title="Import students" wide
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!parsed || parsed.rows.length - dupes === 0} onClick={confirm}>
-        Import {parsed ? parsed.rows.length - dupes : ''} students
+      footer={<><Button onClick={onClose} disabled={loading}>Cancel</Button><Button variant="primary" disabled={loading || (!excel && (!parsed || parsed.rows.length - dupes === 0))} onClick={confirm}>
+        {loading ? 'Importing...' : `Import ${parsed ? parsed.rows.length - dupes : (file ? file.name : '')} students`}
       </Button></>}>
       <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-line px-4 py-8 text-center hover:bg-surface">
         <FileUp className="h-8 w-8 text-ink-500" />
@@ -192,7 +209,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
         <input type="file" accept=".csv,.xlsx,.xls" className="sr-only" onChange={onFile} />
       </label>
       {excel && (
-        <div className="mt-4"><Banner tone="info">Excel files are validated by the server when the API is connected. In this prototype, save the sheet as CSV to preview it here.</Banner></div>
+        <div className="mt-4"><Banner tone="info">Excel sheet selected: Server-side validation will verify divisions, schema, and upsert records into PostgreSQL.</Banner></div>
       )}
       {parsed && (
         <div className="mt-4 space-y-3">
