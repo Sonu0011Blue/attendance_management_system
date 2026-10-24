@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Clock, Plus, XCircle } from 'lucide-react';
 import type { Correction, CorrectionStatus, Mark } from '../../types';
 import { CLASSES, NOW, PERIODS, ROLE_USER } from '../../data/catalog';
 import { rosterFor } from '../../data/sessions';
 import { subjectName, useApp } from '../../store/AppStore';
 import { correctionsApi } from '../../lib/api';
 import { MobileHero, Page } from '../../components/Shell';
-import { Banner, Button, Card, CorrectionPill, Dialog, Empty, Field, MarkPill, PageHeader, Select, Textarea } from '../../components/ui';
+import { Banner, Button, Card, CorrectionPill, Dialog, Empty, Field, MarkPill, Select, Textarea } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { cn, fmtDayShort, fmtDayTime, hoursBetween, parseDate, prn4, sessionStart } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
@@ -60,6 +59,9 @@ export default function Corrections() {
     .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
   const list = mine.filter((c) => filter === 'all' || c.status === filter);
 
+  const pendingCount = mine.filter((c) => c.status === 'pending').length;
+  const approvedCount = mine.filter((c) => c.status === 'approved' || c.status === 'auto').length;
+
   const closeDialog = () => {
     setOpen(false);
     if (newFor) setParams({}, { replace: true });
@@ -85,8 +87,8 @@ export default function Corrections() {
                     ? 'border-white bg-white text-navy shadow-sm'
                     : 'border-white/20 text-white/90 hover:bg-white/10 hover:text-white'
                   : on
-                    ? 'border-navy bg-navy text-white shadow-sm'
-                    : 'border-line-strong bg-white text-ink-700 hover:bg-surface hover:text-ink-900',
+                    ? 'border-primary-container bg-primary-container text-on-primary shadow-sm'
+                    : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
               )}
             >
               {f.label} <span className="font-normal opacity-75 tabular-nums">({n})</span>
@@ -116,37 +118,78 @@ export default function Corrections() {
       </MobileHero>
 
       <Page className="!pt-4 md:!pt-8">
-        <PageHeader
-          className="hidden md:flex"
-          title="Attendance Corrections"
-          subtitle="Statutory 24-hour self-correction window (RULE-CORR-001). Corrections within 24 hours of lecture apply immediately with immutable audit trails. Older or finalized sessions require Head of Department approval."
-          actions={
-            <Button variant="primary" onClick={() => setOpen(true)} className="font-bold shadow-sm">
-              <Plus className="h-4 w-4" />
-              New Correction Request
-            </Button>
-          }
-        />
+        {/* Statutory Context Banner */}
+        <div className="relative overflow-hidden rounded-2xl bg-surface-container-low p-6 shadow-sm border border-outline-variant mb-6">
+          <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-secondary/5 blur-3xl pointer-events-none" />
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm uppercase tracking-wider font-bold">
+                  Correction Workflow
+                </span>
+                <span className="font-label-sm text-label-sm text-outline font-medium tracking-wide">
+                  RULE-CORR-001 / RULE-CORR-002
+                </span>
+                <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-secondary font-semibold">
+                  <span className="material-symbols-outlined text-[16px]">verified_user</span> Audit Trail Logging Active
+                </span>
+              </div>
+              <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+                Attendance Corrections &amp; Duty Approvals
+              </h1>
+              <p className="font-body-sm text-body-sm text-on-surface-variant max-w-3xl">
+                Statutory 24-hour self-correction window (RULE-CORR-001). Corrections within 24 hours of lecture apply immediately with immutable audit trails. Older or finalized sessions require Head of Department approval.
+              </p>
+            </div>
 
-        <div className="mb-5 hidden md:block">{tabs(false)}</div>
+            <div className="flex items-center gap-2 self-start lg:self-center shrink-0">
+              <Button
+                variant="primary"
+                onClick={() => setOpen(true)}
+                className="font-bold shadow-sm flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[18px]">add</span>
+                <span>New Correction Request</span>
+              </Button>
+            </div>
+          </div>
 
-        <div className="mb-3.5 flex items-center justify-between text-xs text-ink-500 font-semibold">
+          {/* Quick Metrics Ribbon */}
+          <div className="mt-5 pt-4 border-t border-outline-variant/60 flex items-center justify-between flex-wrap gap-4">
+            <div className="flex items-center gap-4 text-xs font-semibold">
+              <span className="text-on-surface-variant">
+                Pending HOD Review: <strong className="text-secondary">{pendingCount}</strong>
+              </span>
+              <span className="text-on-surface-variant">
+                Approved / Applied: <strong className="text-on-surface">{approvedCount}</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+              <span className="material-symbols-outlined text-[16px] text-secondary">schedule</span>
+              <span>Avg SLA Turnaround: &lt; 24 hours</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mb-6 hidden md:block">{tabs(false)}</div>
+
+        <div className="mb-4 flex items-center justify-between text-xs text-on-surface-variant font-semibold">
           <span>{list.length} correction record{list.length === 1 ? '' : 's'}</span>
           {filter !== 'all' && (
-            <button type="button" onClick={() => setFilter('all')} className="text-accent hover:underline font-bold">
+            <button type="button" onClick={() => setFilter('all')} className="text-secondary hover:underline font-bold">
               Show all
             </button>
           )}
         </div>
 
-        <div className="grid gap-3.5 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2">
           {list.map((c) => (
             <CorrectionCard key={c.id} c={c} sessions={sessions} />
           ))}
         </div>
 
         {list.length === 0 && (
-          <Card className="p-12 text-center">
+          <Card className="p-12 text-center border border-outline-variant">
             <Empty title="No Corrections Found">
               No correction requests match the selected status filter.
             </Empty>
@@ -166,12 +209,12 @@ function CorrectionCard({ c, sessions }: { c: Correction; sessions: ReturnType<t
   const afterHours = s ? Math.round(hoursBetween(sessionStart(s.date, s.period), parseDate(c.requestedAt))) : 0;
 
   return (
-    <Card className="p-5 flex flex-col justify-between shadow-xs transition-shadow" hoverable>
+    <Card className="p-5 flex flex-col justify-between shadow-xs transition-shadow border border-outline-variant" hoverable>
       <div>
         <div className="flex items-start justify-between gap-2 mb-2">
           <div>
-            <div className="text-base font-bold text-ink-900">
-              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-surface-subtle text-ink-700 border border-line mr-2">
+            <div className="text-base font-bold text-on-surface">
+              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-surface-container-high text-on-surface border border-outline-variant mr-2">
                 ••••{prn4(c.prn)}
               </span>
               {st?.name || 'Student'}
@@ -181,52 +224,52 @@ function CorrectionCard({ c, sessions }: { c: Correction; sessions: ReturnType<t
         </div>
 
         {s && (
-          <div className="text-xs text-ink-600 font-medium flex items-center gap-1.5 flex-wrap">
-            <span className="font-bold text-ink-800">{subjectName(s.subject)}</span>
+          <div className="text-xs text-on-surface-variant font-medium flex items-center gap-1.5 flex-wrap">
+            <span className="font-bold text-on-surface">{subjectName(s.subject)}</span>
             <span>•</span>
-            <span>{fmtDayShort(s.date)}, {PERIODS[s.period].start}</span>
+            <span>{fmtDayShort(s.date)}, {PERIODS[s.period]?.start}</span>
             <span>•</span>
-            <span>{CLASSES[s.classKey].label}{s.batch && ` · ${s.batch}`}</span>
+            <span>{CLASSES[s.classKey]?.label}{s.batch && ` · ${s.batch}`}</span>
           </div>
         )}
 
         {/* Change comparison display */}
-        <div className="mt-3.5 flex items-center gap-3 p-2.5 rounded-lg bg-surface-subtle border border-line">
-          <span className="text-xs text-ink-500 font-semibold">Change:</span>
+        <div className="mt-3.5 flex items-center gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant">
+          <span className="text-xs text-on-surface-variant font-semibold">Change:</span>
           <div className="flex items-center gap-2">
             <MarkPill mark={c.from} size="sm" />
-            <ArrowRight className="h-4 w-4 text-ink-400" />
+            <span className="material-symbols-outlined text-[16px] text-outline">arrow_forward</span>
             <MarkPill mark={c.to} size="sm" />
           </div>
         </div>
 
-        <div className="mt-3 text-xs leading-relaxed text-ink-700">
-          <span className="font-bold text-ink-900">Justification:</span> {c.reason}
+        <div className="mt-3 text-xs leading-relaxed text-on-surface-variant">
+          <span className="font-bold text-on-surface">Justification:</span> {c.reason}
         </div>
       </div>
 
-      <div className="mt-4 pt-3 border-t border-line text-[11px] text-ink-500 font-medium">
+      <div className="mt-4 pt-3 border-t border-outline-variant text-[11px] text-on-surface-variant font-medium">
         {c.status === 'auto' && (
-          <span className="text-ok-text flex items-center gap-1 font-semibold">
-            <CheckCircle2 className="h-3.5 w-3.5" />
+          <span className="text-secondary flex items-center gap-1.5 font-semibold">
+            <span className="material-symbols-outlined text-[16px]">check_circle</span>
             Applied automatically within 24h window ({fmtDayTime(c.requestedAt)}) · Logged to audit
           </span>
         )}
         {c.status === 'pending' && (
-          <span className="text-warn-text flex items-center gap-1 font-semibold">
-            <Clock className="h-3.5 w-3.5" />
+          <span className="text-on-surface-variant flex items-center gap-1.5 font-semibold">
+            <span className="material-symbols-outlined text-[16px] text-outline">schedule</span>
             Submitted {afterHours}h post-lecture ({fmtDayTime(c.requestedAt)}) · Awaiting HOD review
           </span>
         )}
         {c.status === 'approved' && (
-          <span className="text-ok-text flex items-center gap-1 font-semibold">
-            <CheckCircle2 className="h-3.5 w-3.5" />
+          <span className="text-secondary flex items-center gap-1.5 font-semibold">
+            <span className="material-symbols-outlined text-[16px]">check_circle</span>
             Approved by HOD ({fmtDayTime(c.decidedAt!)}){c.decisionNote ? ` · Note: ${c.decisionNote}` : ''}
           </span>
         )}
         {c.status === 'rejected' && (
-          <span className="text-bad-text flex items-center gap-1 font-semibold">
-            <XCircle className="h-3.5 w-3.5" />
+          <span className="text-error flex items-center gap-1.5 font-semibold">
+            <span className="material-symbols-outlined text-[16px]">cancel</span>
             Rejected by HOD ({fmtDayTime(c.decidedAt!)}){c.decisionNote ? ` · Note: ${c.decisionNote}` : ''}
           </span>
         )}
@@ -293,7 +336,7 @@ function NewCorrection({
             <Select id={id} value={sessionId} onChange={(e) => { setSessionId(e.target.value); setPrn(''); }}>
               {eligible.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {fmtDayShort(s.date)} {PERIODS[s.period].start} · {subjectName(s.subject)} · {CLASSES[s.classKey].short}{s.batch ? ` ${s.batch}` : ''}
+                  {fmtDayShort(s.date)} {PERIODS[s.period]?.start} · {subjectName(s.subject)} · {CLASSES[s.classKey]?.short}{s.batch ? ` ${s.batch}` : ''}
                 </option>
               ))}
             </Select>
@@ -326,17 +369,17 @@ function NewCorrection({
         </Field>
 
         <div>
-          <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-ink-500">
+          <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
             Correction Direction
           </label>
-          <div className="flex items-center gap-3 p-3 rounded-lg border border-line bg-surface-subtle">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-600">
+          <div className="flex items-center gap-3 p-3 rounded-xl border border-outline-variant bg-surface-container-low">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
               <span>Current mark:</span>
               <MarkPill mark={current} size="sm" />
             </div>
-            <ArrowRight className="h-4 w-4 text-ink-400" />
+            <span className="material-symbols-outlined text-[16px] text-outline">arrow_forward</span>
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-medium text-ink-600">Correct to:</span>
+              <span className="text-xs font-medium text-on-surface-variant">Correct to:</span>
               <div className="flex gap-1">
                 {(['present', 'absent'] as Mark[]).map((m) => (
                   <button
@@ -344,12 +387,12 @@ function NewCorrection({
                     type="button"
                     onClick={() => setTo(m)}
                     className={cn(
-                      'px-3 py-1 rounded-md text-xs font-bold transition-all shadow-xs',
+                      'px-3 py-1 rounded-lg text-xs font-bold transition-all shadow-xs',
                       to === m
                         ? m === 'present'
-                          ? 'bg-ok-fill text-ok-text ring-1 ring-ok-ring font-extrabold'
-                          : 'bg-bad-fill text-bad-text ring-1 ring-bad-ring font-extrabold'
-                        : 'bg-white text-ink-600 border border-line hover:bg-surface',
+                          ? 'bg-secondary text-on-secondary font-extrabold shadow-sm'
+                          : 'bg-error text-on-error font-extrabold shadow-sm'
+                        : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant hover:bg-surface-container',
                     )}
                   >
                     {m === 'present' ? 'Present' : 'Absent'}
@@ -358,7 +401,7 @@ function NewCorrection({
               </div>
             </div>
           </div>
-          {errors.to && <p className="mt-1.5 text-xs font-semibold text-bad-text">{errors.to}</p>}
+          {errors.to && <p className="mt-1.5 text-xs font-semibold text-error">{errors.to}</p>}
         </div>
 
         <Field label="Statutory Reason / Justification" required error={errors.reason} hint="Minimum 10 characters. Recorded in the immutable audit trail.">

@@ -32,8 +32,12 @@ export const PEOPLE: Record<string, Person> = {
   'f-shinde': { id: 'f-shinde', name: 'Prof. V. Shinde', initials: 'VS', email: 'v.shinde@gcoek.ac.in', role: 'faculty' },
   'f-gaikwad': { id: 'f-gaikwad', name: 'Prof. P. Gaikwad', initials: 'PG', email: 'p.gaikwad@gcoek.ac.in', role: 'faculty' },
   'f-nkulkarni': { id: 'f-nkulkarni', name: 'Prof. N. Kulkarni', initials: 'NK', email: 'n.kulkarni@gcoek.ac.in', role: 'faculty' },
+  'f-srkulkarni': { id: 'f-srkulkarni', name: 'Prof. S. R. Kulkarni', initials: 'SK', email: 'faculty.kulkarni@college.edu', role: 'faculty' },
+  'f-cloud': { id: 'f-cloud', name: 'Prof. C. Cloud', initials: 'CC', email: 'computingscloud@gmail.com', role: 'faculty' },
   hod: { id: 'hod', name: 'Dr. A. Kulkarni', initials: 'AK', email: 'hod.cse@gcoek.ac.in', role: 'hod' },
+  'hod-deshmukh': { id: 'hod-deshmukh', name: 'Dr. V. M. Deshmukh', initials: 'VD', email: 'v.deshmukh@gcoek.ac.in', role: 'hod' },
   admin: { id: 'admin', name: 'Mr. R. Deshpande', initials: 'RD', email: 'r.deshpande@gcoek.ac.in', role: 'admin' },
+  'admin-sys': { id: 'admin-sys', name: 'System Administrator', initials: 'SA', email: 'admin@gcoek.ac.in', role: 'admin' },
 };
 
 /** The signed-in person for each preview role. */

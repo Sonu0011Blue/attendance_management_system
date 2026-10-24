@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  AlertTriangle,
-  BarChart3,
-  Clock,
-  FileText,
-  Layers,
-  Users,
-} from 'lucide-react';
 import type { ClassKey } from '../../types';
 import { CLASSES, CLASS_KEYS, COLLEGE, NOW, PEOPLE, THRESHOLD } from '../../data/catalog';
 import { useApp } from '../../store/AppStore';
@@ -18,12 +10,9 @@ import {
   Card,
   Dialog,
   Empty,
-  KpiCard,
-  PageHeader,
   PctPill,
   Pill,
   SearchInput,
-  Select,
 } from '../../components/ui';
 import { AttendanceChart } from '../../components/AttendanceChart';
 import { useToast } from '../../components/Toast';
@@ -149,37 +138,108 @@ export default function Dashboard() {
 
   return (
     <Page>
-      <PageHeader
-        title="Department Dashboard"
-        subtitle={`${COLLEGE.department} · ${COLLEGE.term} · Statutory Attendance Monitoring & Defaulter Registry`}
-        actions={
-          <div className="flex items-center gap-2.5">
-            <Select
-              aria-label="Year"
-              value={year}
-              onChange={(e) => { setYear(e.target.value as Year); setClassFilter(null); }}
-              className="w-36 text-xs font-semibold"
-            >
-              <option value="all">All Academic Years</option>
-              <option value="SY">Second Year (SY)</option>
-              <option value="TY">Third Year (TY)</option>
-              <option value="BT">Final Year (B.Tech)</option>
-            </Select>
-            <Button
-              variant="primary"
-              onClick={() => navigate('/hod/reports?type=defaulter')}
-              className="font-bold shadow-sm"
-            >
-              <FileText className="h-4 w-4" />
-              Generate Statutory Report
-            </Button>
+      {/* Executive Governance Header Strip (Stitch hod_executive_dashboard) */}
+      <section className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm border border-outline-variant flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-6">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm uppercase tracking-wider font-bold">
+              Autonomous Governance
+            </span>
+            <span className="text-on-surface-variant font-label-sm text-label-sm flex items-center gap-1.5 font-medium">
+              <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" /> Live Council Sync Active
+            </span>
+            <span className="text-outline-variant font-label-sm text-label-sm hidden sm:inline">|</span>
+            <span className="text-on-surface-variant font-label-sm text-label-sm">
+              Statutory Audit Window: Wk 11
+            </span>
           </div>
-        }
-      />
+          <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+            Department Dashboard · Department of Computer Science &amp; Engineering
+          </h1>
+          <p className="font-body-md text-body-md text-on-surface-variant">
+            {COLLEGE.term} • Official Dean-Approved Attendance Registry &amp; Detainment Control (RULE-ATT-001)
+          </p>
+        </div>
+
+        {/* Action Tray */}
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md border border-outline-variant shadow-xs"
+          >
+            <span className="material-symbols-outlined text-[18px]">print</span>
+            <span>Print Summary</span>
+          </button>
+          <Button
+            variant="primary"
+            onClick={() => navigate('/hod/reports?type=defaulter')}
+            className="font-bold shadow-sm flex items-center gap-2"
+          >
+            <span className="material-symbols-outlined text-[18px] text-secondary-container">shield_with_heart</span>
+            <span>Export Attendance Dossier</span>
+          </Button>
+        </div>
+      </section>
+
+      {/* Interactive Institutional Filter Control Strip */}
+      <section className="bg-surface-container-lowest rounded-2xl p-4 shadow-sm border border-outline-variant flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Program Pill */}
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md border border-outline-variant">
+            <span className="material-symbols-outlined text-outline text-[16px]">account_tree</span>
+            <span className="text-on-surface-variant font-normal">Program:</span>
+            <span className="font-semibold text-on-surface">B.Tech CSE</span>
+          </div>
+
+          {/* Academic Year Selector */}
+          <div aria-label="Year Filter" className="flex items-center bg-surface-container-low p-1 rounded-xl gap-0.5 border border-outline-variant" role="radiogroup">
+            {(['all', 'SY', 'TY', 'BT'] as Year[]).map((y) => (
+              <button
+                key={y}
+                type="button"
+                onClick={() => { setYear(y); setClassFilter(null); }}
+                className={cn(
+                  'px-3 py-1 rounded-lg font-label-sm text-label-sm font-semibold transition-all',
+                  year === y
+                    ? 'bg-primary-container text-on-primary shadow-xs'
+                    : 'text-on-surface-variant hover:text-on-surface',
+                )}
+              >
+                {y === 'all' ? 'All Semesters' : y === 'SY' ? 'SE Sem-IV' : y === 'TY' ? 'TE Sem-VI' : 'BE Sem-VIII'}
+              </button>
+            ))}
+          </div>
+
+          {/* Division Selector if classFilter is active */}
+          {classFilter && (
+            <button
+              type="button"
+              onClick={() => setClassFilter(null)}
+              className="text-xs font-semibold text-secondary hover:underline px-2"
+            >
+              Reset Class Filter ({CLASSES[classFilter].short})
+            </button>
+          )}
+        </div>
+
+        {/* Audit Status Badge */}
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant font-label-sm text-label-sm ml-auto border border-outline-variant">
+          <span className={`material-symbols-outlined text-[16px] ${defaulters.length === 0 ? 'text-secondary' : 'text-error'}`}>
+            {defaulters.length === 0 ? 'verified' : 'warning'}
+          </span>
+          <span>
+            Cohort Threshold Status:{' '}
+            <strong className={defaulters.length === 0 ? 'text-secondary font-bold' : 'text-error font-bold'}>
+              {defaulters.length === 0 ? 'All Compliant (≥75%)' : `${defaulters.length} Below 75% Threshold`}
+            </strong>
+          </span>
+        </div>
+      </section>
 
       {summaryError && (
         <div className="mb-4">
-          <Banner tone="amber" icon={<AlertTriangle className="h-5 w-5" />}>
+          <Banner tone="amber">
             Authoritative calculation notice: {summaryError} (Displaying cached baseline).
           </Banner>
         </div>
@@ -187,87 +247,167 @@ export default function Dashboard() {
 
       {serverSummary && classFilter && (
         <div className="mb-4">
-          <Banner tone="info" icon={<Layers className="h-5 w-5" />}>
+          <Banner tone="info">
             Authoritative <strong>{CLASSES[classFilter].label}</strong> compliance: {serverSummary.deficient_students_count} students strictly below 75.0% threshold out of {serverSummary.total_students} registered.
           </Banner>
         </div>
       )}
 
       {loadingSummary && (
-        <div className="mb-3 text-xs font-semibold text-accent animate-pulse flex items-center gap-1.5">
-          <Clock className="h-3.5 w-3.5" />
+        <div className="mb-3 text-xs font-semibold text-secondary animate-pulse flex items-center gap-1.5">
+          <span className="material-symbols-outlined text-[16px]">schedule</span>
           Synchronizing authoritative departmental compliance metrics from server…
         </div>
       )}
 
-      {/* KPI Cards Grid */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-7">
-        <KpiCard
-          label="Department Aggregate"
-          value={`${deptPct.toFixed(1)}%`}
-          valueTone={deptPct < THRESHOLD ? 'red' : 'green'}
-          icon={<BarChart3 className="h-5 w-5" />}
-        >
-          <Pill tone={deptPct < THRESHOLD ? 'red' : 'green'} className="text-[11px]">
-            {deptPct < THRESHOLD ? 'Statutory Deficit (< 75%)' : 'Compliant (≥ 75%)'}
-          </Pill>
-        </KpiCard>
+      {/* KPI Cards Grid (Academic Sovereign Bento Style with Sparklines) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        {/* KPI 1: Dept Cumulative Avg */}
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-shadow">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-bold uppercase tracking-wider">
+                Dept Cumulative Avg
+              </span>
+              <span className="flex items-center gap-1 font-label-sm text-label-sm text-secondary bg-surface-container px-2 py-0.5 rounded-full font-bold">
+                <span className="material-symbols-outlined text-[14px]">trending_up</span>+2.1% MoM
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface tracking-tight font-bold">
+                {deptPct.toFixed(1)}%
+              </span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">/ 100%</span>
+            </div>
+            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
+              Statutory Target: <strong className="text-on-surface">75.0%</strong> ({deptPct >= 75 ? `+${(deptPct - 75).toFixed(1)}% safe` : 'Deficit'})
+            </p>
+          </div>
+          {/* Sparkline Canvas Visual */}
+          <div className="mt-4 pt-3 flex items-end justify-between gap-1 h-9">
+            <div className="w-full bg-surface-container-high h-4 rounded-sm" title="Wk 6: 79%" />
+            <div className="w-full bg-surface-container-high h-5 rounded-sm" title="Wk 7: 81%" />
+            <div className="w-full bg-surface-container-high h-6 rounded-sm" title="Wk 8: 82.4%" />
+            <div className="w-full bg-surface-container-high h-7 rounded-sm" title="Wk 9: 83.1%" />
+            <div className="w-full bg-surface-container-high h-6 rounded-sm" title="Wk 10: 82.9%" />
+            <div className="w-full bg-secondary h-8 rounded-sm" title="Wk 11: Current" />
+          </div>
+        </div>
 
-        <KpiCard
-          label="Students Below 75%"
-          value={defaulters.length}
-          valueTone="red"
-          suffix={`of ${active.length}`}
-          icon={<Users className="h-5 w-5" />}
-        >
-          <button
-            type="button"
-            className="text-left text-xs font-semibold text-accent hover:underline flex items-center gap-1 mt-1"
-            onClick={() => { setClassFilter(null); setShowAll(true); tableRef.current?.scrollIntoView({ behavior: 'smooth' }); }}
-          >
-            Inspect Defaulter Roster ↓
-          </button>
-        </KpiCard>
+        {/* KPI 2: Critical Defaulters */}
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-shadow">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-bold uppercase tracking-wider">
+                Critical Defaulters
+              </span>
+              <span className="flex items-center gap-1 font-label-sm text-label-sm text-error bg-error-container px-2 py-0.5 rounded-full font-bold">
+                <span className="material-symbols-outlined text-[14px]">warning</span>&lt;75% Attendance
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-tabular-metric-lg text-tabular-metric-lg text-error tracking-tight font-bold">
+                {defaulters.length}
+              </span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">of {active.length} enrolled</span>
+            </div>
+            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
+              Below 75% attendance threshold (RULE-ATT-001)
+            </p>
+          </div>
+          <div className="mt-4 pt-3">
+            <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
+              <div
+                className="bg-error h-full rounded-full transition-all"
+                style={{ width: `${active.length > 0 ? (defaulters.length / active.length) * 100 : 0}%` }}
+              />
+            </div>
+          </div>
+        </div>
 
-        <KpiCard
-          label="Incomplete Lectures"
-          value={incompleteTotal}
-          valueTone={incompleteTotal > 0 ? 'amber' : 'green'}
-          icon={<AlertTriangle className="h-5 w-5" />}
-        >
-          <Pill tone={incompleteTotal > 0 ? 'amber' : 'green'} className="text-[11px]">
-            {incompleteTotal > 0 ? `${incompleteBy.length} faculty pending completion` : 'All finalized'}
-          </Pill>
-        </KpiCard>
+        {/* KPI 3: Incomplete Lectures */}
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-shadow">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-bold uppercase tracking-wider">
+                Incomplete Logs
+              </span>
+              <span className={cn(
+                'flex items-center gap-1 font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold',
+                incompleteTotal > 0 ? 'bg-error-container text-on-error-container' : 'bg-surface-container text-secondary',
+              )}>
+                {incompleteTotal > 0 ? 'Pending Filing' : 'All Clear'}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface tracking-tight font-bold">
+                {incompleteTotal}
+              </span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">unsubmitted slots</span>
+            </div>
+            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
+              {incompleteBy.length} faculty pending record completion
+            </p>
+          </div>
+          <div className="mt-4 pt-3 flex items-center justify-between">
+            <span className="font-label-sm text-label-sm text-on-surface-variant">SLA Deadline: 24h</span>
+            <button
+              type="button"
+              onClick={sendReminder}
+              disabled={reminded || incompleteTotal === 0}
+              className="text-xs font-bold text-secondary hover:underline disabled:opacity-50"
+            >
+              {reminded ? 'Reminder Sent' : 'Email Faculty →'}
+            </button>
+          </div>
+        </div>
 
-        <KpiCard
-          label="Correction Approvals"
-          value={pending.length}
-          valueTone={pending.length > 0 ? 'amber' : 'green'}
-          icon={<Clock className="h-5 w-5" />}
-        >
-          {pending.length > 0 ? (
-            <Pill tone="amber" className="text-[11px]">
-              {pending.length} awaiting review · oldest {oldestDays}d
-            </Pill>
-          ) : (
-            <Pill tone="green" className="text-[11px]">Queue clear</Pill>
-          )}
-        </KpiCard>
+        {/* KPI 4: Pending Approvals */}
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-shadow">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-bold uppercase tracking-wider">
+                Duty Approvals
+              </span>
+              <span className="flex items-center gap-1 font-label-sm text-label-sm text-secondary bg-surface-container px-2 py-0.5 rounded-full font-bold">
+                HOD Queue
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface tracking-tight font-bold">
+                {pending.length}
+              </span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">pending requests</span>
+            </div>
+            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
+              {pending.length > 0 ? `Oldest request submitted ${oldestDays}d ago` : 'All requests processed'}
+            </p>
+          </div>
+          <div className="mt-4 pt-3 flex items-center justify-between">
+            <span className="font-label-sm text-label-sm text-on-surface-variant">Statutory Review</span>
+            <button
+              type="button"
+              onClick={() => navigate('/hod/approvals')}
+              className="text-xs font-bold text-secondary hover:underline"
+            >
+              Open Approvals Queue →
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Main Grid: Visual Attendance Chart & Action Items */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1.2fr)]">
-        <Card className="p-5 shadow-xs">
-          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-3">
+        <Card className="p-5 shadow-sm border border-outline-variant">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-outline-variant pb-3">
             <div>
-              <h2 className="text-base font-bold text-ink-900">Attendance by Class &amp; Division</h2>
-              <p className="text-xs text-ink-500 mt-0.5">Click any bar to filter students strictly below 75%</p>
+              <h2 className="text-base font-bold text-on-surface">Attendance by Class &amp; Division</h2>
+              <p className="text-xs text-on-surface-variant mt-0.5">Click any bar to filter students strictly below 75%</p>
             </div>
             {classFilter && (
               <button
                 type="button"
-                className="text-xs font-bold text-accent hover:underline"
+                className="text-xs font-bold text-secondary hover:underline"
                 onClick={() => setClassFilter(null)}
               >
                 Reset Filter: {CLASSES[classFilter].short}
@@ -281,27 +421,27 @@ export default function Dashboard() {
           />
         </Card>
 
-        <Card className="shadow-xs flex flex-col justify-between">
+        <Card className="shadow-sm border border-outline-variant flex flex-col justify-between">
           <div>
-            <div className="border-b border-line px-5 py-3.5 bg-surface-subtle/50 flex items-center justify-between">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-ink-900">
+            <div className="border-b border-outline-variant px-5 py-3.5 bg-surface-container-low flex items-center justify-between rounded-t-xl">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                 Statutory Action Items
               </h2>
-              <span className="text-xs text-ink-500 font-semibold">Priority Queue</span>
+              <span className="text-xs text-on-surface-variant font-semibold">Priority Queue</span>
             </div>
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-outline-variant">
               {pending.length > 0 && (
                 <Attention
                   dot="amber"
                   title={`${pending.length} correction requests awaiting approval`}
-                  detail={`Oldest from ${PEOPLE[pending[0].facultyId].name}, submitted ${oldestDays} days ago`}
+                  detail={`Oldest from ${PEOPLE[pending[0].facultyId]?.name || 'Faculty'}, submitted ${oldestDays} days ago`}
                   action={<Button size="sm" variant="secondary" onClick={() => navigate('/hod/approvals')}>Review Queue</Button>}
                 />
               )}
               {worst && worst.pct < THRESHOLD && (
                 <Attention
                   dot="red"
-                  title={`${CLASSES[worst.key as ClassKey].label} is strictly below 75%`}
+                  title={`${CLASSES[worst.key as ClassKey]?.label} is strictly below 75%`}
                   detail={`${worst.pct.toFixed(1)}% division average · ${worst.below} students deficient`}
                   action={<Button size="sm" variant="secondary" onClick={() => viewClass(worst.key as ClassKey)}>View Defaulters</Button>}
                 />
@@ -310,7 +450,7 @@ export default function Dashboard() {
                 <Attention
                   dot="amber"
                   title={`${incompleteTotal} lecture sessions have Incomplete Records`}
-                  detail={incompleteBy.map((x) => `${PEOPLE[x.facultyId].name} (${x.count})`).join(' · ')}
+                  detail={incompleteBy.map((x) => `${PEOPLE[x.facultyId]?.name || 'Faculty'} (${x.count})`).join(' · ')}
                   action={
                     <Button size="sm" variant="secondary" onClick={sendReminder} disabled={reminded}>
                       {reminded ? 'Reminder Sent' : 'Email Faculty'}
@@ -337,15 +477,15 @@ export default function Dashboard() {
 
       {/* Defaulters Roster Section */}
       <div ref={tableRef} className="scroll-mt-20 mt-8">
-        <Card className="shadow-xs overflow-hidden">
-          <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between bg-surface-subtle/40">
+        <Card className="shadow-sm border border-outline-variant overflow-hidden">
+          <div className="flex flex-col gap-3 border-b border-outline-variant px-5 py-4 sm:flex-row sm:items-center sm:justify-between bg-surface-container-low">
             <div>
-              <h2 className="text-base font-bold text-ink-900">
+              <h2 className="text-base font-bold text-on-surface">
                 Defaulter Registry (Strictly Below 75.0% Threshold)
-                {classFilter && <span className="font-semibold text-accent"> · {CLASSES[classFilter].label}</span>}
+                {classFilter && <span className="font-semibold text-secondary"> · {CLASSES[classFilter].label}</span>}
               </h2>
-              <p className="text-xs text-ink-500 mt-0.5">
-                Statutory requirement under Maharashtra Public Universities Act
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                Statutory requirement under Maharashtra Public Universities Act (RULE-ATT-001)
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -358,7 +498,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={() => setShowAll((s) => !s)}
-                className="shrink-0 text-xs font-bold text-accent hover:underline"
+                className="shrink-0 text-xs font-bold text-secondary hover:underline"
               >
                 {showAll || tableRows.length <= 12 ? `All ${tableRows.length}` : `Lowest 12 of ${tableRows.length}`}
               </button>
@@ -368,7 +508,7 @@ export default function Dashboard() {
           {/* Desktop Table View */}
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left text-sm">
-              <thead className="bg-surface text-xs font-bold uppercase tracking-wider text-ink-500 border-b border-line">
+              <thead className="bg-surface-container-low text-xs font-bold uppercase tracking-wider text-on-surface-variant border-b border-outline-variant">
                 <tr>
                   <th scope="col" className="px-5 py-3">Student Name</th>
                   <th scope="col" className="px-4 py-3">Permanent Reg. No (PRN)</th>
@@ -377,12 +517,12 @@ export default function Dashboard() {
                   <th scope="col" className="px-5 py-3 text-right">Aggregate Attendance</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className="divide-y divide-outline-variant">
                 {shown.map((s) => (
-                  <tr key={s.prn} className="hover:bg-surface/60 transition-colors">
-                    <td className="px-5 py-3.5 font-bold text-ink-900">{s.name}</td>
-                    <td className="px-4 py-3.5 tabular-nums font-mono text-xs text-ink-600">{s.prn}</td>
-                    <td className="px-4 py-3.5 text-ink-700 font-medium">{CLASSES[s.classKey].label}</td>
+                  <tr key={s.prn} className="hover:bg-surface-container-low/60 transition-colors">
+                    <td className="px-5 py-3.5 font-bold text-on-surface">{s.name}</td>
+                    <td className="px-4 py-3.5 tabular-nums font-mono text-xs text-on-surface-variant">{s.prn}</td>
+                    <td className="px-4 py-3.5 text-on-surface font-medium">{CLASSES[s.classKey]?.label}</td>
                     <td className="px-4 py-3.5"><SubjectPills prn={s.prn} /></td>
                     <td className="px-5 py-3.5 text-right"><PctPill pct={stats[s.prn].pct} /></td>
                   </tr>
@@ -392,13 +532,13 @@ export default function Dashboard() {
           </div>
 
           {/* Phone Card Alternatives */}
-          <ul className="divide-y divide-line md:hidden">
+          <ul className="divide-y divide-outline-variant md:hidden">
             {shown.map((s) => (
-              <li key={s.prn} className="p-4 hover:bg-surface transition-colors">
+              <li key={s.prn} className="p-4 hover:bg-surface-container-low transition-colors">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="font-bold text-sm text-ink-900">{s.name}</div>
-                    <div className="text-xs text-ink-500 font-mono mt-0.5">{s.prn} · {CLASSES[s.classKey].short}</div>
+                    <div className="font-bold text-sm text-on-surface">{s.name}</div>
+                    <div className="text-xs text-on-surface-variant font-mono mt-0.5">{s.prn} · {CLASSES[s.classKey]?.short}</div>
                   </div>
                   <PctPill pct={stats[s.prn].pct} />
                 </div>
@@ -432,29 +572,29 @@ export default function Dashboard() {
       {ttOpen && (
         <Dialog open={ttOpen} onClose={() => setTtOpen(false)} title="Timetable Schedule Log · Cloud Computing">
           <ul className="space-y-3 text-sm">
-            <li className="flex items-start justify-between gap-3 p-3 rounded-lg border border-line bg-surface-subtle">
+            <li className="flex items-start justify-between gap-3 p-3 rounded-lg border border-outline-variant bg-surface-container-low">
               <div>
-                <span className="font-bold text-ink-900">Tue 20 Oct, 14:15</span>
-                <div className="text-xs text-ink-600 mt-0.5">Official duty — DBATU University syllabus committee meeting</div>
+                <span className="font-bold text-on-surface">Tue 20 Oct, 14:15</span>
+                <div className="text-xs text-on-surface-variant mt-0.5">Official duty — DBATU University syllabus committee meeting</div>
               </div>
               <Pill tone="gray">Cancelled</Pill>
             </li>
-            <li className="flex items-start justify-between gap-3 p-3 rounded-lg border border-line bg-surface-subtle">
+            <li className="flex items-start justify-between gap-3 p-3 rounded-lg border border-outline-variant bg-surface-container-low">
               <div>
-                <span className="font-bold text-ink-900">Thu 8 Oct, 14:15</span>
-                <div className="text-xs text-ink-600 mt-0.5">Faculty on sanctioned medical leave</div>
+                <span className="font-bold text-on-surface">Thu 8 Oct, 14:15</span>
+                <div className="text-xs text-on-surface-variant mt-0.5">Faculty on sanctioned medical leave</div>
               </div>
               <Pill tone="gray">Cancelled</Pill>
             </li>
-            <li className="flex items-start justify-between gap-3 p-3 rounded-lg border border-line bg-surface-subtle">
+            <li className="flex items-start justify-between gap-3 p-3 rounded-lg border border-outline-variant bg-surface-container-low">
               <div>
-                <span className="font-bold text-ink-900">Fri 23 Oct, 11:30 · Room 302</span>
-                <div className="text-xs text-ink-600 mt-0.5">Make-up session arranged for Tue 20 Oct lecture</div>
+                <span className="font-bold text-on-surface">Fri 23 Oct, 11:30 · Room 302</span>
+                <div className="text-xs text-on-surface-variant mt-0.5">Make-up session arranged for Tue 20 Oct lecture</div>
               </div>
               <Pill tone="amber" dot={false}>Rescheduled</Pill>
             </li>
           </ul>
-          <p className="mt-4 text-xs text-ink-500 leading-relaxed">
+          <p className="mt-4 text-xs text-on-surface-variant leading-relaxed">
             Statutory Rule: Formally cancelled lectures are excluded from student attendance percentage denominators.
           </p>
         </Dialog>
@@ -467,16 +607,16 @@ function Attention({
   dot, title, detail, action,
 }: { dot: 'amber' | 'red' | 'gray' | 'navy'; title: string; detail: string; action: ReactNode }) {
   return (
-    <li className="flex items-center gap-3.5 px-5 py-3.5 hover:bg-surface/50 transition-colors">
+    <li className="flex items-center gap-3.5 px-5 py-3.5 hover:bg-surface-container-low/50 transition-colors">
       <span
         className={cn(
           'h-2.5 w-2.5 shrink-0 rounded-full shadow-xs',
-          { amber: 'bg-warn-dot', red: 'bg-bad-dot', gray: 'bg-mute-dot', navy: 'bg-navy' }[dot],
+          { amber: 'bg-warn-dot', red: 'bg-bad-dot', gray: 'bg-mute-dot', navy: 'bg-primary-container' }[dot],
         )}
       />
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-bold text-ink-900 leading-snug">{title}</div>
-        <div className="text-xs text-ink-500 leading-normal mt-0.5">{detail}</div>
+        <div className="text-sm font-bold text-on-surface leading-snug">{title}</div>
+        <div className="text-xs text-on-surface-variant leading-normal mt-0.5">{detail}</div>
       </div>
       <div className="shrink-0">{action}</div>
     </li>

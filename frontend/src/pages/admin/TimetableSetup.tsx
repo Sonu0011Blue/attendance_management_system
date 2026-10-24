@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
-import { AlertCircle, CheckCircle2, MapPin } from 'lucide-react';
 import type { ClassKey, Day, Slot, SlotType } from '../../types';
 import { CLASSES, CLASS_KEYS, COLLEGE, DAYS, FACULTY_IDS, LAB_START_PERIODS, PEOPLE, PERIODS, ROOMS, SUBJECTS } from '../../data/catalog';
 import { subjectName, useApp } from '../../store/AppStore';
 import { findClashes, span, type Clash } from '../../lib/schedule';
 import { Page } from '../../components/Shell';
-import { Banner, Button, Card, Field, PageHeader, Select, Textarea } from '../../components/ui';
+import { Banner, Button, Card, Field, Select, Textarea } from '../../components/ui';
 import { WeekGrid } from '../../components/WeekGrid';
 import { useToast } from '../../components/Toast';
 import { cn } from '../../lib/format';
@@ -29,7 +28,7 @@ export default function TimetableSetup() {
   const [saving, setSaving] = useState(false);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
 
-  // --- Backend-driven entity state for real slot creation (GAP-2 / GAP-11) ---
+  // Backend-driven entity state for real slot creation (GAP-2 / GAP-11)
   const [backendDivisions, setBackendDivisions] = useState<Array<{id: number; name: string; code: string}>>([]);
   const [backendSubjects, setBackendSubjects] = useState<Array<{id: number; code: string; name: string}>>([]);
   const [backendRooms, setBackendRooms] = useState<Array<{id: number; name: string; room_number: string}>>([]);
@@ -43,7 +42,6 @@ export default function TimetableSetup() {
   const [slotRoomId, setSlotRoomId] = useState<number | null>(null);
   const [slotFacultyId, setSlotFacultyId] = useState<number | null>(null);
 
-  // Fetch all backend entities required for real slot creation on mount
   useEffect(() => {
     setLoadingBackendData(true);
     Promise.all([
@@ -88,19 +86,17 @@ export default function TimetableSetup() {
   }, []);
 
   const set = (patch: Partial<Omit<Slot, 'id'>>) => { setDraft((d) => ({ ...d, ...patch })); setClashes(null); setServerError(null); };
-  const year = CLASSES[draft.classKey].year;
+  const year = CLASSES[draft.classKey]?.year || 'TY';
   const subjects = Object.values(SUBJECTS).filter((s) => s.classYear === year);
   const startOptions = draft.type === 'lab' ? LAB_START_PERIODS : PERIODS.map((_, i) => i);
 
-  // Direct backend slot creation using real entity IDs (bypasses addSlot's hardcoded placeholders)
   const handleCreateSlot = async (overrideReason?: string) => {
     if (!slotDivisionId || !slotSubjectId || !slotRoomId || !slotFacultyId || !currentAcademicYear) {
-      // Fallback: use legacy addSlot when backend entities aren't loaded (offline/no data)
       return addSlot(draft, overrideReason);
     }
     const periodInfo = PERIODS[draft.period];
-    const startTime = `${periodInfo.start}:00`;
-    const endTime = draft.type === 'lab' ? `${PERIODS[draft.period + 1]?.end || '17:00'}:00` : `${periodInfo.end}:00`;
+    const startTime = `${periodInfo?.start || '09:30'}:00`;
+    const endTime = draft.type === 'lab' ? `${PERIODS[draft.period + 1]?.end || '17:00'}:00` : `${periodInfo?.end || '10:30'}:00`;
     const res = await timetableApi.createSlot({
       academic_year: currentAcademicYear,
       division: slotDivisionId,
@@ -120,7 +116,6 @@ export default function TimetableSetup() {
     } else if (!res.ok && res.error) {
       throw new Error(res.error.message || 'Timetable slot rejected by server.');
     }
-    // Fallback: persist locally if server gave no ID
     return addSlot(draft, overrideReason);
   };
 
@@ -129,14 +124,16 @@ export default function TimetableSetup() {
     key: s.id, day: s.day, period: s.period, span: span(s.type),
     node: (
       <div className={cn(
-        'h-full rounded-lg border p-2.5 text-xs leading-snug transition-all shadow-xs',
-        s.type === 'lab' ? 'border-info-border bg-info-fill' : 'border-line-strong bg-white',
-        s.id === lastAdded && 'ring-2 ring-accent border-accent',
+        'h-full rounded-xl border p-2.5 text-xs leading-snug transition-all shadow-xs',
+        s.type === 'lab'
+          ? 'border-secondary/30 bg-surface-container-low'
+          : 'border-outline-variant bg-surface-container-lowest',
+        s.id === lastAdded && 'ring-2 ring-secondary border-secondary',
       )}>
-        <div className="text-xs font-bold text-ink-900 truncate">{subjectName(s.subject).replace(/ Lab$/, '')}</div>
-        <div className="text-[11px] text-ink-600 font-medium truncate">{PEOPLE[s.facultyId]?.name || s.facultyId}</div>
-        <div className="text-[10px] text-ink-500 flex items-center gap-1 mt-0.5">
-          <MapPin className="h-3 w-3 text-ink-400" />
+        <div className="text-xs font-bold text-on-surface truncate">{subjectName(s.subject).replace(/ Lab$/, '')}</div>
+        <div className="text-[11px] text-on-surface-variant font-medium truncate">{PEOPLE[s.facultyId]?.name || s.facultyId}</div>
+        <div className="text-[10px] text-on-surface-variant flex items-center gap-1 mt-1">
+          <span className="material-symbols-outlined text-[13px] text-outline">location_on</span>
           <span>{s.room}{s.batch && ` · ${s.batch}`}</span>
         </div>
       </div>
@@ -154,8 +151,6 @@ export default function TimetableSetup() {
     setSaving(true);
     setServerError(null);
     try {
-      // Use handleCreateSlot which passes real backend IDs when available,
-      // falling back to addSlot (legacy catalog IDs) when backend data is unavailable.
       const id = await handleCreateSlot(reason);
       setLastAdded(id);
       setViewing(draft.classKey);
@@ -179,24 +174,41 @@ export default function TimetableSetup() {
 
   return (
     <Page>
-      <PageHeader
-        title="Timetable Administration"
-        subtitle={`Schedule recurring weekly periods for ${COLLEGE.term}. Every assignment is validated against faculty, classroom space, and division schedules to prevent collisions (RULE-TIME-001).`}
-        actions={
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-ink-500 uppercase tracking-wider">Class Filter:</span>
+      {/* Top Workspace Context Banner (Stitch admin_master_timetable_management) */}
+      <div className="relative overflow-hidden rounded-2xl bg-surface-container-low p-6 shadow-sm border border-outline-variant mb-6">
+        <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-secondary/5 blur-3xl pointer-events-none" />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm uppercase tracking-wider font-bold">
+                Central Scheduling Engine
+              </span>
+              <span className="font-label-sm text-label-sm text-outline font-medium tracking-wide">
+                COLLISION GUARD ACTIVE (RULE-TIME-001)
+              </span>
+            </div>
+            <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+              Timetable Setup · Master Allocation &amp; Space Schedules
+            </h1>
+            <p className="font-body-sm text-body-sm text-on-surface-variant max-w-3xl">
+              Schedule recurring weekly periods for {COLLEGE.term}. Every assignment is validated against faculty, classroom space, and division schedules to prevent collisions.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 self-start lg:self-center shrink-0">
+            <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Class Filter:</span>
             <Select
               value={viewing}
               onChange={(e) => setViewing(e.target.value as ClassKey)}
               className="w-48 text-xs font-bold"
             >
               {CLASS_KEYS.map((k) => (
-                <option key={k} value={k}>{CLASSES[k].label}</option>
+                <option key={k} value={k}>{CLASSES[k]?.label}</option>
               ))}
             </Select>
           </div>
-        }
-      />
+        </div>
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* Main Interactive Grid */}
@@ -205,17 +217,17 @@ export default function TimetableSetup() {
         </div>
 
         {/* Slot Scheduler Configuration Card */}
-        <Card className="h-fit p-5 shadow-xs">
-          <div className="border-b border-line pb-3 mb-4">
-            <h2 className="text-base font-bold text-ink-900">Add Recurring Slot</h2>
-            <p className="text-xs text-ink-500 mt-0.5">Recurring weekly institutional schedule</p>
+        <Card className="h-fit p-5 shadow-sm border border-outline-variant">
+          <div className="border-b border-outline-variant pb-3 mb-4">
+            <h2 className="text-base font-bold text-on-surface">Add Recurring Slot</h2>
+            <p className="text-xs text-on-surface-variant mt-0.5">Recurring weekly institutional schedule</p>
           </div>
 
           <div className="space-y-4">
             {/* Backend Entity Assignment — real DB IDs for slot creation (GAP-2 / GAP-11) */}
             {(backendDivisions.length > 0 || backendSubjects.length > 0 || backendRooms.length > 0 || backendFaculty.length > 0) && (
-              <div className="rounded-lg border border-accent/30 bg-accent-soft/20 p-3 space-y-3">
-                <p className="text-[11px] font-bold text-accent uppercase tracking-wider">
+              <div className="rounded-xl border border-secondary/30 bg-secondary-container/10 p-3 space-y-3">
+                <p className="text-[11px] font-bold text-secondary uppercase tracking-wider">
                   {loadingBackendData ? 'Loading backend entities…' : 'Backend Entity Assignment'}
                 </p>
 
@@ -284,8 +296,8 @@ export default function TimetableSetup() {
                     </Field>
                   )}
                 </div>
-                <p className="text-[10px] text-ink-500 leading-normal">
-                  These backend IDs are submitted to the server. The catalog fields below control visual display and clash detection only.
+                <p className="text-[10px] text-on-surface-variant leading-normal">
+                  These backend IDs are submitted to the server. The catalog fields below control visual display and clash detection.
                 </p>
               </div>
             )}
@@ -301,7 +313,7 @@ export default function TimetableSetup() {
                       subject: e.target.value,
                       type: lab ? 'lab' : 'theory',
                       ...(lab
-                        ? { period: LAB_START_PERIODS.includes(draft.period) ? draft.period : 0, batch: `${CLASSES[draft.classKey].div}1` }
+                        ? { period: LAB_START_PERIODS.includes(draft.period) ? draft.period : 0, batch: `${CLASSES[draft.classKey]?.div || 'A'}1` }
                         : { batch: undefined }),
                     });
                   }}
@@ -331,16 +343,16 @@ export default function TimetableSetup() {
                     value={draft.classKey}
                     onChange={(e) => {
                       const k = e.target.value as ClassKey;
-                      const sameYear = CLASSES[k].year === year;
+                      const sameYear = CLASSES[k]?.year === year;
                       set({
                         classKey: k,
-                        subject: sameYear ? draft.subject : Object.values(SUBJECTS).find((s) => s.classYear === CLASSES[k].year)!.code,
-                        batch: draft.type === 'lab' ? `${CLASSES[k].div}1` : undefined,
+                        subject: sameYear ? draft.subject : Object.values(SUBJECTS).find((s) => s.classYear === CLASSES[k]?.year)?.code || draft.subject,
+                        batch: draft.type === 'lab' ? `${CLASSES[k]?.div || 'A'}1` : undefined,
                       });
                     }}
                   >
                     {CLASS_KEYS.map((k) => (
-                      <option key={k} value={k}>{CLASSES[k].label}</option>
+                      <option key={k} value={k}>{CLASSES[k]?.label}</option>
                     ))}
                   </Select>
                 )}
@@ -370,7 +382,7 @@ export default function TimetableSetup() {
                 {(id) => (
                   <Select id={id} value={draft.period} onChange={(e) => set({ period: Number(e.target.value) })}>
                     {startOptions.map((p) => (
-                      <option key={p} value={p}>{PERIODS[p].start} (P{p + 1})</option>
+                      <option key={p} value={p}>{PERIODS[p]?.start} (P{p + 1})</option>
                     ))}
                   </Select>
                 )}
@@ -378,7 +390,7 @@ export default function TimetableSetup() {
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-ink-500">Slot Type</span>
+              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">Slot Type</span>
               <div className="grid grid-cols-2 gap-2">
                 {(['theory', 'lab'] as SlotType[]).map((t) => (
                   <button
@@ -387,13 +399,13 @@ export default function TimetableSetup() {
                     onClick={() => set({
                       type: t,
                       period: t === 'lab' && !LAB_START_PERIODS.includes(draft.period) ? draft.period - 1 : draft.period,
-                      batch: t === 'lab' ? `${CLASSES[draft.classKey].div}1` : undefined,
+                      batch: t === 'lab' ? `${CLASSES[draft.classKey]?.div || 'A'}1` : undefined,
                     })}
                     className={cn(
-                      'h-10 rounded-lg border text-xs font-bold transition-all shadow-xs',
+                      'h-10 rounded-xl border text-xs font-bold transition-all shadow-xs',
                       draft.type === t
-                        ? 'border-accent bg-accent-soft text-accent ring-1 ring-accent'
-                        : 'border-line bg-white text-ink-700 hover:bg-surface',
+                        ? 'border-secondary bg-secondary-container text-on-secondary-container ring-1 ring-secondary'
+                        : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container',
                     )}
                   >
                     {t === 'theory' ? 'Theory (1 Hour)' : 'Lab Practical (2 Hours)'}
@@ -407,8 +419,8 @@ export default function TimetableSetup() {
                 {(id) => (
                   <Select id={id} value={draft.batch} onChange={(e) => set({ batch: e.target.value })}>
                     {[1, 2].map((n) => (
-                      <option key={n} value={`${CLASSES[draft.classKey].div}${n}`}>
-                        Batch {CLASSES[draft.classKey].div}{n}
+                      <option key={n} value={`${CLASSES[draft.classKey]?.div || 'A'}${n}`}>
+                        Batch {CLASSES[draft.classKey]?.div || 'A'}{n}
                       </option>
                     ))}
                   </Select>
@@ -417,15 +429,15 @@ export default function TimetableSetup() {
             )}
 
             {serverError && (
-              <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
+              <Banner tone="red">
                 <div className="font-bold">Failed to allocate slot</div>
                 <div className="mt-0.5 text-xs">{serverError}</div>
               </Banner>
             )}
 
             {clashes && clashes.length > 0 ? (
-              <div className="space-y-3 rounded-xl bg-bad-fill/30 p-3.5 border border-bad-border">
-                <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
+              <div className="space-y-3 rounded-xl bg-error-container p-3.5 border border-error">
+                <Banner tone="red">
                   <div className="font-bold">{clashes.length} collision{clashes.length > 1 ? 's' : ''} detected</div>
                   <ul className="mt-1 space-y-1 text-xs">
                     {clashes.map((c, i) => (
@@ -457,13 +469,13 @@ export default function TimetableSetup() {
                 </div>
               </div>
             ) : (
-              <Button variant="primary" size="lg" block onClick={check} disabled={saving} className="font-bold shadow-sm">
-                <CheckCircle2 className="h-4 w-4" />
-                {saving ? 'Validating collision safety…' : 'Check Clash & Save Slot'}
+              <Button variant="primary" size="lg" block onClick={check} disabled={saving} className="font-bold shadow-sm flex items-center justify-center gap-2">
+                <span className="material-symbols-outlined text-[18px]">verified</span>
+                <span>{saving ? 'Validating collision safety…' : 'Check Clash & Save Slot'}</span>
               </Button>
             )}
 
-            <p className="text-[11px] text-ink-500 leading-normal">
+            <p className="text-[11px] text-on-surface-variant leading-normal">
               Statutory Invariant: Future timetable modifications do not alter historical attendance logs.
             </p>
           </div>

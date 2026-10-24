@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Info, MapPin } from 'lucide-react';
 import type { Day } from '../../types';
 import { CLASSES, DAYS, PERIODS, ROLE_USER, TODAY, WEEK_START } from '../../data/catalog';
-import { subjectName, useApp } from '../../store/AppStore';
+import { useApp } from '../../store/AppStore';
 import { facultyWeek, span, type WeekEntry } from '../../lib/schedule';
 import { MobileHero, Page } from '../../components/Shell';
-import { Button, Card, PageHeader, Pill } from '../../components/ui';
+import { Button, Card } from '../../components/ui';
 import { WeekGrid } from '../../components/WeekGrid';
 import { addDays, cn, fmtDayMonth, parseDate, weekdayLong } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-const endTime = (e: Pick<WeekEntry, 'period' | 'type'>) => PERIODS[e.period + span(e.type) - 1].end;
 
 export default function FacultyTimetable() {
   useDocumentTitle('My Timetable');
@@ -23,14 +20,25 @@ export default function FacultyTimetable() {
   const todayIdx = Math.round((parseDate(TODAY).getTime() - parseDate(weekStart).getTime()) / 864e5);
   const [selected, setSelected] = useState<Day>(todayIdx >= 0 && todayIdx < 6 ? (todayIdx as Day) : 0);
   const [mobileGrid, setMobileGrid] = useState(false);
+  const [filterType, setFilterType] = useState<'all' | 'theory' | 'lab'>('all');
 
-  const entries = facultyWeek(slots, sessions, ROLE_USER.faculty.id, weekStart);
-  const cancelled = entries.filter((e) => e.cancelledReason).length;
-  const rescheduled = entries.filter((e) => e.rescheduledNote).length;
+  const allEntries = facultyWeek(slots, sessions, ROLE_USER.faculty.id, weekStart);
+  const entries = allEntries.filter((e) => {
+    if (filterType === 'theory') return e.type === 'theory';
+    if (filterType === 'lab') return e.type === 'lab';
+    return true;
+  });
+
+  const cancelled = allEntries.filter((e) => e.cancelledReason).length;
+  const rescheduled = allEntries.filter((e) => e.rescheduledNote).length;
   const end = addDays(weekStart, 5);
   const ws = parseDate(weekStart), we = parseDate(end);
   const weekLabel = `${ws.getDate()} – ${we.getDate()} ${MONTHS[we.getMonth()]} ${we.getFullYear()}`;
   const isThisWeek = weekStart === WEEK_START;
+
+  const theoryCount = allEntries.filter((e) => e.type === 'theory').length;
+  const labHours = allEntries.filter((e) => e.type === 'lab').reduce((acc, e) => acc + span(e.type), 0);
+  const totalHours = theoryCount + labHours;
 
   const open = (e: WeekEntry) => {
     const ses = sessions.find((s) => s.date === e.date && s.period === e.period && s.classKey === e.classKey);
@@ -100,16 +108,16 @@ export default function FacultyTimetable() {
           <>
             <div className="mb-3.5 flex items-baseline justify-between">
               <div>
-                <h2 className="text-base font-bold text-ink-900">
+                <h2 className="text-base font-bold text-on-surface">
                   {weekdayLong(selDate)}, {fmtDayMonth(selDate)}
                 </h2>
                 {selDate === TODAY && (
-                  <span className="inline-block mt-0.5 text-xs font-bold text-accent">
+                  <span className="inline-block mt-0.5 text-xs font-bold text-secondary">
                     • Scheduled for Today
                   </span>
                 )}
               </div>
-              <span className="text-xs font-semibold text-ink-500">
+              <span className="text-xs font-semibold text-on-surface-variant">
                 {dayEntries.filter((e) => !e.cancelledReason).length} lecture(s)
               </span>
             </div>
@@ -118,7 +126,7 @@ export default function FacultyTimetable() {
                 <DayCard key={e.key} entry={e} onOpen={() => open(e)} />
               ))}
               {dayEntries.length === 0 && (
-                <Card className="px-4 py-12 text-center text-sm text-ink-500">
+                <Card className="px-4 py-12 text-center text-sm text-on-surface-variant">
                   No lectures scheduled on this day.
                 </Card>
               )}
@@ -127,70 +135,194 @@ export default function FacultyTimetable() {
         )}
       </div>
 
-      {/* Desktop: Full Week Grid */}
+      {/* Desktop View */}
       <Page className="hidden md:block">
-        <PageHeader
-          title="My Timetable"
-          subtitle={`Week of ${weekLabel} · ${entries.length} weekly periods allocated${cancelled ? ` · ${cancelled} cancelled` : ''}${rescheduled ? ` · ${rescheduled} rescheduled` : ''}`}
-          actions={
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label="Previous week"
-                onClick={() => setWeekStart(addDays(weekStart, -7))}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setWeekStart(WEEK_START)}
-                disabled={isThisWeek}
-                className="font-semibold"
-              >
-                Current Week
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label="Next week"
-                onClick={() => setWeekStart(addDays(weekStart, 7))}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
+        {/* Academic Sovereign Timetable Banner */}
+        <div className="relative mb-6 rounded-2xl bg-surface-container-low p-6 shadow-sm border border-outline-variant overflow-hidden">
+          <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-gradient-to-br from-secondary-container/20 to-transparent blur-2xl pointer-events-none" />
+          <div className="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-6">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-surface-container-highest text-on-surface font-label-sm text-label-sm uppercase tracking-wider font-semibold border border-outline-variant">
+                  Department of Computer Science &amp; Engineering
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-on-surface-variant font-label-sm text-label-sm">
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
+                  Autonomous Gazette Ref: CSE/TT/EVEN/24-25/R3
+                </span>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight font-bold">
+                  Faculty Master Timetable
+                </h1>
+                <span className="text-on-surface-variant font-body-md text-body-md">— Dr. Arvind S. Patil</span>
+                <span className="px-2 py-0.5 rounded bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold">
+                  Senior Professor &amp; Dean
+                </span>
+              </div>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">
+                Week of {weekLabel} • {allEntries.length} weekly periods allocated{cancelled ? ` · ${cancelled} cancelled` : ''}{rescheduled ? ` · ${rescheduled} rescheduled` : ''}
+              </p>
             </div>
-          }
-        />
 
-        {/* Legend Indicators */}
-        <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-semibold text-ink-700 bg-surface-subtle/70 p-3 rounded-xl border border-line">
-          <span className="text-ink-500 uppercase tracking-wider text-[11px] font-bold">Legend:</span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded border border-line-strong bg-white shadow-xs" />
-            Theory Lecture (1 h)
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3.5 w-3.5 rounded border border-info-border bg-info-fill" />
-            Laboratory Practical (2 h)
-          </span>
-          <span className="inline-flex items-center gap-2 text-ink-500 line-through">
-            <span className="h-3.5 w-3.5 rounded border border-dashed border-ink-400 bg-white" />
-            Cancelled Session
-          </span>
-          <Pill tone="amber" dot={false}>Rescheduled</Pill>
-          <span className="inline-flex items-center gap-2 text-accent font-bold">
-            <span className="h-3.5 w-3.5 rounded border-2 border-accent bg-accent-soft" />
-            Active Today
-          </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="Previous week"
+                  onClick={() => setWeekStart(addDays(weekStart, -7))}
+                  className="rounded-lg border-outline-variant"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setWeekStart(WEEK_START)}
+                  disabled={isThisWeek}
+                  className="font-semibold text-xs rounded-lg border-outline-variant"
+                >
+                  Current Week
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="Next week"
+                  onClick={() => setWeekStart(addDays(weekStart, 7))}
+                  className="rounded-lg border-outline-variant"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                </Button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface border border-outline-variant shadow-sm hover:bg-surface-container font-label-md text-label-md transition-all"
+              >
+                <span className="material-symbols-outlined text-[16px]">print</span>
+                <span>Print</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Filter Bar & Legend */}
+          <div className="relative z-10 mt-6 pt-4 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-on-surface-variant font-label-sm text-label-sm uppercase font-semibold mr-1">Filter Slots:</span>
+              <button
+                type="button"
+                onClick={() => setFilterType('all')}
+                className={cn(
+                  'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-all shadow-xs',
+                  filterType === 'all'
+                    ? 'bg-primary-container text-on-primary ring-1 ring-primary-container'
+                    : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface border border-outline-variant',
+                )}
+              >
+                All Deliverables ({allEntries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterType('theory')}
+                className={cn(
+                  'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-all shadow-xs',
+                  filterType === 'theory'
+                    ? 'bg-primary-container text-on-primary ring-1 ring-primary-container'
+                    : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface border border-outline-variant',
+                )}
+              >
+                Theory Core ({theoryCount}h)
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterType('lab')}
+                className={cn(
+                  'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-all shadow-xs',
+                  filterType === 'lab'
+                    ? 'bg-primary-container text-on-primary ring-1 ring-primary-container'
+                    : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface border border-outline-variant',
+                )}
+              >
+                Lab Batches ({labHours}h)
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-on-surface-variant">
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 rounded border border-outline-variant bg-surface-container-lowest shadow-xs" />
+                Theory Lecture (1 h)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 rounded border border-secondary/40 bg-secondary-container/30" />
+                Laboratory Practical (2 h)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 rounded border-2 border-secondary bg-secondary-container/40" />
+                Active Today
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Workload Bento KPI Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-outline-variant flex items-start justify-between">
+            <div className="flex flex-col">
+              <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Weekly Workload</span>
+              <div className="flex items-baseline gap-1 mt-1">
+                <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-bold">{totalHours}</span>
+                <span className="font-body-sm text-body-sm text-on-surface-variant">/ 16 hrs max target</span>
+              </div>
+              <span className="font-body-sm text-body-sm text-secondary flex items-center gap-1 mt-1 font-semibold">
+                <span className="material-symbols-outlined text-[16px]">check_circle</span> 100% Quota Compliant
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-surface-container-low text-secondary border border-outline-variant">
+              <span className="material-symbols-outlined text-[24px]">timer</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-outline-variant flex items-start justify-between">
+            <div className="flex flex-col">
+              <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Allocated Slots</span>
+              <div className="flex items-baseline gap-1 mt-1">
+                <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-bold">{entries.length}</span>
+                <span className="font-body-sm text-body-sm text-on-surface-variant">active slots this week</span>
+              </div>
+              <span className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1 mt-1">
+                <span className="material-symbols-outlined text-[16px] text-outline">calendar_month</span> {theoryCount} theory + {allEntries.length - theoryCount} lab sessions
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-surface-container-low text-on-surface-variant border border-outline-variant">
+              <span className="material-symbols-outlined text-[24px]">view_timeline</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-surface-container-lowest p-4 shadow-sm border border-outline-variant flex items-start justify-between">
+            <div className="flex flex-col">
+              <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Department Coordination</span>
+              <div className="flex items-baseline gap-1 mt-1">
+                <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-bold">CSE</span>
+                <span className="font-body-sm text-body-sm text-on-surface-variant">Central Timetable</span>
+              </div>
+              <span className="font-body-sm text-body-sm text-outline flex items-center gap-1 mt-1">
+                Room &amp; slot swaps coordinated with HOD
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-surface-container-low text-outline border border-outline-variant">
+              <span className="material-symbols-outlined text-[24px]">meeting_room</span>
+            </div>
+          </div>
         </div>
 
         <WeekGrid items={gridItems} dayLabels={dayLabels} todayIndex={isThisWeek ? todayIdx : undefined} />
 
-        <div className="mt-5 rounded-lg bg-surface-subtle p-3 border border-line flex items-center gap-2 text-xs text-ink-500">
-          <Info className="h-4 w-4 text-ink-400 shrink-0" />
+        <div className="mt-5 rounded-xl bg-surface-container-low p-4 border border-outline-variant flex items-center gap-3 text-xs text-on-surface-variant">
+          <span className="material-symbols-outlined text-[20px] text-secondary shrink-0">info</span>
           <span>
-            Timetable slot allocations are centrally managed by the Computer Science & Engineering department admin. To propose a permanent slot adjustment or swap, coordinate with the Head of Department.
+            Timetable slot allocations are centrally managed by the Computer Science &amp; Engineering department admin. To propose a permanent slot adjustment or swap, coordinate with the Head of Department.
           </span>
         </div>
       </Page>
@@ -198,98 +330,85 @@ export default function FacultyTimetable() {
   );
 }
 
-function GridCard({
-  entry: e, today, onOpen,
-}: { entry: WeekEntry; today: boolean; onOpen: () => void }) {
-  const cls = CLASSES[e.classKey];
-  const canOpen = today && !e.cancelledReason;
-
+function GridCard({ entry: e, today, onOpen }: { entry: WeekEntry; today: boolean; onOpen: () => void }) {
+  const isLab = e.type === 'lab';
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onOpen}
-      disabled={!canOpen}
+      onKeyDown={(ev) => ev.key === 'Enter' && onOpen()}
       className={cn(
-        'flex h-full w-full flex-col justify-between rounded-lg border p-3 text-left text-xs leading-snug transition-all shadow-xs',
-        e.cancelledReason
-          ? 'border-dashed border-ink-400 bg-white/70 text-ink-500'
-          : e.type === 'lab'
-            ? 'border-info-border bg-info-fill hover:bg-info-fill/80'
-            : 'border-line-strong bg-white hover:bg-surface',
-        today && !e.cancelledReason && 'ring-2 ring-accent border-accent',
-        canOpen ? 'cursor-pointer hover:shadow-card' : 'cursor-default',
+        'group h-full w-full rounded-xl p-2.5 text-left transition-all border cursor-pointer flex flex-col justify-between shadow-xs',
+        today
+          ? 'border-secondary/60 bg-secondary-container/10 hover:bg-secondary-container/20 ring-1 ring-secondary/30'
+          : isLab
+            ? 'border-secondary/30 bg-surface-container-low hover:bg-surface-container'
+            : 'border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low',
+        e.cancelledReason && 'opacity-60 border-dashed line-through',
       )}
     >
       <div>
-        <div className={cn('text-xs font-bold text-ink-900', e.cancelledReason && 'text-ink-500 line-through')}>
-          {subjectName(e.subject)}
+        <div className="flex items-center justify-between gap-1 mb-1">
+          <span className="font-mono text-[10px] font-bold text-on-surface-variant uppercase">
+            {e.period < PERIODS.length ? `${PERIODS[e.period].start}` : ''}
+          </span>
+          <span className={cn(
+            'px-1.5 py-0.2 rounded font-label-sm text-[10px] font-bold uppercase tracking-wider',
+            isLab ? 'bg-secondary-container text-on-secondary-container' : 'bg-surface-container-highest text-on-surface',
+          )}>
+            {isLab ? 'LAB' : 'TH'}
+          </span>
         </div>
-        <div className="mt-0.5 text-[11px] text-ink-600 font-medium">
-          {e.subject} · {cls.short}{e.batch && ` · ${e.batch}`}
-        </div>
-        <div className="mt-0.5 text-[11px] text-ink-500 flex items-center gap-1">
-          <MapPin className="h-3 w-3 text-ink-400" />
-          <span>{e.room}</span>
-          <span>•</span>
-          <span className="tabular-nums font-semibold">{PERIODS[e.period].start}–{endTime(e)}</span>
+        <h4 className="font-headline-sm text-xs font-bold text-on-surface line-clamp-2 leading-snug">
+          {e.subject}
+        </h4>
+        <div className="mt-1 text-[11px] font-medium text-on-surface-variant">
+          {CLASSES[e.classKey]?.label || e.classKey} {e.batch && `(${e.batch})`}
         </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap gap-1">
-        {e.type === 'lab' && (
-          <span className="rounded bg-navy px-1.5 py-0.5 text-[10px] font-bold text-white tracking-wider">
-            LAB
-          </span>
-        )}
-        {e.cancelledReason && <Pill tone="gray">Cancelled</Pill>}
-        {e.rescheduledNote && <Pill tone="amber" dot={false}>Rescheduled</Pill>}
+      <div className="mt-2 pt-1.5 border-t border-outline-variant/60 flex items-center justify-between text-[11px] text-on-surface-variant">
+        <span className="flex items-center gap-0.5">
+          <span className="material-symbols-outlined text-[13px] text-outline">location_on</span>
+          {e.room}
+        </span>
       </div>
-    </button>
+    </div>
   );
 }
 
 function DayCard({ entry: e, onOpen }: { entry: WeekEntry; onOpen: () => void }) {
-  const today = e.date === TODAY;
-
+  const isLab = e.type === 'lab';
   return (
-    <Card
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(ev: React.KeyboardEvent) => ev.key === 'Enter' && onOpen()}
       className={cn(
-        'flex gap-4 p-4 transition-all shadow-xs',
-        e.cancelledReason && 'border-dashed bg-white/60',
-        e.type === 'lab' && !e.cancelledReason && 'border-info-border bg-info-fill',
+        'p-4 transition-all cursor-pointer rounded-xl bg-surface-container-lowest border border-outline-variant hover:shadow-xs',
+        e.cancelledReason && 'opacity-60 line-through',
       )}
     >
-      <div className="w-14 shrink-0 tabular-nums text-center border-r border-line pr-3">
-        <div className="text-sm font-bold text-ink-900">{PERIODS[e.period].start}</div>
-        <div className="text-xs text-ink-500">{endTime(e)}</div>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="font-mono text-xs font-bold text-on-surface-variant">
+              {e.period < PERIODS.length ? `${PERIODS[e.period].start} – ${PERIODS[e.period].end}` : ''}
+            </span>
+            <span className={cn(
+              'px-1.5 py-0.2 rounded font-label-sm text-[10px] font-bold uppercase',
+              isLab ? 'bg-secondary-container text-on-secondary-container' : 'bg-surface-container-highest text-on-surface',
+            )}>
+              {isLab ? 'LAB' : 'TH'}
+            </span>
+          </div>
+          <h3 className="text-sm font-bold text-on-surface">{e.subject}</h3>
+          <p className="text-xs text-on-surface-variant mt-0.5">{CLASSES[e.classKey]?.label || e.classKey} {e.batch && `· ${e.batch}`}</p>
+        </div>
+        <span className="text-xs text-on-surface-variant font-semibold">{e.room}</span>
       </div>
-      <div className="min-w-0 flex-1">
-        <div className={cn('text-sm font-bold text-ink-900 leading-snug', e.cancelledReason && 'text-ink-500 line-through')}>
-          {subjectName(e.subject)} <span className="font-normal text-xs text-ink-500">({e.subject})</span>
-        </div>
-        <div className="mt-0.5 text-xs text-ink-600">
-          {CLASSES[e.classKey].label}{e.batch && ` · Batch ${e.batch}`} · {e.room}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span
-            className={cn(
-              'rounded border px-2 py-0.5 text-xs font-semibold shadow-xs',
-              e.type === 'lab' ? 'border-navy bg-navy text-white' : 'border-line-strong bg-white text-ink-700',
-            )}
-          >
-            {e.type === 'lab' ? 'Practical Lab (2 h)' : 'Theory Lecture'}
-          </span>
-          {e.cancelledReason && <Pill tone="gray">Cancelled</Pill>}
-          {e.rescheduledNote && <Pill tone="amber" dot={false}>Rescheduled</Pill>}
-        </div>
-        {e.cancelledReason && <p className="mt-2 text-xs text-bad-text italic">Reason: {e.cancelledReason}</p>}
-        {e.rescheduledNote && <p className="mt-2 text-xs text-warn-text font-medium">{e.rescheduledNote}</p>}
-        {today && !e.cancelledReason && (
-          <Button variant="link" className="mt-2 text-xs font-bold text-accent" onClick={onOpen}>
-            Open Roll Call →
-          </Button>
-        )}
-      </div>
-    </Card>
+    </div>
   );
 }

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import type { Correction } from '../../types';
 import { CLASSES, PEOPLE, PERIODS } from '../../data/catalog';
 import { subjectName, useApp } from '../../store/AppStore';
 import { correctionsApi } from '../../lib/api';
 import { Page } from '../../components/Shell';
-import { Button, Card, Dialog, Empty, Field, MarkPill, PageHeader, Tabs, Textarea } from '../../components/ui';
+import { Button, Card, Dialog, Empty, Field, MarkPill, Textarea } from '../../components/ui';
 import { useToast } from '../../components/Toast';
-import { fmtDayShort, fmtDayTime, hoursBetween, parseDate, sessionStart } from '../../lib/format';
+import { cn, fmtDayShort, fmtDayTime, hoursBetween, parseDate, sessionStart } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
 type Tab = 'pending' | 'approved' | 'rejected';
@@ -69,7 +68,7 @@ export default function Approvals() {
   const [reviewing, setReviewing] = useState<Correction | ServerCorrection | null>(null);
   const info = useSessionInfo();
 
-  // ── Server-fetch state ──────────────────────────────────────────────────────
+  // Server-fetch state
   const [serverCorrections, setServerCorrections] = useState<ServerCorrection[] | null>(null);
   const [loadingCorrections, setLoadingCorrections] = useState(false);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
@@ -96,8 +95,7 @@ export default function Approvals() {
 
   useEffect(() => { fetchCorrections(); }, [fetchCorrections]);
 
-  // ── Derive display list ─────────────────────────────────────────────────────
-  // Use server data when available; fall back to local mock data.
+  // Derive display list
   const allCorrections = serverCorrections !== null
     ? serverCorrections
     : (corrections as unknown as ServerCorrection[]);
@@ -115,39 +113,123 @@ export default function Approvals() {
 
   return (
     <Page>
-      <PageHeader
-        title="Correction Approvals"
-        subtitle="Review attendance correction requests submitted beyond the 24-hour self-correction window or for finalized lectures (RULE-CORR-001). Every approved or rejected decision updates the immutable audit trail."
-      />
+      {/* Top Context & Header Banner (Stitch attendance_corrections_approvals) */}
+      <div className="relative overflow-hidden rounded-2xl bg-surface-container-low p-6 shadow-sm border border-outline-variant mb-6">
+        <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-secondary/5 blur-3xl pointer-events-none" />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm uppercase tracking-wider font-bold">
+                Review Queue
+              </span>
+              <span className="font-label-sm text-label-sm text-outline font-medium tracking-wide">
+                HOD Approval Workflow
+              </span>
+              <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-secondary font-semibold">
+                <span className="material-symbols-outlined text-[16px]">verified_user</span> RULE-CORR-001 / RULE-CORR-002
+              </span>
+            </div>
+            <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+              Correction Approvals · Attendance Alterations &amp; Duty Requests
+            </h1>
+            <p className="font-body-sm text-body-sm text-on-surface-variant max-w-3xl">
+              Academic Year 2024–25 | Department attendance correction and review workflow (RULE-CORR-001, RULE-CORR-002).
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-start lg:self-center shrink-0">
+            <button
+              type="button"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors shadow-xs border border-outline-variant"
+            >
+              <span className="material-symbols-outlined text-[18px] text-secondary">verified</span>
+              <span>Digital Token Active</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Quick Navigation Status Tabs */}
+        <div className="mt-6 pt-3 flex items-center justify-between flex-wrap gap-4 border-t border-outline-variant/60">
+          <div className="flex items-center gap-2 p-1 bg-surface-container rounded-xl overflow-x-auto max-w-full border border-outline-variant">
+            <button
+              type="button"
+              onClick={() => setTab('pending')}
+              className={cn(
+                'flex items-center gap-2 px-3 py-1.5 rounded-lg font-label-md text-label-md transition-all',
+                tab === 'pending'
+                  ? 'bg-primary-container text-on-primary shadow-xs font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface',
+              )}
+            >
+              <span className="material-symbols-outlined text-[18px]">pending_actions</span>
+              <span>Pending Review</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-error text-on-error font-label-sm text-[11px] font-bold">
+                {count('pending')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('approved')}
+              className={cn(
+                'flex items-center gap-2 px-3 py-1.5 rounded-lg font-label-md text-label-md transition-all',
+                tab === 'approved'
+                  ? 'bg-primary-container text-on-primary shadow-xs font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface',
+              )}
+            >
+              <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <span>Approved</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-[11px] font-semibold">
+                {count('approved')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('rejected')}
+              className={cn(
+                'flex items-center gap-2 px-3 py-1.5 rounded-lg font-label-md text-label-md transition-all',
+                tab === 'rejected'
+                  ? 'bg-primary-container text-on-primary shadow-xs font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface',
+              )}
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">block</span>
+              <span>Rejected</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-[11px] font-semibold">
+                {count('rejected')}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-4 font-label-sm text-label-sm text-on-surface-variant">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-error animate-pulse" />
+              <span>SLA Target: &lt;24h turn-around</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Server-fetch status banners */}
       {loadingCorrections && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-xs text-ink-600 font-medium shadow-xs">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low px-4 py-3 text-xs text-on-surface-variant font-medium shadow-xs">
+          <span className="material-symbols-outlined text-[18px] animate-spin text-secondary">refresh</span>
           Loading corrections from server…
         </div>
       )}
       {correctionError && (
-        <div className="mb-4 rounded-lg border border-bad-ring bg-bad-fill px-4 py-3 text-xs text-bad-text font-semibold">
+        <div className="mb-4 rounded-xl border border-outline-variant bg-error-container text-on-error-container px-4 py-3 text-xs font-semibold">
           ⚠ {correctionError} — showing local data as fallback.
         </div>
       )}
 
-      <Card className="shadow-xs overflow-hidden">
-        <Tabs<Tab>
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'pending', label: 'Pending Review', count: count('pending'), tone: 'amber' },
-            { value: 'approved', label: 'Approved Changes', count: count('approved'), tone: 'green' },
-            { value: 'rejected', label: 'Rejected Requests', count: count('rejected'), tone: 'red' },
-          ]}
-        />
-
+      <Card className="shadow-sm border border-outline-variant overflow-hidden">
         {/* Desktop Table View */}
         <div className="hidden overflow-x-auto lg:block">
           <table className="w-full text-left text-sm">
-            <thead className="bg-surface text-xs font-bold uppercase tracking-wider text-ink-500 border-b border-line">
+            <thead className="bg-surface-container-low text-xs font-bold uppercase tracking-wider text-on-surface-variant border-b border-outline-variant">
               <tr>
                 <th scope="col" className="px-5 py-3.5">Faculty Member</th>
                 <th scope="col" className="px-5 py-3.5">Student</th>
@@ -158,7 +240,7 @@ export default function Approvals() {
                 <th scope="col" className="px-5 py-3.5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody className="divide-y divide-outline-variant">
               {list.map((c) => {
                 const isServer = '_isServer' in c && (c as ServerCorrection)._isServer;
                 const sc = isServer ? (c as ServerCorrection) : null;
@@ -172,42 +254,42 @@ export default function Approvals() {
                 const fromMark = c.from as string;
                 const toMark = c.to as string;
                 return (
-                  <tr key={rowKey} className="hover:bg-surface/60 transition-colors">
-                    <td className="px-5 py-4 text-ink-900 font-semibold">{facultyDisplay}</td>
+                  <tr key={rowKey} className="hover:bg-surface-container-low/60 transition-colors">
+                    <td className="px-5 py-4 text-on-surface font-semibold">{facultyDisplay}</td>
                     <td className="px-5 py-4">
-                      <div className="font-bold text-ink-900">{studentDisplay}</div>
-                      {studentPrn && <div className="text-xs font-mono text-ink-500 mt-0.5">{studentPrn}</div>}
+                      <div className="font-bold text-on-surface">{studentDisplay}</div>
+                      {studentPrn && <div className="text-xs font-mono text-on-surface-variant mt-0.5">{studentPrn}</div>}
                     </td>
                     <td className="px-5 py-4">
                       {s ? (
                         <>
-                          <div className="font-semibold text-ink-900">{subjectName(s.subject)}</div>
-                          <div className="text-xs text-ink-500 mt-0.5">
-                            {s.subject} · {fmtDayShort(s.date)}, {PERIODS[s.period].start}
+                          <div className="font-semibold text-on-surface">{subjectName(s.subject)}</div>
+                          <div className="text-xs text-on-surface-variant mt-0.5">
+                            {s.subject} · {fmtDayShort(s.date)}, {PERIODS[s.period]?.start}
                           </div>
                         </>
                       ) : (
-                        <span className="text-ink-400">—</span>
+                        <span className="text-outline">—</span>
                       )}
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-1.5">
                         <MarkPill mark={fromMark as 'present' | 'absent' | 'unmarked'} size="sm" />
-                        <ArrowRight className="h-3.5 w-3.5 text-ink-400" />
+                        <span className="material-symbols-outlined text-[16px] text-outline">arrow_forward</span>
                         <MarkPill mark={toMark as 'present' | 'absent' | 'unmarked'} size="sm" />
                       </div>
                     </td>
-                    <td className="max-w-[260px] px-5 py-4 text-xs text-ink-700 leading-normal">
+                    <td className="max-w-[260px] px-5 py-4 text-xs text-on-surface-variant leading-normal">
                       <p className="line-clamp-2">{c.reason}</p>
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-xs font-medium text-ink-600">
+                    <td className="whitespace-nowrap px-5 py-4 text-xs font-medium text-on-surface-variant">
                       {tab === 'pending' ? (
                         fmtDayTime(c.requestedAt)
                       ) : (
                         <>
                           <div>{c.decidedAt ? fmtDayTime(c.decidedAt) : '—'}</div>
                           {c.decisionNote && (
-                            <div className="max-w-[200px] truncate text-[11px] text-ink-500 italic mt-0.5">
+                            <div className="max-w-[200px] truncate text-[11px] text-outline italic mt-0.5">
                               Note: {c.decisionNote}
                             </div>
                           )}
@@ -234,7 +316,7 @@ export default function Approvals() {
         </div>
 
         {/* Tablet / Phone Cards */}
-        <ul className="divide-y divide-line lg:hidden">
+        <ul className="divide-y divide-outline-variant lg:hidden">
           {list.map((c) => {
             const isServer = '_isServer' in c && (c as ServerCorrection)._isServer;
             const sc = isServer ? (c as ServerCorrection) : null;
@@ -246,11 +328,11 @@ export default function Approvals() {
             const fromMark = c.from as string;
             const toMark = c.to as string;
             return (
-              <li key={rowKey} className="p-4 space-y-2 hover:bg-surface/50 transition-colors">
+              <li key={rowKey} className="p-4 space-y-2 hover:bg-surface-container-low transition-colors">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="font-bold text-sm text-ink-900">{studentDisplay}</div>
-                    <div className="text-xs text-ink-500 font-mono">Faculty: {facultyDisplay}</div>
+                    <div className="font-bold text-sm text-on-surface">{studentDisplay}</div>
+                    <div className="text-xs text-on-surface-variant font-mono">Faculty: {facultyDisplay}</div>
                   </div>
                   {tab === 'pending' && (
                     <Button size="sm" variant="primary" onClick={() => setReviewing(c as Correction | ServerCorrection)} className="font-bold shadow-xs">
@@ -260,22 +342,22 @@ export default function Approvals() {
                 </div>
 
                 {s && (
-                  <div className="text-xs text-ink-700 font-medium">
-                    {subjectName(s.subject)} ({s.subject}) · {fmtDayShort(s.date)}, {PERIODS[s.period].start}
+                  <div className="text-xs text-on-surface font-medium">
+                    {subjectName(s.subject)} ({s.subject}) · {fmtDayShort(s.date)}, {PERIODS[s.period]?.start}
                   </div>
                 )}
 
                 <div className="flex items-center gap-2 py-1">
                   <MarkPill mark={fromMark as 'present' | 'absent' | 'unmarked'} size="sm" />
-                  <ArrowRight className="h-3.5 w-3.5 text-ink-400" />
+                  <span className="material-symbols-outlined text-[16px] text-outline">arrow_forward</span>
                   <MarkPill mark={toMark as 'present' | 'absent' | 'unmarked'} size="sm" />
                 </div>
 
-                <div className="text-xs text-ink-700 bg-surface-subtle p-2 rounded-lg border border-line">
-                  <strong className="text-ink-900">Reason:</strong> {c.reason}
+                <div className="text-xs text-on-surface-variant bg-surface-container-low p-2.5 rounded-lg border border-outline-variant">
+                  <strong className="text-on-surface">Reason:</strong> {c.reason}
                 </div>
 
-                <div className="text-[11px] text-ink-500 font-medium pt-1">
+                <div className="text-[11px] text-on-surface-variant font-medium pt-1">
                   {tab === 'pending'
                     ? `Requested: ${fmtDayTime(c.requestedAt)}`
                     : `Decided: ${c.decidedAt ? fmtDayTime(c.decidedAt) : '—'}${c.decisionNote ? ` · Note: ${c.decisionNote}` : ''}`}
@@ -351,43 +433,48 @@ function ReviewDialog({
       title="Statutory Review of Attendance Correction"
       footer={
         <div className="flex gap-2.5">
-          <Button variant="danger" onClick={() => decide(false)} className="font-bold">
-            <XCircle className="h-4 w-4" /> Reject Request
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
           </Button>
-          <Button variant="primary" onClick={() => decide(true)} className="font-bold shadow-sm">
-            <CheckCircle2 className="h-4 w-4" /> Approve & Update Mark
+          <Button variant="danger" onClick={() => decide(false)} className="font-bold flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[18px]">block</span>
+            <span>Reject Request</span>
+          </Button>
+          <Button variant="primary" onClick={() => decide(true)} className="font-bold shadow-sm flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[18px]">check_circle</span>
+            <span>Approve &amp; Update Mark</span>
           </Button>
         </div>
       }
     >
       <div className="space-y-4">
-        <dl className="grid grid-cols-[120px_1fr] gap-x-4 gap-y-2.5 text-xs rounded-xl border border-line bg-surface-subtle p-4">
-          <dt className="font-bold text-ink-500">Student</dt>
-          <dd className="font-bold text-ink-900">{st?.name} <span className="font-mono text-ink-600 font-normal">({c.prn})</span></dd>
+        <dl className="grid grid-cols-[120px_1fr] gap-x-4 gap-y-2.5 text-xs rounded-xl border border-outline-variant bg-surface-container-low p-4">
+          <dt className="font-bold text-on-surface-variant">Student</dt>
+          <dd className="font-bold text-on-surface">{st?.name} <span className="font-mono text-on-surface-variant font-normal">({c.prn})</span></dd>
 
-          <dt className="font-bold text-ink-500">Lecture Session</dt>
-          <dd className="text-ink-900 font-medium">
-            {s ? `${subjectName(s.subject)} (${s.subject}) · ${CLASSES[s.classKey].label} · ${fmtDayShort(s.date)}, ${PERIODS[s.period].start}` : '—'}
+          <dt className="font-bold text-on-surface-variant">Lecture Session</dt>
+          <dd className="text-on-surface font-medium">
+            {s ? `${subjectName(s.subject)} (${s.subject}) · ${CLASSES[s.classKey]?.label} · ${fmtDayShort(s.date)}, ${PERIODS[s.period]?.start}` : '—'}
           </dd>
 
-          <dt className="font-bold text-ink-500">Faculty Member</dt>
-          <dd className="text-ink-900 font-medium">{PEOPLE[c.facultyId]?.name || c.facultyId}</dd>
+          <dt className="font-bold text-on-surface-variant">Faculty Member</dt>
+          <dd className="text-on-surface font-medium">{PEOPLE[c.facultyId]?.name || c.facultyId}</dd>
 
-          <dt className="font-bold text-ink-500">Requested Change</dt>
+          <dt className="font-bold text-on-surface-variant">Requested Change</dt>
           <dd className="flex items-center gap-2">
             <MarkPill mark={c.from} size="sm" />
-            <ArrowRight className="h-3.5 w-3.5 text-ink-400" />
+            <span className="material-symbols-outlined text-[16px] text-outline">arrow_forward</span>
             <MarkPill mark={c.to} size="sm" />
           </dd>
 
-          <dt className="font-bold text-ink-500">Submission Time</dt>
-          <dd className="text-ink-900">
+          <dt className="font-bold text-on-surface-variant">Submission Time</dt>
+          <dd className="text-on-surface">
             {fmtDayTime(c.requestedAt)}
-            {lateBy !== null && <span className="text-warn-text font-semibold"> ({lateBy}h after lecture conduction)</span>}
+            {lateBy !== null && <span className="text-error font-semibold"> ({lateBy}h after lecture conduction)</span>}
           </dd>
 
-          <dt className="font-bold text-ink-500">Faculty Reason</dt>
-          <dd className="text-ink-900 font-medium leading-relaxed">{c.reason}</dd>
+          <dt className="font-bold text-on-surface-variant">Faculty Reason</dt>
+          <dd className="text-on-surface font-medium leading-relaxed">{c.reason}</dd>
         </dl>
 
         <Field

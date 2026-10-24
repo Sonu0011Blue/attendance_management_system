@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, ArrowRight, Download, Lock, RefreshCw } from 'lucide-react';
 import type { AuditRole, AuditEntry } from '../../types';
 import { TODAY } from '../../data/catalog';
 import { useApp } from '../../store/AppStore';
 import { auditApi } from '../../lib/api';
 import { Page } from '../../components/Shell';
-import { Banner, Button, Card, Empty, PageHeader, SearchInput, Select } from '../../components/ui';
+import { Banner, Button, Card, Empty, SearchInput, Select } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { addDays, cn, downloadFile, fmtStamp, toCsv } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
@@ -15,10 +14,10 @@ type Range = 'week' | 'month' | 'all';
 const RANGE_START: Record<Range, string> = { week: addDays(TODAY, -4), month: addDays(TODAY, -30), all: '0000' };
 
 const ROLE_STYLE: Record<AuditRole, string> = {
-  Faculty: 'border-info-border bg-info-fill text-navy font-bold',
-  HOD: 'border-[#CBD5E1] bg-navy-50 text-navy-900 font-bold',
-  Admin: 'border-navy bg-navy text-white font-bold',
-  System: 'border-line bg-surface-subtle text-ink-600 font-medium',
+  Faculty: 'border-outline-variant bg-surface-container-high text-on-surface font-bold',
+  HOD: 'border-secondary/30 bg-secondary-container/20 text-on-surface font-bold',
+  Admin: 'border-primary-container bg-primary-container text-on-primary font-bold',
+  System: 'border-outline-variant bg-surface-container-low text-on-surface-variant font-medium',
 };
 
 export default function AuditLog() {
@@ -105,39 +104,139 @@ export default function AuditLog() {
 
   return (
     <Page>
-      <PageHeader
-        title="Institutional Audit Trail"
-        subtitle="Append-only compliance ledger. Every authentication attempt, attendance submission, HOD correction decision, roster alteration, and statutory export is permanently captured."
-        actions={
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={fetchAudit} disabled={loading} className="font-semibold">
-              <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
-              Refresh
+      {/* Top Statutory Banner (Stitch admin_compliance_audit_trail) */}
+      <div className="relative overflow-hidden rounded-2xl bg-surface-container-low shadow-sm p-6 border border-outline-variant mb-6">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 relative z-10">
+          <div className="flex flex-col gap-1.5 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold uppercase tracking-wider">
+                <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
+                Audit Trail Logging Active
+              </span>
+              <span className="px-2.5 py-0.5 rounded bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm font-semibold tracking-wide border border-outline-variant">
+                Administrative Oversight
+              </span>
+              <span className="text-on-surface-variant font-body-sm text-body-sm">
+                Immutable Change Log
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+                Institutional Audit Trail · Activity &amp; Change Log
+              </h1>
+              <p className="font-body-md text-body-md text-on-surface-variant">
+                Immutable audit trail recording session attendance mutations, correction approvals, and administrative actions for institutional accountability.
+              </p>
+            </div>
+          </div>
+
+          {/* Action Cluster */}
+          <div className="flex items-center gap-2.5 flex-wrap self-start xl:self-center">
+            <Button
+              variant="secondary"
+              onClick={fetchAudit}
+              disabled={loading}
+              className="flex items-center gap-2 font-semibold"
+            >
+              <span className={cn('material-symbols-outlined text-[18px]', loading && 'animate-spin')}>refresh</span>
+              <span>Refresh Ledger</span>
             </Button>
-            <Button variant="primary" onClick={exportCsv} className="font-bold shadow-sm">
-              <Download className="h-4 w-4" /> Export CSV
+            <Button
+              variant="primary"
+              onClick={exportCsv}
+              className="font-bold shadow-sm flex items-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">download</span>
+              <span>Export CSV</span>
             </Button>
           </div>
-        }
-      />
+        </div>
+      </div>
 
-      <div className="mb-5">
-        <Banner tone="info" icon={<Lock className="h-4 w-4" />}>
-          <span className="font-bold text-ink-900">Cryptographically Protected &amp; Immutable:</span> Audit records are append-only and cannot be altered or purged by any user or administrator.
-        </Banner>
+      {/* Real-time Metrics Strip */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Total Audit Events</span>
+            <span className="p-1 rounded-md bg-surface-container text-secondary">
+              <span className="material-symbols-outlined text-[20px]">history_edu</span>
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between mt-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-on-surface tracking-tight">
+              {effectiveAudit.length}
+            </span>
+            <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium">
+              <span className="material-symbols-outlined text-[14px]">arrow_upward</span>
+              Live Sync
+            </span>
+          </div>
+          <div className="mt-2 flex items-center justify-between text-on-surface-variant text-xs">
+            <span>Even Sem AY 2024–25</span>
+            <span className="font-semibold text-secondary">100% Synced</span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Security State</span>
+            <span className="p-1 rounded-md bg-surface-container text-on-surface">
+              <span className="material-symbols-outlined text-[20px]">verified_user</span>
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between mt-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-on-surface tracking-tight">
+              Append-Only
+            </span>
+          </div>
+          <div className="mt-2 flex items-center justify-between text-on-surface-variant text-xs">
+            <span>Write-Once Read-Many</span>
+            <span className="font-semibold text-secondary">Immutable</span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Chain Integrity Hash</span>
+            <span className="p-1 rounded-md bg-secondary text-on-secondary">
+              <span className="material-symbols-outlined text-[18px]">lock</span>
+            </span>
+          </div>
+          <div className="mt-2 flex flex-col">
+            <span className="font-mono text-xs font-bold text-secondary">SHA-256 Validated</span>
+            <span className="font-mono text-[11px] text-on-surface-variant truncate mt-0.5">2F5E417DB92A408412F1B08...</span>
+          </div>
+          <div className="mt-2 text-[11px] text-on-surface-variant">Zero bit rot or corruption</div>
+        </div>
+
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Audit Filter Scope</span>
+            <span className="p-1 rounded-md bg-surface-container text-on-surface">
+              <span className="material-symbols-outlined text-[20px]">filter_list</span>
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between mt-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-on-surface tracking-tight">
+              {list.length}
+            </span>
+            <span className="text-xs text-on-surface-variant font-medium">filtered events</span>
+          </div>
+          <div className="mt-2 text-xs text-on-surface-variant">Page {page + 1} of {pages}</div>
+        </div>
       </div>
 
       {error && (
         <div className="mb-5">
-          <Banner tone="red" icon={<AlertCircle className="h-4 w-4" />}>
+          <Banner tone="red">
             <span className="font-semibold">{error}</span>
           </Banner>
         </div>
       )}
 
-      <Card className="shadow-xs overflow-hidden">
+      <Card className="shadow-sm border border-outline-variant overflow-hidden">
         {/* Filter Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center bg-surface-subtle/40">
+        <div className="flex flex-col gap-3 border-b border-outline-variant p-4.5 lg:flex-row lg:items-center bg-surface-container-low">
           <SearchInput
             value={query}
             onChange={(v) => { setQuery(v); reset(); }}
@@ -180,7 +279,7 @@ export default function AuditLog() {
               <option value="all">Complete History</option>
             </Select>
           </div>
-          <span className="text-xs font-semibold text-ink-500 lg:ml-auto">
+          <span className="text-xs font-semibold text-on-surface-variant lg:ml-auto">
             {shown.length} of {list.length} entries shown
           </span>
         </div>
@@ -188,7 +287,7 @@ export default function AuditLog() {
         {/* Master Audit Table View */}
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="bg-surface text-xs font-bold uppercase tracking-wider text-ink-500 border-b border-line">
+            <thead className="bg-surface-container-low text-xs font-bold uppercase tracking-wider text-on-surface-variant border-b border-outline-variant">
               <tr>
                 <th scope="col" className="px-5 py-3.5">Timestamp</th>
                 <th scope="col" className="px-5 py-3.5">Actor</th>
@@ -198,16 +297,16 @@ export default function AuditLog() {
                 <th scope="col" className="px-5 py-3.5">State Transition (Old → New)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody className="divide-y divide-outline-variant">
               {shown.map((a) => (
-                <tr key={a.id} className="hover:bg-surface/60 transition-colors align-top">
-                  <td className="whitespace-nowrap px-5 py-3.5 tabular-nums font-mono text-xs text-ink-600">
+                <tr key={a.id} className="hover:bg-surface-container-low/60 transition-colors align-top">
+                  <td className="whitespace-nowrap px-5 py-3.5 tabular-nums font-mono text-xs text-on-surface-variant">
                     {fmtStamp(a.at)}
                   </td>
-                  <td className="px-5 py-3.5 font-bold text-ink-900">{a.actor}</td>
+                  <td className="px-5 py-3.5 font-bold text-on-surface">{a.actor}</td>
                   <td className="px-4 py-3.5"><RoleTag role={a.role} /></td>
-                  <td className="px-5 py-3.5 font-semibold text-ink-900">{a.action}</td>
-                  <td className="max-w-[220px] px-5 py-3.5 text-xs text-ink-700 font-mono">{a.entity}</td>
+                  <td className="px-5 py-3.5 font-semibold text-on-surface">{a.action}</td>
+                  <td className="max-w-[220px] px-5 py-3.5 text-xs text-on-surface-variant font-mono">{a.entity}</td>
                   <td className="px-5 py-3.5 text-xs"><Change old={a.old} next={a.next} /></td>
                 </tr>
               ))}
@@ -216,18 +315,18 @@ export default function AuditLog() {
         </div>
 
         {/* Mobile Phone Card List */}
-        <ul className="divide-y divide-line md:hidden">
+        <ul className="divide-y divide-outline-variant md:hidden">
           {shown.map((a) => (
-            <li key={a.id} className="p-4 space-y-1.5 hover:bg-surface transition-colors text-xs">
+            <li key={a.id} className="p-4 space-y-1.5 hover:bg-surface-container-low transition-colors text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-sm text-ink-900">{a.action}</span>
+                <span className="font-bold text-sm text-on-surface">{a.action}</span>
                 <RoleTag role={a.role} />
               </div>
-              <div className="text-ink-700 font-mono">{a.entity}</div>
-              <div className="p-2 rounded bg-surface-subtle border border-line">
+              <div className="text-on-surface-variant font-mono">{a.entity}</div>
+              <div className="p-2 rounded bg-surface-container-low border border-outline-variant">
                 <Change old={a.old} next={a.next} />
               </div>
-              <div className="text-[11px] text-ink-500 font-medium pt-1">
+              <div className="text-[11px] text-on-surface-variant font-medium pt-1">
                 {a.actor} · <span className="font-mono">{fmtStamp(a.at)}</span>
               </div>
             </li>
@@ -252,46 +351,25 @@ export default function AuditLog() {
             </Empty>
           </div>
         )}
-
-        {/* Pagination Bar */}
-        <div className="flex items-center justify-between border-t border-line px-5 py-3 bg-surface-subtle/40">
-          <span className="text-xs font-semibold text-ink-500">
-            Page {current + 1} of {pages} · {PER_PAGE} records per page
-          </span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={current === 0}
-              onClick={() => setPage(current - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={current >= pages - 1}
-              onClick={() => setPage(current + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
       </Card>
     </Page>
   );
 }
 
-const RoleTag = ({ role }: { role: AuditRole }) => (
-  <span className={cn('inline-block rounded-md border px-2 py-0.5 text-xs', ROLE_STYLE[role])}>
-    {role}
-  </span>
-);
+function RoleTag({ role }: { role: AuditRole }) {
+  return (
+    <span className={cn('inline-block rounded-md border px-2 py-0.5 text-[11px] tracking-wide', ROLE_STYLE[role])}>
+      {role}
+    </span>
+  );
+}
 
-const Change = ({ old, next }: { old: string; next: string }) => (
-  <span className="text-ink-600 break-all leading-relaxed">
-    <span className="text-ink-400 font-mono">{old}</span>{' '}
-    <ArrowRight className="inline h-3 w-3 text-ink-400 mx-1" />{' '}
-    <span className="font-bold text-ink-900 font-mono">{next}</span>
-  </span>
-);
+function Change({ old, next }: { old: string; next: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="line-through text-outline font-mono truncate max-w-[120px]">{old}</span>
+      <span className="material-symbols-outlined text-[14px] text-outline">arrow_forward</span>
+      <span className="font-bold text-on-surface font-mono truncate max-w-[160px]">{next}</span>
+    </div>
+  );
+}

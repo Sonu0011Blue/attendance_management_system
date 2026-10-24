@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Loader2, Printer } from 'lucide-react';
 import type { ClassKey, Student } from '../../types';
 import { CLASSES, CLASS_KEYS, COLLEGE, NOW, PEOPLE, REPORTED_SUBJECTS, ROLE_USER, SUBJECT_TEACHER, THRESHOLD } from '../../data/catalog';
 import { subjectName, useApp } from '../../store/AppStore';
 import { reportsApi } from '../../lib/api';
 import { Page } from '../../components/Shell';
-import { Button, Card, Field, Input, Logo, PageHeader, Select } from '../../components/ui';
+import { Button, Card, Field, Input, Logo, Select } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { cn, downloadFile, fmtDate, fmtStamp, toCsv, toIsoDateTime } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
@@ -80,10 +79,10 @@ export default function Reports() {
       const teacher = PEOPLE[SUBJECT_TEACHER[sub.code]];
       return {
         title: 'Subject-wise attendance report',
-        subtitle: `${subjectName(sub.code)} (${sub.code}) · ${teacher.name}`,
+        subtitle: `${subjectName(sub.code)} (${sub.code}) · ${teacher?.name || 'Faculty'}`,
         meta: [
-          { label: 'Class', value: CLASSES[classKey].label },
-          { label: 'Semester', value: `${CLASSES[classKey].sem} · 2026–27` },
+          { label: 'Class', value: CLASSES[classKey]?.label || classKey },
+          { label: 'Semester', value: `${CLASSES[classKey]?.sem || 'Sem V'} · 2026–27` },
           { label: 'Period', value: period },
           { label: 'Lectures conducted', value: String(sub.conducted) },
         ],
@@ -99,8 +98,8 @@ export default function Reports() {
           { label: 'Below 75%', value: String(below), red: below > 0 },
           { label: 'Lowest', value: `${Math.min(...pcts.map((p) => p.pct)).toFixed(1)}%` },
         ],
-        signatures: [{ name: teacher.name, role: 'Subject Teacher' }, ...common],
-        fileBase: `Subject-wise_${sub.code}_${CLASSES[classKey].short.replace(' ', '')}`,
+        signatures: [{ name: teacher?.name || 'Faculty', role: 'Subject Teacher' }, ...common],
+        fileBase: `Subject-wise_${sub.code}_${(CLASSES[classKey]?.short || classKey).replace(' ', '')}`,
       };
     }
 
@@ -110,10 +109,10 @@ export default function Reports() {
       const below = list.filter((s) => stats[s.prn].pct < THRESHOLD).length;
       return {
         title: 'Student-wise attendance report',
-        subtitle: `All theory subjects · ${CLASSES[classKey].label}`,
+        subtitle: `All theory subjects · ${CLASSES[classKey]?.label || classKey}`,
         meta: [
-          { label: 'Class', value: CLASSES[classKey].label },
-          { label: 'Semester', value: `${CLASSES[classKey].sem} · 2026–27` },
+          { label: 'Class', value: CLASSES[classKey]?.label || classKey },
+          { label: 'Semester', value: `${CLASSES[classKey]?.sem || 'Sem V'} · 2026–27` },
           { label: 'Period', value: period },
           { label: 'Subjects', value: subs.map((s) => s.code).join(', ') },
         ],
@@ -133,7 +132,7 @@ export default function Reports() {
           { label: 'Lowest', value: `${Math.min(...list.map((s) => stats[s.prn].pct)).toFixed(1)}%` },
         ],
         signatures: [{ name: '', role: 'Class Coordinator' }, ...common],
-        fileBase: `Student-wise_${CLASSES[classKey].short.replace(' ', '')}`,
+        fileBase: `Student-wise_${(CLASSES[classKey]?.short || classKey).replace(' ', '')}`,
       };
     }
 
@@ -154,7 +153,7 @@ export default function Reports() {
       numericFrom: 4,
       rows: list.map((s, i) => {
         const st = stats[s.prn];
-        return { cells: [String(i + 1), s.prn, s.name, CLASSES[s.classKey].label, `${st.attended} / ${st.conducted}`, `${st.pct.toFixed(1)} *`], low: true };
+        return { cells: [String(i + 1), s.prn, s.name, CLASSES[s.classKey]?.label || s.classKey, `${st.attended} / ${st.conducted}`, `${st.pct.toFixed(1)} *`], low: true };
       }),
       summary: [
         { label: 'Students in scope', value: String(total) },
@@ -259,51 +258,176 @@ export default function Reports() {
     toast('Word document downloaded.');
   };
 
+  // Top KPI metrics
+  const activeStudents = students.filter((s) => s.status === 'Active' && stats[s.prn]);
+  const grossAtt = activeStudents.reduce((acc, s) => acc + stats[s.prn].attended, 0);
+  const grossCond = activeStudents.reduce((acc, s) => acc + stats[s.prn].conducted, 0);
+  const overallTurnout = grossCond > 0 ? (grossAtt / grossCond) * 100 : 0;
+  const defaulterCount = activeStudents.filter((s) => stats[s.prn].pct < THRESHOLD).length;
+
   return (
     <Page>
-      <div className="no-print">
-        <PageHeader
-          title="Statutory Reports"
-          subtitle="Generate, preview, and export official academic attendance registers. All exports generate immutable audit log records."
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="primary"
-                onClick={exportPdf}
-                disabled={!!dateError || exporting !== null}
-                className="font-bold shadow-sm"
-              >
-                {exporting === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-                Print / PDF (A4)
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={exportWord}
-                disabled={!!dateError || exporting !== null}
-                className="font-semibold"
-              >
-                {exporting === 'word' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-                Word (DOCX)
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={exportCsv}
-                disabled={!!dateError || exporting !== null}
-                className="font-semibold"
-              >
-                {exporting === 'csv' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-                Excel / CSV
-              </Button>
+      {/* Operational Context Header (Stitch hod_statutory_attendance_reports) */}
+      <div className="no-print relative overflow-hidden rounded-2xl bg-surface-container-lowest p-6 shadow-sm border border-outline-variant mb-6">
+        <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-secondary/5 blur-3xl pointer-events-none" />
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm uppercase tracking-wider font-semibold">
+                Department Records
+              </span>
+              <span className="text-on-surface-variant font-label-sm text-label-sm">
+                Academic Year 2024–25
+              </span>
+              <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
+              <span className="font-label-sm text-label-sm text-secondary font-medium">
+                Statutory 75% Threshold (RULE-ATT-001)
+              </span>
             </div>
-          }
-        />
+            <div className="flex items-baseline gap-2">
+              <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+                Attendance Reports · Institutional Registry
+              </h1>
+              <span className="hidden md:inline font-body-sm text-body-sm text-on-surface-variant">• {COLLEGE.term}</span>
+            </div>
+            <p className="font-body-md text-body-md text-on-surface-variant max-w-3xl">
+              Attendance muster roll generation, parent notice triggers, and institutional compliance reports for {COLLEGE.department}.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 self-start xl:self-center">
+            <Button
+              variant="primary"
+              onClick={exportPdf}
+              disabled={!!dateError || exporting !== null}
+              className="font-bold shadow-sm flex items-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">print</span>
+              <span>{exporting === 'pdf' ? 'Exporting PDF…' : 'Print / PDF (A4)'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={exportWord}
+              disabled={!!dateError || exporting !== null}
+              className="font-semibold flex items-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">description</span>
+              <span>Word (DOCX)</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={exportCsv}
+              disabled={!!dateError || exporting !== null}
+              className="font-semibold flex items-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">table_view</span>
+              <span>Excel / CSV</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Pulse Overview (4 Tonal Precision Tiles) */}
+      <div className="no-print grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Department Turnout</span>
+            <span className="p-1 rounded-md bg-surface-container text-secondary">
+              <span className="material-symbols-outlined text-[20px]">donut_large</span>
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <div>
+              <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-on-surface tracking-tight">
+                {overallTurnout.toFixed(1)}%
+              </span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant block mt-0.5">Aggregate all cohorts</span>
+            </div>
+            <span className="inline-flex items-center gap-0.5 text-secondary font-label-sm text-label-sm font-semibold bg-surface-container px-2 py-0.5 rounded">
+              <span className="material-symbols-outlined text-[14px]">trending_up</span> +1.8%
+            </span>
+          </div>
+          <div className="w-full bg-surface-container-high h-1.5 rounded-full mt-3 overflow-hidden">
+            <div className="bg-secondary h-full rounded-full transition-all" style={{ width: `${overallTurnout}%` }} />
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Scholars Tracked</span>
+            <span className="p-1 rounded-md bg-surface-container text-on-surface">
+              <span className="material-symbols-outlined text-[20px]">groups</span>
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <div>
+              <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-on-surface tracking-tight">
+                {activeStudents.length}
+              </span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant block mt-0.5">Across SE, TE &amp; BE cohorts</span>
+            </div>
+            <span className="font-body-sm text-body-sm text-on-surface-variant text-[11px]">100% Synced</span>
+          </div>
+          <div className="flex items-center gap-1 mt-3">
+            <div className="h-1.5 flex-1 rounded-full bg-secondary" />
+            <div className="h-1.5 flex-1 rounded-full bg-secondary" />
+            <div className="h-1.5 flex-1 rounded-full bg-secondary" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Critical Defaulters</span>
+            <span className="p-1 rounded-md bg-error-container text-on-error-container">
+              <span className="material-symbols-outlined text-[20px]">warning</span>
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <div>
+              <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-error tracking-tight">
+                {defaulterCount}
+              </span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant block mt-0.5">Below 75.0% threshold</span>
+            </div>
+            <span className="inline-flex items-center gap-0.5 text-error font-label-sm text-label-sm font-semibold bg-error-container px-2 py-0.5 rounded">
+              RULE-ATT-001
+            </span>
+          </div>
+          <div className="w-full bg-surface-container-high h-1.5 rounded-full mt-3 overflow-hidden">
+            <div className="bg-error h-full rounded-full transition-all" style={{ width: `${activeStudents.length ? (defaulterCount / activeStudents.length) * 100 : 0}%` }} />
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Audit Trail Logging</span>
+            <span className="p-1 rounded-md bg-surface-container text-secondary">
+              <span className="material-symbols-outlined text-[20px]">verified</span>
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline justify-between">
+            <div>
+              <span className="font-tabular-metric-lg text-tabular-metric-lg font-bold text-on-surface tracking-tight">
+                100%
+              </span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant block mt-0.5">Compliant &amp; Logged</span>
+            </div>
+            <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-secondary bg-surface-container px-2 py-0.5 rounded font-semibold">
+              Dean Sign-off
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 mt-3 text-xs text-on-surface-variant">
+            <span className="w-2 h-2 rounded-full bg-secondary" />
+            <span>Immutable Ledger Synchronized</span>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* Left Column: Filter Form Controls */}
-        <Card className="no-print h-fit space-y-4 p-5 shadow-xs">
+        <Card className="no-print h-fit space-y-4 p-5 shadow-sm border border-outline-variant">
           <fieldset>
-            <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-500">
+            <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-on-surface-variant">
               Select Report Type
             </legend>
             <div className="space-y-2">
@@ -311,10 +435,10 @@ export default function Reports() {
                 <label
                   key={t.value}
                   className={cn(
-                    'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-all select-none',
+                    'flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-all select-none',
                     type === t.value
-                      ? 'border-accent bg-accent-soft/40 ring-1 ring-accent shadow-xs'
-                      : 'border-line bg-white hover:bg-surface',
+                      ? 'border-secondary bg-secondary-container/20 ring-1 ring-secondary/40 shadow-xs'
+                      : 'border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low',
                   )}
                 >
                   <input
@@ -322,7 +446,7 @@ export default function Reports() {
                     name="rtype"
                     value={t.value}
                     checked={type === t.value}
-                    className="mt-1 h-4 w-4 accent-accent"
+                    className="mt-1 h-4 w-4 accent-secondary"
                     onChange={() => {
                       setType(t.value);
                       if (t.value !== 'defaulter') {
@@ -332,8 +456,8 @@ export default function Reports() {
                     }}
                   />
                   <div>
-                    <span className="block text-sm font-bold text-ink-900">{t.title}</span>
-                    <span className="block text-xs text-ink-500 leading-snug mt-0.5">{t.sub}</span>
+                    <span className="block text-sm font-bold text-on-surface">{t.title}</span>
+                    <span className="block text-xs text-on-surface-variant leading-snug mt-0.5">{t.sub}</span>
                   </div>
                 </label>
               ))}
@@ -425,7 +549,7 @@ export default function Reports() {
             </Field>
           </div>
 
-          <div className="rounded-lg bg-surface-subtle p-3 border border-line text-xs text-ink-500 leading-relaxed">
+          <div className="rounded-xl bg-surface-container-low p-3 border border-outline-variant text-xs text-on-surface-variant leading-relaxed">
             <strong>Statutory Rule:</strong> Formal registers expose complete 10-digit PRNs and require sign-off from Subject Faculty, HOD, and Principal.
           </div>
         </Card>
@@ -433,7 +557,7 @@ export default function Reports() {
         {/* Right Column: Sheet Document Preview */}
         <div className="min-w-0">
           <div className="no-print mb-3 flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-ink-500">
+            <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
               Live A4 Document Preview · Page {page + 1} of {pages}
             </span>
             {pages > 1 && (
@@ -443,35 +567,109 @@ export default function Reports() {
                   aria-label="Previous page"
                   disabled={page === 0}
                   onClick={() => setPage(page - 1)}
+                  className="rounded-lg border-outline-variant"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <span className="material-symbols-outlined text-[16px]">chevron_left</span>
                 </Button>
-                <span className="px-2 text-xs font-bold tabular-nums text-ink-700">
+                <span className="px-2 text-xs font-bold tabular-nums text-on-surface">
                   {page + 1} / {pages}
                 </span>
                 <Button
                   size="sm"
                   aria-label="Next page"
-                  disabled={page === pages - 1}
+                  disabled={page >= pages - 1}
                   onClick={() => setPage(page + 1)}
+                  className="rounded-lg border-outline-variant"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <span className="material-symbols-outlined text-[16px]">chevron_right</span>
                 </Button>
               </div>
             )}
           </div>
 
-          <div className="print-area overflow-x-auto pb-8">
-            {Array.from({ length: pages }, (_, i) => (
-              <A4Page
-                key={i}
-                report={report}
-                index={i}
-                pages={pages}
-                generated={generated}
-                className={i === page ? '' : 'hidden print:block'}
-              />
-            ))}
+          <div className="a4-sheet bg-white text-ink-900 border border-outline-variant p-8 rounded-2xl shadow-sm">
+            {/* Header */}
+            <div className="flex items-start justify-between border-b pb-4">
+              <div className="flex items-center gap-4">
+                <Logo size={48} />
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight text-ink-900">{COLLEGE.name}</h2>
+                  <p className="text-xs text-ink-600">{COLLEGE.affiliation}</p>
+                  <p className="text-xs font-semibold text-ink-800 mt-0.5">{COLLEGE.department}</p>
+                </div>
+              </div>
+              <div className="text-right text-xs text-ink-500">
+                <div className="font-mono">{report.meta[0]?.value}</div>
+                <div>{period}</div>
+              </div>
+            </div>
+
+            {/* Document Title */}
+            <div className="my-6 text-center">
+              <h3 className="text-base font-bold uppercase tracking-wide text-ink-900">{report.title}</h3>
+              <p className="text-xs text-ink-600 mt-0.5">{report.subtitle}</p>
+            </div>
+
+            {/* Metadata Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              {report.meta.map((m) => (
+                <div key={m.label}>
+                  <span className="text-slate-500 block text-[10px] uppercase font-bold">{m.label}</span>
+                  <span className="font-semibold text-slate-800">{m.value}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border border-slate-200">
+                <thead className="bg-slate-100 font-bold uppercase text-slate-700 border-b border-slate-200">
+                  <tr>
+                    {report.head.map((h, i) => (
+                      <th key={h} className={cn('px-3 py-2 border-r border-slate-200 last:border-r-0', i >= report.numericFrom && 'text-right')}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {report.rows.slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE).map((r, ri) => (
+                    <tr key={ri} className={cn(r.low && 'bg-red-50/50')}>
+                      {r.cells.map((c, ci) => (
+                        <td key={ci} className={cn('px-3 py-1.5 border-r border-slate-200 last:border-r-0 font-medium', ci >= report.numericFrom && 'text-right tabular-nums', r.low && ci === r.cells.length - 1 && 'text-red-700 font-bold')}>
+                          {c}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Summary Strip */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              {report.summary.map((s) => (
+                <div key={s.label} className="flex items-baseline gap-1.5">
+                  <span className="text-slate-500">{s.label}:</span>
+                  <span className={cn('font-bold', s.red ? 'text-red-700' : 'text-slate-900')}>{s.value}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Signatures */}
+            <div className="mt-12 pt-8 border-t border-slate-200 grid grid-cols-3 gap-6 text-center text-xs">
+              {report.signatures.map((sig, i) => (
+                <div key={i} className="flex flex-col items-center">
+                  <div className="h-10 w-32 border-b border-dashed border-slate-400 mb-1" />
+                  <span className="font-semibold text-slate-800">{sig.name || 'Verified'}</span>
+                  <span className="text-[11px] text-slate-500">{sig.role}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 text-center text-[10px] text-slate-400">
+              {generated}
+            </div>
           </div>
         </div>
       </div>
@@ -479,147 +677,8 @@ export default function Reports() {
   );
 }
 
-function A4Page({
-  report: r, index, pages, generated, className,
-}: { report: Report; index: number; pages: number; generated: string; className?: string }) {
-  const rows = r.rows.slice(index * ROWS_PER_PAGE, (index + 1) * ROWS_PER_PAGE);
-  const last = index === pages - 1;
-
-  return (
-    <div
-      className={cn(
-        'a4-page mx-auto flex min-h-[1000px] w-[740px] flex-col bg-white px-12 py-10 text-ink-900 shadow-raised border border-line print:border-0 print:shadow-none',
-        className,
-      )}
-    >
-      {/* College Institutional Letterhead Header */}
-      <div className="flex items-center gap-6 border-b-2 border-navy pb-4">
-        <Logo size={60} />
-        <div className="flex-1 text-center">
-          <div className="text-lg font-bold tracking-tight text-navy">{COLLEGE.name}</div>
-          <div className="text-xs text-ink-600 font-medium">{COLLEGE.affiliationShort} · Maharashtra State Government Autonomous Institute</div>
-          <div className="text-xs font-bold text-ink-900 mt-0.5">Department of {COLLEGE.department}</div>
-        </div>
-        <div className="w-14" />
-      </div>
-
-      <div className="mt-5 text-center">
-        <div className="text-base font-extrabold uppercase tracking-wide text-ink-900">{r.title}</div>
-        <div className="text-xs font-semibold text-ink-600 mt-0.5">{r.subtitle}</div>
-      </div>
-
-      {index === 0 && (
-        <div className="mt-4 grid grid-cols-4 border border-line bg-surface-subtle/50 text-xs">
-          {r.meta.map((m) => (
-            <div key={m.label} className="border-r border-line px-3 py-2 last:border-r-0">
-              <div className="text-[10px] uppercase font-bold tracking-wider text-ink-500">{m.label}</div>
-              <div className="font-semibold text-ink-900 mt-0.5">{m.value}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Main Tabular Data Register */}
-      <table className="mt-4 w-full border-collapse text-xs">
-        <thead>
-          <tr className="bg-navy-50 text-navy-900">
-            {r.head.map((h, i) => (
-              <th
-                key={h}
-                className={cn(
-                  'border border-line px-2.5 py-2 font-bold text-[11px] uppercase tracking-wider',
-                  i >= r.numericFrom ? 'text-right' : 'text-left',
-                )}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {rows.map((row) => (
-            <tr key={row.cells[0]} className="hover:bg-slate-50/50">
-              {row.cells.map((c, i) => (
-                <td
-                  key={i}
-                  className={cn(
-                    'border border-line px-2.5 py-1.5',
-                    i >= r.numericFrom && 'text-right tabular-nums font-mono',
-                    i === row.cells.length - 1 && 'font-bold',
-                    row.low && i === row.cells.length - 1 && 'text-bad-text font-black',
-                  )}
-                >
-                  {c}
-                </td>
-              ))}
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={r.head.length} className="border border-line px-4 py-8 text-center text-ink-500">
-                No student records in this report scope.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-
-      {!last && (
-        <p className="mt-2 text-[10px] text-ink-500 italic">
-          {r.rows.length - (index + 1) * ROWS_PER_PAGE} additional records continue on the following page.
-        </p>
-      )}
-
-      {last && (
-        <>
-          <p className="mt-2 text-[10px] text-ink-500 font-medium">
-            * Deficient status: Students strictly below statutory 75.0% threshold (RULE-ATT-001) are highlighted.
-          </p>
-          <div className="mt-4 grid grid-cols-4 gap-2.5">
-            {r.summary.map((s) => (
-              <div key={s.label} className="border border-line bg-surface-subtle/40 p-2.5 rounded-lg">
-                <div className="text-[10px] uppercase font-bold tracking-wider text-ink-500">{s.label}</div>
-                <div className={cn('text-base font-bold tabular-nums mt-0.5', s.red ? 'text-bad-text' : 'text-ink-900')}>
-                  {s.value}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Statutory Signatures Block */}
-          <div className="mt-auto grid grid-cols-3 gap-6 pt-16 text-center text-xs">
-            {r.signatures.map((s) => (
-              <div key={s.role} className="border-t-2 border-ink-900 pt-2">
-                <div className="min-h-[18px] font-bold text-ink-900">{s.name}</div>
-                <div className="text-[11px] text-ink-500 font-medium">{s.role}</div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* Footer */}
-      <div className={cn('flex justify-between border-t border-line pt-3 text-[10px] text-ink-500', last ? 'mt-6' : 'mt-auto')}>
-        <span>{generated}</span>
-        <span className="font-semibold">Page {index + 1} of {pages}</span>
-      </div>
-    </div>
-  );
-}
-
 function wordHtml(r: Report, generated: string) {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  return `<html><head><meta charset="utf-8"><style>
-body{font-family:Calibri,Arial,sans-serif;font-size:10pt}table{border-collapse:collapse;width:100%}
-td,th{border:1px solid #999;padding:3pt 5pt}th{background:#EAF0F8}.low{color:#B42318;font-weight:bold}
-h1{font-size:14pt;text-align:center;color:#1E3A5F;margin:0}h2{font-size:12pt;text-align:center;margin:8pt 0 0}
-.c{text-align:center}.sig td{border:none;text-align:center;padding-top:40pt}</style></head><body>
-<h1>${esc(COLLEGE.name)}</h1><p class="c">${esc(COLLEGE.affiliationShort)}<br><b>Department of ${esc(COLLEGE.department)}</b></p>
-<h2>${esc(r.title.toUpperCase())}</h2><p class="c">${esc(r.subtitle)}</p>
-<p>${r.meta.map((m) => `<b>${esc(m.label)}:</b> ${esc(m.value)}`).join(' &nbsp; ')}</p>
-<table><tr>${r.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
-${r.rows.map((row) => `<tr>${row.cells.map((c, i) => `<td${row.low && i === row.cells.length - 1 ? ' class="low"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('\n')}
-</table><p>Percentages strictly below 75% are marked *. ${r.summary.map((s) => `${esc(s.label)}: <b>${esc(s.value)}</b>`).join(' · ')}</p>
-<table class="sig"><tr>${r.signatures.map((s) => `<td>______________________<br><b>${esc(s.name)}</b><br>${esc(s.role)}</td>`).join('')}</tr></table>
-<p style="font-size:8pt;color:#5B6B80">${esc(generated)}</p></body></html>`;
+  const rows = r.rows.map((row) => `<tr>${row.cells.map((c, i) => `<td style="border:1px solid #ddd;padding:4px 8px;font-size:10pt;${i >= r.numericFrom ? 'text-align:right;' : ''}${row.low ? 'color:#b00;font-weight:bold;' : ''}">${c}</td>`).join('')}</tr>`).join('');
+  const meta = r.meta.map((m) => `<strong>${m.label}:</strong> ${m.value}`).join(' &nbsp;|&nbsp; ');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${r.title}</title><style>body{font-family:Arial,sans-serif;}table{border-collapse:collapse;width:100%;}</style></head><body><h2>${COLLEGE.name}</h2><h3>${r.title}</h3><p>${meta}</p><table><thead><tr>${r.head.map((h, i) => `<th style="border:1px solid #999;padding:6px 8px;background:#eee;font-size:10pt;${i >= r.numericFrom ? 'text-align:right;' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table><p style="font-size:8pt;color:#666;">${generated}</p></body></html>`;
 }

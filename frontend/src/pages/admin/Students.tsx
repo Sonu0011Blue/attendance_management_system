@@ -1,5 +1,4 @@
 import { useState, type ChangeEvent } from 'react';
-import { FileUp, Upload } from 'lucide-react';
 import type { ClassKey, Student, StudentStatus } from '../../types';
 import { CLASSES, CLASS_KEYS, COLLEGE } from '../../data/catalog';
 import { useApp } from '../../store/AppStore';
@@ -12,7 +11,6 @@ import {
   Dialog,
   Empty,
   Field,
-  PageHeader,
   Pill,
   SearchInput,
   Select,
@@ -48,21 +46,143 @@ export default function Students() {
   const count = (st: StudentStatus) =>
     students.filter((s) => (cls === 'all' || s.classKey === cls) && s.status === st).length;
 
+  const activeCount = count('Active');
+  const inactiveCount = count('Inactive');
+  const archivedCount = count('Archived');
+
   return (
     <Page>
-      <PageHeader
-        title="Student Management"
-        subtitle={`${students.length} students enrolled in Computer Science & Engineering. Student records are permanent institutional assets; use Status to mark Inactive or Archived instead of deletion.`}
-        actions={
-          <Button variant="primary" onClick={() => setImportOpen(true)} className="font-bold shadow-sm">
-            <Upload className="h-4 w-4" /> Import Excel / CSV
-          </Button>
-        }
-      />
+      {/* Top Workspace Context & Status Banner (Stitch admin_student_directory_roster) */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-6">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider font-semibold border border-outline-variant">
+              Directorate of Technical Education (MS)
+            </span>
+            <span className="text-outline text-body-sm">•</span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Affiliated to Shivaji University</span>
+          </div>
+          <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight font-bold">
+            Student Management · Student Directory &amp; Cohort Master
+          </h1>
+          <p className="font-body-md text-body-md text-on-surface-variant">
+            Manage central rolls, division cohorts, and statutory eligibility registers for {COLLEGE.department} (RULE-STUD-001).
+          </p>
+        </div>
 
-      <Card className="shadow-xs overflow-hidden">
+        {/* Quick Controls */}
+        <div className="flex items-center gap-2.5 self-start xl:self-auto flex-wrap">
+          <Button
+            variant="secondary"
+            onClick={() => window.print()}
+            className="flex items-center gap-2 font-semibold"
+          >
+            <span className="material-symbols-outlined text-[18px]">file_download</span>
+            <span>Export Register</span>
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => setImportOpen(true)}
+            className="font-bold shadow-sm flex items-center gap-2"
+          >
+            <span className="material-symbols-outlined text-[18px]">cloud_upload</span>
+            <span>Import Excel / CSV</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Key Metrics Bento Row */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">
+              Total Enrolled Scholars
+            </span>
+            <span className="p-1.5 rounded-lg bg-surface-container text-secondary">
+              <span className="material-symbols-outlined text-[18px]">groups</span>
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-extrabold">
+              {students.length}
+            </span>
+            <span className="font-body-sm text-body-sm text-secondary font-medium">CSE Department</span>
+          </div>
+          <div className="mt-3 pt-2 bg-surface-container-low rounded-lg px-2.5 py-1.5 flex items-center justify-between border border-outline-variant">
+            <span className="font-label-sm text-label-sm text-on-surface-variant">Active Cap: 450</span>
+            <span className="font-label-sm text-label-sm text-secondary font-semibold">
+              {((students.length / 450) * 100).toFixed(1)}% Seat Fill
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">
+              Active Attendance Roster
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold">
+              In Sessions
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-extrabold">
+              {activeCount}
+            </span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Active Scholars</span>
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 text-on-surface-variant font-tabular-data-md text-tabular-data-md">
+            <span className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant font-semibold">SY: 60</span>
+            <span className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant font-semibold">TY: 60</span>
+            <span className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant font-semibold">BT: 60</span>
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">
+              Inactive &amp; Detained
+            </span>
+            <span className="p-1.5 rounded-lg bg-surface-container text-on-surface">
+              <span className="material-symbols-outlined text-[18px]">person_off</span>
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-extrabold">
+              {inactiveCount}
+            </span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Non-active status</span>
+          </div>
+          <div className="mt-3 w-full bg-surface-container rounded-full h-2 overflow-hidden flex">
+            <div className="bg-secondary h-full rounded-full" style={{ width: `${students.length ? ((activeCount) / students.length) * 100 : 100}%` }} />
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold">
+              Archived Alumni
+            </span>
+            <span className="p-1.5 rounded-lg bg-surface-container text-on-surface">
+              <span className="material-symbols-outlined text-[18px]">inventory_2</span>
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-extrabold">
+              {archivedCount}
+            </span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Archived records</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm">
+            <span>Historical Compliance</span>
+            <span className="text-secondary font-bold">Preserved</span>
+          </div>
+        </div>
+      </div>
+
+      <Card className="shadow-sm border border-outline-variant overflow-hidden">
         {/* Filter Controls Row */}
-        <div className="flex flex-col gap-3 border-b border-line p-4.5 lg:flex-row lg:items-center bg-surface-subtle/40">
+        <div className="flex flex-col gap-3 border-b border-outline-variant p-4.5 lg:flex-row lg:items-center bg-surface-container-low">
           <SearchInput
             value={query}
             onChange={(v) => { setQuery(v); setLimit(PAGE); }}
@@ -77,7 +197,7 @@ export default function Students() {
           >
             <option value="all">All Classes &amp; Divisions</option>
             {CLASS_KEYS.map((k) => (
-              <option key={k} value={k}>{CLASSES[k].label}</option>
+              <option key={k} value={k}>{CLASSES[k]?.label}</option>
             ))}
           </Select>
           <Chips<StatusFilter>
@@ -90,7 +210,7 @@ export default function Students() {
               { value: 'Archived', label: `Archived (${count('Archived')})` },
             ]}
           />
-          <span className="text-xs font-semibold text-ink-500 lg:ml-auto">
+          <span className="text-xs font-semibold text-on-surface-variant lg:ml-auto">
             Showing {Math.min(limit, list.length)} of {list.length} records
           </span>
         </div>
@@ -98,7 +218,7 @@ export default function Students() {
         {/* Master Desktop Data Table */}
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
-            <thead className="bg-surface text-xs font-bold uppercase tracking-wider text-ink-500 border-b border-line">
+            <thead className="bg-surface-container-low text-xs font-bold uppercase tracking-wider text-on-surface-variant border-b border-outline-variant">
               <tr>
                 <th scope="col" className="px-5 py-3.5">PRN Number</th>
                 <th scope="col" className="px-5 py-3.5">Student Full Name</th>
@@ -110,15 +230,15 @@ export default function Students() {
                 <th scope="col" className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody className="divide-y divide-outline-variant">
               {shown.map((s) => (
-                <tr key={s.prn} className="hover:bg-surface/60 transition-colors">
-                  <td className="px-5 py-3.5 tabular-nums font-mono text-xs font-bold text-ink-900">{s.prn}</td>
-                  <td className="px-5 py-3.5 font-bold text-ink-900">{s.name}</td>
-                  <td className="px-4 py-3.5 text-ink-600 font-medium">B.Tech CSE</td>
-                  <td className="px-4 py-3.5 text-ink-600">{CLASSES[s.classKey].sem}</td>
-                  <td className="px-4 py-3.5 text-ink-600 font-bold">{CLASSES[s.classKey].div}</td>
-                  <td className="px-5 py-3.5 text-ink-600 text-xs font-mono">{s.email}</td>
+                <tr key={s.prn} className="hover:bg-surface-container-low/60 transition-colors">
+                  <td className="px-5 py-3.5 tabular-nums font-mono text-xs font-bold text-on-surface">{s.prn}</td>
+                  <td className="px-5 py-3.5 font-bold text-on-surface">{s.name}</td>
+                  <td className="px-4 py-3.5 text-on-surface-variant font-medium">B.Tech CSE</td>
+                  <td className="px-4 py-3.5 text-on-surface-variant">{CLASSES[s.classKey]?.sem}</td>
+                  <td className="px-4 py-3.5 text-on-surface font-bold">{CLASSES[s.classKey]?.div}</td>
+                  <td className="px-5 py-3.5 text-on-surface-variant text-xs font-mono">{s.email}</td>
                   <td className="px-4 py-3.5"><StatusPill status={s.status} /></td>
                   <td className="px-5 py-3.5 text-right">
                     <Button size="sm" variant="secondary" onClick={() => setEditing(s)} className="text-xs font-semibold">
@@ -132,18 +252,18 @@ export default function Students() {
         </div>
 
         {/* Mobile Phone Card List */}
-        <ul className="divide-y divide-line md:hidden">
+        <ul className="divide-y divide-outline-variant md:hidden">
           {shown.map((s) => (
-            <li key={s.prn} className="flex items-center justify-between gap-3 p-4 hover:bg-surface transition-colors">
+            <li key={s.prn} className="flex items-center justify-between gap-3 p-4 hover:bg-surface-container-low transition-colors">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-ink-900">{s.name}</span>
+                  <span className="font-bold text-sm text-on-surface">{s.name}</span>
                   <StatusPill status={s.status} />
                 </div>
-                <div className="text-xs text-ink-500 font-mono mt-0.5">
-                  {s.prn} · {CLASSES[s.classKey].short}
+                <div className="text-xs text-on-surface-variant font-mono mt-0.5">
+                  {s.prn} · {CLASSES[s.classKey]?.short}
                 </div>
-                <div className="truncate text-xs text-ink-500 font-mono mt-0.5">{s.email}</div>
+                <div className="truncate text-xs text-on-surface-variant font-mono mt-0.5">{s.email}</div>
               </div>
               <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>
                 Change
@@ -168,8 +288,8 @@ export default function Students() {
         )}
 
         {list.length > limit && (
-          <div className="border-t border-line p-3 text-center bg-surface-subtle/50">
-            <Button variant="ghost" onClick={() => setLimit(limit + PAGE)} className="text-xs font-bold text-accent">
+          <div className="border-t border-outline-variant p-3 text-center bg-surface-container-low">
+            <Button variant="ghost" onClick={() => setLimit(limit + PAGE)} className="text-xs font-bold text-secondary">
               Load {Math.min(PAGE, list.length - limit)} more students (Showing {limit} of {list.length})
             </Button>
           </div>
@@ -223,11 +343,11 @@ function StatusDialog({ student, onClose }: { student: Student; onClose: () => v
       }
     >
       <div className="space-y-4">
-        <div className="rounded-lg bg-surface-subtle p-3.5 border border-line text-xs">
-          <div className="font-bold text-sm text-ink-900">{student.name}</div>
-          <div className="text-ink-600 font-mono mt-0.5">PRN: {student.prn} · {CLASSES[student.classKey].label}</div>
+        <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant text-xs">
+          <div className="font-bold text-sm text-on-surface">{student.name}</div>
+          <div className="text-on-surface-variant font-mono mt-0.5">PRN: {student.prn} · {CLASSES[student.classKey]?.label}</div>
           <div className="mt-2 flex items-center gap-2">
-            <span className="text-ink-500 font-medium">Current Status:</span>
+            <span className="text-on-surface-variant font-medium">Current Status:</span>
             <StatusPill status={student.status} />
           </div>
         </div>
@@ -254,7 +374,7 @@ function StatusDialog({ student, onClose }: { student: Student; onClose: () => v
           )}
         </Field>
 
-        <div className="text-[11px] text-ink-500 leading-normal">
+        <div className="text-[11px] text-on-surface-variant leading-normal">
           <strong>Note:</strong> Inactive or Archived students are removed from classroom daily roll calls, but their historical marks and compliance records are permanently preserved.
         </div>
       </div>
@@ -269,7 +389,7 @@ function parseCsv(text: string): { rows: Student[]; errors: string[] } {
   const start = /prn/i.test(lines[0] ?? '') ? 1 : 0;
   lines.slice(start).forEach((line, i) => {
     const [prn, name, cls, email] = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-    const classKey = CLASS_KEYS.find((k) => k === cls?.toUpperCase() || CLASSES[k].label === cls || CLASSES[k].short === cls);
+    const classKey = CLASS_KEYS.find((k) => k === cls?.toUpperCase() || CLASSES[k]?.label === cls || CLASSES[k]?.short === cls);
     if (!/^\d{4}BCS\d{4}$/i.test(prn ?? '')) {
       errors.push(`Row ${i + start + 1}: invalid PRN format "${prn ?? ''}"`);
       return;
@@ -350,15 +470,15 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-4">
-        <label className="flex cursor-pointer flex-col items-center gap-2.5 rounded-xl border-2 border-dashed border-line-strong p-8 text-center hover:bg-surface-subtle transition-colors">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent">
-            <FileUp className="h-6 w-6" />
+        <label className="flex cursor-pointer flex-col items-center gap-2.5 rounded-2xl border-2 border-dashed border-outline-variant p-8 text-center hover:bg-surface-container-low transition-colors">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary-container text-on-secondary-container">
+            <span className="material-symbols-outlined text-[24px]">cloud_upload</span>
           </div>
-          <span className="text-base font-bold text-ink-900">
+          <span className="text-base font-bold text-on-surface">
             {file ? file.name : 'Select or drop Excel (.xlsx) or CSV file'}
           </span>
-          <span className="text-xs text-ink-500 max-w-sm">
-            Mandatory columns: <strong className="text-ink-700">PRN</strong> (e.g. 2024BCS0001), <strong className="text-ink-700">Name</strong>, <strong className="text-ink-700">Class</strong> (e.g. TY-A), Email (optional)
+          <span className="text-xs text-on-surface-variant max-w-sm">
+            Mandatory columns: <strong className="text-on-surface">PRN</strong> (e.g. 2024BCS0001), <strong className="text-on-surface">Name</strong>, <strong className="text-on-surface">Class</strong> (e.g. TY-A), Email (optional)
           </span>
           <input type="file" accept=".csv,.xlsx,.xls" className="sr-only" onChange={onFile} />
         </label>
@@ -378,7 +498,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
             </div>
 
             {parsed.errors.length > 0 && (
-              <ul className="max-h-28 overflow-y-auto rounded-lg bg-bad-fill p-3 text-xs text-bad-text border border-bad-border space-y-1">
+              <ul className="max-h-28 overflow-y-auto rounded-xl bg-error-container p-3 text-xs text-on-error-container border border-error space-y-1">
                 {parsed.errors.map((e, idx) => (
                   <li key={idx}>• {e}</li>
                 ))}
@@ -386,9 +506,9 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
             )}
 
             {parsed.rows.length > 0 && (
-              <div className="max-h-60 overflow-auto rounded-lg border border-line">
+              <div className="max-h-60 overflow-auto rounded-xl border border-outline-variant">
                 <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-surface text-ink-500 font-bold border-b border-line">
+                  <thead className="sticky top-0 bg-surface-container-low text-on-surface-variant font-bold border-b border-outline-variant">
                     <tr>
                       <th className="px-3 py-2">PRN</th>
                       <th className="px-3 py-2">Name</th>
@@ -396,13 +516,13 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
                       <th className="px-3 py-2">Email</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line">
+                  <tbody className="divide-y divide-outline-variant">
                     {parsed.rows.slice(0, 50).map((r) => (
-                      <tr key={r.prn} className={existing.has(r.prn) ? 'text-ink-400 bg-surface-subtle/50' : 'hover:bg-surface'}>
+                      <tr key={r.prn} className={existing.has(r.prn) ? 'text-outline bg-surface-container-low/50' : 'hover:bg-surface-container-low'}>
                         <td className="px-3 py-2 font-mono tabular-nums">{r.prn}</td>
-                        <td className="px-3 py-2 font-semibold text-ink-900">{r.name}</td>
-                        <td className="px-3 py-2">{CLASSES[r.classKey].short}</td>
-                        <td className="px-3 py-2 font-mono text-ink-600">{r.email}</td>
+                        <td className="px-3 py-2 font-semibold text-on-surface">{r.name}</td>
+                        <td className="px-3 py-2">{CLASSES[r.classKey]?.short}</td>
+                        <td className="px-3 py-2 font-mono text-on-surface-variant">{r.email}</td>
                       </tr>
                     ))}
                   </tbody>

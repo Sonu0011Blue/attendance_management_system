@@ -1,12 +1,11 @@
 import { Link } from 'react-router-dom';
-import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { useApp } from '../../store/AppStore';
 import { ROLE_HOME } from '../../components/Shell';
 import { COLLEGE } from '../../data/catalog';
 import { Logo } from '../../components/ui';
 
 /**
- * 403 Access Denied Page (Institutional Modern SaaS).
+ * 403 Access Denied Page (Academic Sovereign Design System).
  * Rendered when an authenticated user attempts to access an administrative or
  * departmental module outside their assigned institutional role.
  */
@@ -16,37 +15,60 @@ export default function AccessDenied() {
 
   return (
     <div className="min-h-screen bg-surface flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-white p-7 text-center shadow-card sm:p-9">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-bad-fill text-bad-text ring-8 ring-bad-fill/40">
-          <ShieldAlert className="h-8 w-8" />
-        </div>
+      <div className="w-full max-w-2xl rounded-2xl border border-outline-variant bg-surface-container-low p-8 shadow-sm relative overflow-hidden">
+        {/* Architectural Background Accent */}
+        <div className="absolute -right-20 -top-20 w-80 h-80 rounded-full bg-secondary-container/20 blur-3xl pointer-events-none" />
+        <div className="absolute -left-20 -bottom-20 w-64 h-64 rounded-full bg-error-container/20 blur-2xl pointer-events-none" />
 
-        <span className="mt-5 inline-block rounded-full bg-bad-fill px-3 py-1 text-xs font-bold uppercase tracking-wider text-bad-text ring-1 ring-inset ring-bad-ring">
-          403 · ACCESS RESTRICTED
-        </span>
+        <div className="relative z-10 flex flex-col items-center text-center">
+          {/* Institutional Clearance Badge */}
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error-container text-on-error-container shadow-xs font-label-sm text-label-sm uppercase tracking-widest font-bold">
+            <span className="material-symbols-outlined text-[16px]">lock_person</span>
+            <span>403 · ACCESS RESTRICTED</span>
+          </div>
 
-        <h1 className="mt-3 text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">
-          Access Restricted
-        </h1>
+          <h1 className="mt-4 font-display-lg text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
+            Access Restricted
+          </h1>
 
-        <p className="mt-2.5 text-sm text-ink-600 leading-relaxed">
-          Your current account role does not have authorization to view this section of the system.
-          Permissions are enforced based on your institutional designation (Faculty, HOD, or Admin).
-        </p>
+          <p className="mt-3 text-sm text-on-surface-variant leading-relaxed max-w-lg">
+            Your current account role does not have authorization to view this section of the system.
+            Permissions are strictly enforced based on your institutional role (Faculty, HOD, or Admin) under Role-Based Access Control (RULE-AUTH-002).
+          </p>
 
-        <div className="mt-6 pt-5 border-t border-line">
-          <Link
-            to={homePath}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-navy px-4 py-3 text-sm font-bold text-white hover:bg-navy-800 active:bg-navy-900 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {role ? 'Return to my authorized area' : 'Sign in with an authorized account'}
-          </Link>
-        </div>
+          {/* Active Session Identity Slate */}
+          <div className="w-full mt-6 p-4 rounded-xl bg-surface-container-lowest border border-outline-variant text-left flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-secondary shrink-0">
+                <span className="material-symbols-outlined text-[20px]">badge</span>
+              </div>
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-on-surface truncate">Institutional Staff Member</div>
+                <div className="text-xs text-on-surface-variant font-mono">
+                  Role: <span className="font-semibold text-secondary uppercase">{role || 'Unassigned'}</span>
+                </div>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-md bg-surface-container text-on-surface font-label-sm text-xs font-semibold shrink-0">
+              Role-Based Access Control
+            </span>
+          </div>
 
-        <div className="mt-6 flex items-center justify-center gap-2 text-xs text-ink-400 font-medium">
-          <Logo size={20} />
-          <span>{COLLEGE.name} · {COLLEGE.department}</span>
+          {/* Safe Exit & Recovery */}
+          <div className="w-full mt-6 pt-5 border-t border-outline-variant/60 flex flex-col sm:flex-row items-center gap-3">
+            <Link
+              to={homePath}
+              className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-3 text-sm font-bold text-on-primary hover:bg-primary active:scale-95 transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-secondary focus:ring-offset-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+              <span>{role ? 'Return to my authorized area' : 'Sign in with an authorized account'}</span>
+            </Link>
+          </div>
+
+          <div className="mt-6 flex items-center justify-center gap-2 text-xs text-on-surface-variant font-medium">
+            <Logo size={20} />
+            <span>{COLLEGE.name} · {COLLEGE.department}</span>
+          </div>
         </div>
       </div>
     </div>
