@@ -34,6 +34,17 @@ if not DEBUG:
             "Production Security Violation (PROD-ENV-01): CORS_ALLOWED_ORIGINS cannot contain wildcard '*' when DEBUG=False."
         )
 
+    csrf_origins = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+    if '*' in csrf_origins:
+        raise ValueError(
+            "Production Security Violation (PROD-ENV-01): CSRF_TRUSTED_ORIGINS cannot contain wildcard '*' when DEBUG=False."
+        )
+
+    if os.getenv('DEV_STATIC_OTP'):
+        raise ValueError(
+            "Production Security Violation (PROD-ENV-01): DEV_STATIC_OTP cannot be configured when DEBUG=False."
+        )
+
 
 # Custom User Model
 AUTH_USER_MODEL = 'accounts.User'
@@ -120,15 +131,18 @@ if DATABASE_URL.startswith('postgres://') or DATABASE_URL.startswith('postgresql
         }
     }
 else:
+    sqlite_name = os.getenv('SQLITE_DB_NAME', 'db.sqlite3')
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
+            'NAME': BASE_DIR / sqlite_name,
             'OPTIONS': {
                 'timeout': 30,
             },
         }
     }
+
+DEV_STATIC_OTP = os.getenv('DEV_STATIC_OTP') if DEBUG else None
 
 # Cache Configuration (PERF-01-PROD)
 # In production/staging with PostgreSQL, DatabaseCache provides a shared cache backend across multi-worker Gunicorn processes.
@@ -216,10 +230,20 @@ SPECTACULAR_SETTINGS = {
     },
 }
 
-# CORS Configuration
+# CORS & CSRF Configuration (SEC-CORS-01, SEC-CSRF-01)
 CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = [
-    origin.strip() for origin in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://localhost:5173').split(',') if origin.strip()
+    origin.strip() for origin in os.getenv(
+        'CORS_ALLOWED_ORIGINS',
+        'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:3000,http://localhost:3000'
+    ).split(',') if origin.strip()
+]
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip() for origin in os.getenv(
+        'CSRF_TRUSTED_ORIGINS',
+        'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:3000,http://localhost:3000'
+    ).split(',') if origin.strip()
 ]
 
 # Institutional Business Logic & Policy Defaults

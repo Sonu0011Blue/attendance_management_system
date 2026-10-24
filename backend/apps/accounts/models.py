@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import timedelta
+from django.conf import settings
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, BaseUserManager
 from django.utils import timezone
@@ -90,9 +91,13 @@ class EmailOTP(models.Model):
         # Invalidate any pending OTPs for this user
         cls.objects.filter(user=user, is_used=False).update(is_used=True)
 
-        # Generate cryptographically secure 6-digit number
-        digits = "0123456789"
-        plain_otp = "".join(secrets.choice(digits) for _ in range(6))
+        # Generate cryptographically secure 6-digit number, or use DEV_STATIC_OTP in development
+        static_otp = getattr(settings, 'DEV_STATIC_OTP', None)
+        if getattr(settings, 'DEBUG', False) and static_otp:
+            plain_otp = str(static_otp)
+        else:
+            digits = "0123456789"
+            plain_otp = "".join(secrets.choice(digits) for _ in range(6))
 
         salt = secrets.token_hex(16)
         salted_val = f"{salt}:{plain_otp}".encode('utf-8')

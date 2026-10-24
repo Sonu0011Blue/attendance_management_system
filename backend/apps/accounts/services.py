@@ -1,6 +1,8 @@
+import os
 import logging
 from abc import ABC, abstractmethod
 from typing import Tuple, Optional
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from .models import User, EmailOTP, UserToken, OTPRateLimit
@@ -25,7 +27,7 @@ class EmailOTPAuthProvider(BaseAuthProvider):
         except ValidationError:
             return False, "Invalid email address format."
 
-        # Check rate limiting per email and per client IP
+        # Check rate limiting per email and per client IP (RULE-AUTH-001)
         if not OTPRateLimit.check_and_record(email, limit=3, window_minutes=15):
             return False, "Too many OTP requests for this email. Please wait 15 minutes."
         if client_ip and not OTPRateLimit.check_and_record(f"ip:{client_ip}", limit=10, window_minutes=15):
