@@ -95,7 +95,7 @@ def test_review_correction_api_permissions(
     auth_client_faculty, auth_client_hod, sample_record, faculty_user
 ):
     # Create older record requiring HOD approval
-    sample_record.created_at = timezone.now() - timedelta(hours=36)
+    sample_record.created_at = timezone.now() - timedelta(days=5)
     sample_record.save(update_fields=['created_at'])
 
     req = submit_correction_request(

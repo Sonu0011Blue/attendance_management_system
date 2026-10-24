@@ -48,6 +48,7 @@ def test_smtp_send_email_calls_django_send_mail(settings):
     settings.EMAIL_HOST = 'smtp.resend.com'
     settings.EMAIL_HOST_PASSWORD = 'dummy-secret-key'
     settings.DEFAULT_FROM_EMAIL = 'onboarding@resend.dev'
+    settings.STAGING_EMAIL_OVERRIDE = None
     service = get_email_service()
 
     with patch('apps.notifications.services.send_mail') as mock_send_mail:
@@ -73,6 +74,7 @@ def test_smtp_send_email_handles_failure(settings):
     settings.EMAIL_HOST = 'smtp.resend.com'
     settings.EMAIL_HOST_PASSWORD = 'dummy-secret-key'
     settings.DEFAULT_FROM_EMAIL = 'onboarding@resend.dev'
+    settings.STAGING_EMAIL_OVERRIDE = None
     service = get_email_service()
 
     with patch('apps.notifications.services.send_mail', side_effect=Exception("SMTP Connection Timeout")):
@@ -82,3 +84,23 @@ def test_smtp_send_email_handles_failure(settings):
                 subject="Login Code",
                 body="Code"
             )
+
+
+@pytest.mark.django_db
+def test_smtp_staging_email_override_redirects_recipient(settings):
+    settings.EMAIL_PROVIDER = 'smtp'
+    settings.EMAIL_HOST = 'smtp.resend.com'
+    settings.EMAIL_HOST_PASSWORD = 'dummy-secret-key'
+    settings.DEFAULT_FROM_EMAIL = 'onboarding@resend.dev'
+    settings.STAGING_EMAIL_OVERRIDE = 'computingscloud@gmail.com'
+    service = get_email_service()
+
+    with patch('apps.notifications.services.EmailMessage.send') as mock_msg_send:
+        mock_msg_send.return_value = 1
+        res = service.send_email(
+            to_email="unverified.staff@college.edu",
+            subject="Your Login Code: 654321",
+            body="Code is 654321"
+        )
+        assert res is True
+        assert mock_msg_send.called

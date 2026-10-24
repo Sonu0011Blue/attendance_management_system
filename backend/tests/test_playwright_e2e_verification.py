@@ -201,8 +201,14 @@ def test_e2e_authentication_flow_and_viewports(browser_instance, spa_server, liv
     page.wait_for_timeout(300)
     save_screenshot(page, "auth/login_validation_error.png")
 
-    # 5. Legitimate OTP request for faculty
-    page.fill('input[type="email"]', faculty_user.email)
+    # 5. Legitimate OTP request for faculty (using isolated test account)
+    e2e_user = User.objects.create_user(
+        email="e2e.faculty.auth@college.edu",
+        full_name="E2E Faculty User",
+        role="FACULTY",
+        department=faculty_user.department
+    )
+    page.fill('input[type="email"]', e2e_user.email)
     page.click('button:has-text("Send code")')
 
     # Wait for OTP input boxes
