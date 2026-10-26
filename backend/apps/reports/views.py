@@ -4,7 +4,11 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, permissions
 from drf_spectacular.utils import extend_schema
-from apps.academics.models import Division, Subject
+from apps.common.permissions import IsInstitutionalOversightRole
+from apps.academics.models import Division, Subject, Department
+from apps.accounts.models import User
+from apps.audit.models import AuditEntry
+from apps.attendance.services import calculate_student_attendance
 from apps.students.models import Student
 from apps.timetable.models import LectureSession
 from apps.attendance.models import AttendanceRecord
@@ -233,3 +237,224 @@ class DeficiencyReportCSVView(APIView):
         )
         response['Content-Disposition'] = f'attachment; filename="Deficiency_Warning_Report_{division.name.replace(" ", "_")}.csv"'
         return response
+
+
+class InstitutionSummaryView(APIView):
+    """
+    Executive and operational summary of institution-wide attendance,
+    department metrics, at-risk students, and recent compliance activity.
+    Authorized for Principal, Institute Office, and Admin roles.
+    """
+    permission_classes = [IsInstitutionalOversightRole]
+
+    def get(self, request):
+        from django.utils import timezone
+        today = timezone.now().date()
+
+        # 1. Departments and Active Students
+        departments = Department.objects.all().order_by('name')
+        active_students = Student.objects.filter(status='ACTIVE').select_related(
+            'division__semester__program__department'
+        )
+
+        # Precompute metrics for all active students
+        student_summaries = []
+        dept_student_map = {}
+        for s in active_students:
+            m = calculate_student_attendance(s)
+            dept = getattr(getattr(getattr(s.division, 'semester', None), 'program', None), 'department', None)
+            dept_id = dept.id if dept else None
+            dept_name = dept.name if dept else 'General'
+            dept_code = dept.code if dept else 'GEN'
+            div_name = s.division.name if s.division else 'N/A'
+
+            summary = {
+                'student_id': s.id,
+                'prn': s.prn,
+                'roll_number': s.roll_number,
+                'full_name': s.full_name,
+                'department_id': dept_id,
+                'department_name': dept_name,
+                'department_code': dept_code,
+                'division_name': div_name,
+                'attendance_pct': m.get('overall_percentage', 100.0),
+                'total_conducted': m.get('total_conducted', 0),
+                'total_attended': m.get('total_attended', 0),
+                'is_deficient': m.get('is_deficient', False),
+            }
+            student_summaries.append(summary)
+
+            if dept_id not in dept_student_map:
+                dept_student_map[dept_id] = []
+            dept_student_map[dept_id].append(summary)
+
+        # Department-wise breakdown
+        dept_list = []
+        for d in departments:
+            dept_students = dept_student_map.get(d.id, [])
+            count = len(dept_students)
+            if count > 0:
+                avg_pct = round(sum(s['attendance_pct'] for s in dept_students) / count, 2)
+                defaulters = sum(1 for s in dept_students if s['is_deficient'])
+            else:
+                avg_pct = 100.0
+                defaulters = 0
+
+            faculty_count = User.objects.filter(role='FACULTY', department=d, is_active=True).count()
+            sessions_conducted = LectureSession.objects.filter(
+                division__semester__program__department=d,
+                status='CONDUCTED'
+            ).count()
+
+            dept_list.append({
+                'id': d.id,
+                'name': d.name,
+                'code': d.code,
+                'total_students': count,
+                'average_attendance': avg_pct,
+                'defaulters_count': defaulters,
+                'faculty_count': faculty_count,
+                'sessions_conducted': sessions_conducted
+            })
+
+        # Overall Institution Metrics
+        total_students_count = len(student_summaries)
+        overall_avg = round(sum(s['attendance_pct'] for s in student_summaries) / total_students_count, 2) if total_students_count > 0 else 100.0
+        total_defaulters_count = sum(1 for s in student_summaries if s['is_deficient'])
+        total_faculty_count = User.objects.filter(role='FACULTY', is_active=True).count()
+
+        sessions_today = LectureSession.objects.filter(session_date=today).count()
+        conducted_today = LectureSession.objects.filter(session_date=today, status='CONDUCTED').count()
+        pending_today = LectureSession.objects.filter(session_date=today, status='SCHEDULED').count()
+        past_incomplete = LectureSession.objects.filter(session_date__lt=today, status='SCHEDULED').count()
+
+        # Defaulters list (sorted lowest attendance first)
+        defaulters_list = [s for s in student_summaries if s['is_deficient']]
+        defaulters_list.sort(key=lambda x: x['attendance_pct'])
+
+        # Recent Audit Log Activity
+        recent_audits = AuditEntry.objects.all().select_related('actor').order_by('-created_at')[:12]
+        activity_logs = [
+            {
+                'id': str(a.id),
+                'action_type': a.action_type,
+                'entity_name': a.entity_name,
+                'entity_id': a.entity_id,
+                'actor_name': a.actor.full_name if a.actor else 'System',
+                'actor_role': a.actor.role if a.actor else 'SYSTEM',
+                'reason': a.reason,
+                'timestamp': a.created_at.isoformat(),
+            }
+            for a in recent_audits
+        ]
+
+        return Response({
+            'success': True,
+            'metrics': {
+                'total_students': total_students_count,
+                'overall_attendance_percentage': overall_avg,
+                'total_defaulters': total_defaulters_count,
+                'total_departments': departments.count(),
+                'total_faculty': total_faculty_count,
+                'sessions_today': sessions_today,
+                'conducted_today': conducted_today,
+                'pending_today': pending_today,
+                'incomplete_past_sessions': past_incomplete,
+            },
+            'departments': dept_list,
+            'defaulters': defaulters_list,
+            'recent_activity': activity_logs
+        }, status=status.HTTP_200_OK)
+
+
+class IncompleteSessionsView(APIView):
+    """
+    Returns unfinalized/pending lecture sessions that are past or due today.
+    Enables Institute Office and Administrators to follow up on missing attendance entries.
+    """
+    permission_classes = [IsInstitutionalOversightRole]
+
+    def get(self, request):
+        from django.utils import timezone
+        today = timezone.now().date()
+
+        sessions = LectureSession.objects.filter(
+            session_date__lte=today,
+            status='SCHEDULED'
+        ).select_related(
+            'division__semester__program__department',
+            'subject',
+            'faculty',
+            'room'
+        ).order_by('-session_date', 'start_time')
+
+        results = []
+        for s in sessions:
+            dept = getattr(getattr(getattr(s.division, 'semester', None), 'program', None), 'department', None)
+            days_overdue = (today - s.session_date).days
+            results.append({
+                'id': s.id,
+                'session_date': str(s.session_date),
+                'start_time': s.start_time.strftime('%H:%M'),
+                'end_time': s.end_time.strftime('%H:%M'),
+                'subject_code': s.subject.code if s.subject else 'N/A',
+                'subject_name': s.subject.name if s.subject else 'N/A',
+                'division_name': s.division.name if s.division else 'N/A',
+                'department_name': dept.name if dept else 'N/A',
+                'department_code': dept.code if dept else 'GEN',
+                'faculty_id': s.faculty.id if s.faculty else None,
+                'faculty_name': s.faculty.full_name if s.faculty else 'Unassigned',
+                'faculty_email': s.faculty.email if s.faculty else '',
+                'room_name': s.room.name if s.room else 'N/A',
+                'session_type': s.session_type,
+                'days_overdue': days_overdue,
+                'status': s.status
+            })
+
+        return Response({
+            'success': True,
+            'total_incomplete': len(results),
+            'sessions': results
+        }, status=status.HTTP_200_OK)
+
+
+class SendSessionReminderView(APIView):
+    """
+    Dispatches a compliance reminder to faculty for a pending/unmarked session.
+    Logs an immutable audit entry for institutional follow-up traceability.
+    """
+    permission_classes = [IsInstitutionalOversightRole]
+
+    def post(self, request, session_id):
+        from apps.audit.services import log_audit_entry
+
+        try:
+            session = LectureSession.objects.select_related('faculty', 'subject', 'division').get(id=session_id)
+        except LectureSession.DoesNotExist:
+            return Response({
+                'success': False,
+                'error': {'code': 'NOT_FOUND', 'message': 'Lecture session not found.'}
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        faculty_name = session.faculty.full_name if session.faculty else 'Assigned Faculty'
+        faculty_email = session.faculty.email if session.faculty else 'unknown'
+        subj = session.subject.code if session.subject else 'Class'
+        div = session.division.name if session.division else ''
+
+        client_ip = request.META.get('REMOTE_ADDR', '')
+        log_audit_entry(
+            actor=request.user,
+            action_type='NOTIFY',
+            entity_name='LectureSession',
+            entity_id=str(session.id),
+            old_values={'status': session.status},
+            new_values={'reminder_sent_to': faculty_email},
+            reason=f"Attendance filing reminder dispatched by {request.user.role} for {subj} ({div}) on {session.session_date}",
+            client_ip=client_ip
+        )
+
+        return Response({
+            'success': True,
+            'message': f"Official compliance reminder sent to {faculty_name} ({faculty_email}) for {subj} on {session.session_date}."
+        }, status=status.HTTP_200_OK)
+

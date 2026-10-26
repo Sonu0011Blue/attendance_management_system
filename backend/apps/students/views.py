@@ -3,7 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser
 from drf_spectacular.utils import extend_schema
-from apps.common.permissions import IsAdminRole, IsHODOrAdminRole
+from apps.common.permissions import IsAdminRole, IsHODOrAdminRole, IsAuditViewerRole
 from .models import Student, StudentImportLog
 from .serializers import (
     ClassroomStudentSerializer, AdminStudentSerializer,
@@ -126,4 +126,4 @@ class StudentImportView(APIView):
 class StudentImportLogViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = StudentImportLog.objects.all().select_related('uploaded_by')
     serializer_class = StudentImportLogSerializer
-    permission_classes = [IsHODOrAdminRole]
+    permission_classes = [IsAuditViewerRole]

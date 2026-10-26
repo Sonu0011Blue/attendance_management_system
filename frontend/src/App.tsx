@@ -19,6 +19,15 @@ const Reports = lazy(() => import('./pages/shared/Reports'));
 const Students = lazy(() => import('./pages/admin/Students'));
 const TimetableSetup = lazy(() => import('./pages/admin/TimetableSetup'));
 const AuditLog = lazy(() => import('./pages/admin/AuditLog'));
+const PrincipalDashboard = lazy(() => import('./pages/principal/PrincipalDashboard'));
+const DepartmentAnalytics = lazy(() => import('./pages/principal/DepartmentAnalytics'));
+const DefaulterMonitoring = lazy(() => import('./pages/principal/DefaulterMonitoring'));
+const OfficeDashboard = lazy(() => import('./pages/office/OfficeDashboard'));
+const StudentDirectory = lazy(() => import('./pages/office/StudentDirectory'));
+const SpaceAllocation = lazy(() => import('./pages/office/SpaceAllocation'));
+const IncompleteFollowup = lazy(() => import('./pages/office/IncompleteFollowup'));
+const AttendanceRegister = lazy(() => import('./pages/office/AttendanceRegister'));
+const CorrectionsTracker = lazy(() => import('./pages/office/CorrectionsTracker'));
 const NotFound = lazy(() => import('./pages/shared/NotFound'));
 const AccessDenied = lazy(() => import('./pages/shared/AccessDenied'));
 
@@ -69,6 +78,22 @@ export default function App() {
                   <Route path="timetable" element={<TimetableSetup />} />
                   <Route path="reports" element={<Reports />} />
                   <Route path="audit" element={<AuditLog />} />
+                </Route>
+                <Route path="/principal" element={<RequireRole role="principal"><AppLayout key="principal" role="principal" /></RequireRole>}>
+                  <Route index element={<PrincipalDashboard />} />
+                  <Route path="overview" element={<DepartmentAnalytics />} />
+                  <Route path="defaulters" element={<DefaulterMonitoring />} />
+                  <Route path="reports" element={<Reports />} />
+                  <Route path="audit" element={<AuditLog />} />
+                </Route>
+                <Route path="/office" element={<RequireRole role="office"><AppLayout key="office" role="office" /></RequireRole>}>
+                  <Route index element={<OfficeDashboard />} />
+                  <Route path="students" element={<StudentDirectory />} />
+                  <Route path="space" element={<SpaceAllocation />} />
+                  <Route path="register" element={<AttendanceRegister />} />
+                  <Route path="incomplete" element={<IncompleteFollowup />} />
+                  <Route path="corrections" element={<CorrectionsTracker />} />
+                  <Route path="reports" element={<Reports />} />
                 </Route>
                 <Route path="/" element={<Navigate to="/login" replace />} />
                 <Route path="*" element={<NotFound />} />

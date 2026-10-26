@@ -13,16 +13,20 @@ import {
   Menu,
   Pencil,
   Shield,
+  ShieldCheck,
   Users,
   X,
+  BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
 import type { Role } from '../types';
 import { COLLEGE, ROLE_USER } from '../data/catalog';
-import { ALLOW_DEMO_SEED, useApp } from '../store/AppStore';
+import { useApp } from '../store/AppStore';
 import { getAllPendingOperations } from '../lib/offlineStorage';
 import { getCurrentUser } from '../lib/api';
 import { cn, fmtDayMonth } from '../lib/format';
 import { Avatar, Banner, Button, Dialog, Logo } from './ui';
+import { MfaSettingsModal } from './MfaSettingsModal';
 
 interface NavItem {
   to: string;
@@ -33,7 +37,13 @@ interface NavItem {
   section?: string;
 }
 
-export const ROLE_HOME: Record<Role, string> = { faculty: '/faculty', hod: '/hod', admin: '/admin' };
+export const ROLE_HOME: Record<Role, string> = {
+  faculty: '/faculty',
+  hod: '/hod',
+  admin: '/admin',
+  principal: '/principal',
+  office: '/office',
+};
 
 function useNav(role: Role): NavItem[] {
   const { corrections } = useApp();
@@ -53,6 +63,25 @@ function useNav(role: Role): NavItem[] {
       { to: '/hod/reports', label: 'Statutory Reports', icon: FileText, section: 'Governance & Compliance' },
     ];
   }
+  if (role === 'principal') {
+    return [
+      { to: '/principal', label: 'Executive Dashboard', icon: LayoutGrid, end: true, section: 'Institutional Oversight' },
+      { to: '/principal/overview', label: 'Department Analytics', icon: BarChart3, section: 'Institutional Oversight' },
+      { to: '/principal/defaulters', label: 'At-Risk Monitoring', icon: AlertTriangle, section: 'Institutional Oversight' },
+      { to: '/principal/reports', label: 'Statutory Reports', icon: FileText, section: 'Compliance & Audit' },
+      { to: '/principal/audit', label: 'Activity & Audit Ledger', icon: Shield, section: 'Compliance & Audit' },
+    ];
+  }
+  if (role === 'office') {
+    return [
+      { to: '/office', label: 'Operations Dashboard', icon: LayoutGrid, end: true, section: 'Academic Operations' },
+      { to: '/office/students', label: 'Student Directory', icon: Users, section: 'Academic Operations' },
+      { to: '/office/space', label: 'Space & Timetable', icon: CalendarDays, section: 'Academic Operations' },
+      { to: '/office/register', label: 'Attendance Register', icon: FileText, section: 'Registry & Follow-up' },
+      { to: '/office/incomplete', label: 'Incomplete Follow-Up', icon: Clock, section: 'Registry & Follow-up' },
+      { to: '/office/corrections', label: 'Corrections Tracker', icon: CheckCircle2, section: 'Registry & Follow-up' },
+    ];
+  }
   return [
     { to: '/admin', label: 'Student Directory', icon: Users, end: true, section: 'System Administration' },
     { to: '/admin/timetable', label: 'Master Timetable', icon: CalendarDays, section: 'System Administration' },
@@ -62,34 +91,39 @@ function useNav(role: Role): NavItem[] {
 }
 
 // ---------------------------------------------------------------------------
-// Prototype role switcher (Development preview only)
+// Prototype role switcher (Development preview only - gated by explicit flag)
 // ---------------------------------------------------------------------------
 
 export function PreviewBar() {
-  if (import.meta.env.PROD || !ALLOW_DEMO_SEED) {
+  const isExplicitDevToolbar =
+    !import.meta.env.PROD &&
+    typeof window !== 'undefined' &&
+    localStorage.getItem('ams.dev_preview_toolbar') === 'true';
+
+  if (!isExplicitDevToolbar) {
     return null;
   }
   const { role, signIn } = useApp();
   const navigate = useNavigate();
   return (
-    <div data-preview-bar className="flex h-9 items-center justify-between gap-3 bg-primary-container px-3 text-[12px] font-medium text-slate-300 border-b border-primary/20 sm:justify-end sm:px-6">
+    <div data-preview-bar className="flex h-9 items-center justify-between gap-3 bg-slate-900 px-3 text-[12px] font-medium text-slate-300 border-b border-slate-800 sm:justify-end sm:px-6">
       <div className="flex items-center gap-2">
-        <span className="inline-block h-2 w-2 rounded-full bg-secondary animate-pulse" />
-        <span className="text-on-primary-container text-xs">Prototype preview mode</span>
+        <span className="inline-block h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+        <span className="text-slate-300 text-xs">Developer Preview Toolbar</span>
       </div>
       <div className="flex items-center gap-1.5">
-        <span className="text-on-primary-container mr-1 hidden sm:inline text-xs">Role:</span>
-        {(['faculty', 'hod', 'admin'] as Role[]).map((r) => (
+        <span className="text-slate-400 mr-1 hidden sm:inline text-xs">Simulate Role:</span>
+        {(['faculty', 'hod', 'admin', 'principal', 'office'] as Role[]).map((r) => (
           <button
             key={r}
             type="button"
             onClick={() => { signIn(r); navigate(ROLE_HOME[r]); }}
             className={cn(
               'h-6 rounded px-2.5 text-xs font-semibold transition-all',
-              role === r ? 'bg-secondary text-on-secondary shadow-xs font-bold' : 'text-on-primary-container hover:bg-white/10 hover:text-white',
+              role === r ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-400 hover:bg-white/10 hover:text-white',
             )}
           >
-            {r === 'faculty' ? 'Faculty' : r === 'hod' ? 'HOD' : 'Admin'}
+            {r === 'faculty' ? 'Faculty' : r === 'hod' ? 'HOD' : r === 'admin' ? 'Admin' : r === 'principal' ? 'Principal' : 'Office'}
           </button>
         ))}
       </div>
@@ -125,6 +159,18 @@ function useNotes(role: Role): Note[] {
       ...decided.map((c) => ({ id: c.id, title: `HOD ${c.status} correction · ${c.prn.slice(-4)}`, detail: c.decisionNote ?? '', to: '/faculty/corrections' })),
     ];
   }
+  if (role === 'principal') {
+    return [
+      { id: 'defaulters', title: 'Institutional Defaulter Monitoring', detail: 'Review students below 75% threshold', to: '/principal/defaulters' },
+      { id: 'audits', title: 'Statutory compliance ledger updated', detail: 'View recent system activity and approvals', to: '/principal/audit' },
+    ];
+  }
+  if (role === 'office') {
+    return [
+      { id: 'incomplete', title: 'Pending lecture filings follow-up', detail: 'Check and notify faculty for overdue attendance', to: '/office/incomplete' },
+      { id: 'register', title: 'Attendance Register Ready', detail: 'Generate statutory division register', to: '/office/register' },
+    ];
+  }
   return [
     { id: 'imp', title: 'Import finished · TY_CSE_DivB_2026-27.xlsx', detail: '212 rows processed · 0 errors', to: '/admin/audit' },
     { id: 'clash', title: 'Timetable room clash resolved', detail: 'CS604 · TY CSE — Div B · Thu 14:15', to: '/admin/timetable' },
@@ -144,35 +190,35 @@ export function NotificationBell({ role }: { role: Role }) {
       <button
         type="button"
         onClick={() => { setOpen((o) => !o); setSeen(true); }}
-        className="relative rounded-lg p-2 text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+        className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
         aria-label={`Notifications${count ? ` (${count} unread)` : ''}`}
       >
         <Bell className="h-5 w-5" />
         {count > 0 && (
-          <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-error text-[10px] font-bold text-on-error shadow-xs">
+          <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-xs">
             {count}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-84 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-left shadow-dropdown animate-in fade-in zoom-in-95 duration-100">
-          <div className="flex items-center justify-between border-b border-outline-variant px-4 py-3 bg-surface-container-low">
-            <span className="text-sm font-bold text-on-surface">Institutional Alerts</span>
-            <span className="text-xs text-on-surface-variant font-medium">{notes.length} total</span>
+        <div className="absolute right-0 z-40 mt-2 w-84 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-xl animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 bg-slate-50/80">
+            <span className="text-sm font-bold text-slate-900">Institutional Alerts</span>
+            <span className="text-xs text-slate-500 font-medium">{notes.length} total</span>
           </div>
-          <div className="max-h-80 overflow-y-auto divide-y divide-outline-variant">
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
             {notes.length === 0 ? (
-              <div className="px-4 py-8 text-center text-sm text-on-surface-variant">You are all caught up. No pending notifications.</div>
+              <div className="px-4 py-8 text-center text-sm text-slate-500">You are all caught up. No pending notifications.</div>
             ) : (
               notes.map((n) => (
                 <button
                   key={n.id}
                   type="button"
                   onClick={() => { setOpen(false); if (n.to) navigate(n.to); }}
-                  className="block w-full px-4 py-3 text-left hover:bg-surface-container transition-colors"
+                  className="block w-full px-4 py-3 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <div className="text-sm font-semibold text-on-surface leading-snug">{n.title}</div>
-                  {n.detail && <div className="mt-0.5 text-xs text-on-surface-variant leading-normal">{n.detail}</div>}
+                  <div className="text-sm font-semibold text-slate-800 leading-snug">{n.title}</div>
+                  {n.detail && <div className="mt-0.5 text-xs text-slate-500 leading-normal">{n.detail}</div>}
                 </button>
               ))
             )}
@@ -193,8 +239,20 @@ function useClickOutside<T extends HTMLElement>(onOutside: () => void) {
   return ref;
 }
 
-const roleBadge = (role: Role) =>
-  role === 'hod' ? 'HOD · CSE' : role === 'admin' ? 'ADMIN' : 'FACULTY';
+const roleBadge = (role: Role) => {
+  switch (role) {
+    case 'principal':
+      return 'PRINCIPAL';
+    case 'office':
+      return 'INSTITUTE OFFICE';
+    case 'hod':
+      return 'HOD · CSE';
+    case 'admin':
+      return 'ADMIN';
+    default:
+      return 'FACULTY';
+  }
+};
 
 export function AccountMenu({ role, compact }: { role: Role; compact?: boolean }) {
   const currentUser = getCurrentUser();
@@ -271,6 +329,7 @@ export function AccountMenu({ role, compact }: { role: Role; compact?: boolean }
   };
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [mfaModalOpen, setMfaModalOpen] = useState(false);
   const ref = useClickOutside<HTMLDivElement>(() => setOpen(false));
 
   return (
@@ -278,38 +337,58 @@ export function AccountMenu({ role, compact }: { role: Role; compact?: boolean }
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-surface-container transition-colors"
+        className="flex items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-slate-100 transition-colors"
         aria-label="Account menu"
       >
-        <Avatar initials={user.initials} className="bg-primary text-on-primary font-bold shadow-xs" />
+        <Avatar initials={user.initials} className="bg-slate-900 text-white font-bold text-xs shadow-xs" />
         {!compact && (
           <span className="hidden sm:block text-left">
-            <span className="block text-sm font-bold leading-tight text-on-surface">{user.name}</span>
-            <span className="mt-0.5 inline-block rounded bg-primary-container px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider text-on-primary-container">
+            <span className="block text-sm font-semibold leading-tight text-slate-900">{user.name}</span>
+            <span className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wider text-slate-600 border border-slate-200/60">
               {roleBadge(role)}
             </span>
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest shadow-dropdown animate-in fade-in zoom-in-95 duration-100">
-          <div className="border-b border-outline-variant px-4 py-3 bg-surface-container-low">
-            <div className="text-sm font-bold text-on-surface">{user.name}</div>
-            <div className="text-xs text-on-surface-variant font-mono mt-0.5 truncate">{user.email}</div>
-            <div className="mt-2 inline-block rounded bg-surface-container text-on-surface px-2 py-0.5 text-[11px] font-semibold border border-outline-variant">
+        <div className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl animate-in fade-in zoom-in-95 duration-100">
+          <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/80">
+            <div className="text-sm font-bold text-slate-900">{user.name}</div>
+            <div className="text-xs text-slate-500 font-mono mt-0.5 truncate">{user.email}</div>
+            <div className="mt-2 inline-block rounded bg-white text-slate-700 px-2 py-0.5 text-[11px] font-semibold border border-slate-200">
               {roleBadge(role)} · GCOE Kolhapur
             </div>
           </div>
-          <div className="p-1">
+          <div className="p-1 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setMfaModalOpen(true);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                <span>Two-Factor Auth (MFA)</span>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200">
+                Security
+              </span>
+            </button>
             <button
               type="button"
               onClick={handleSignOutClick}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-error hover:bg-error-container/40 transition-colors"
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
             >
-              <LogOut className="h-4 w-4" /> Sign out
+              <LogOut className="h-4 w-4 text-rose-500" /> Sign out
             </button>
           </div>
         </div>
+      )}
+
+      {mfaModalOpen && (
+        <MfaSettingsModal open={mfaModalOpen} onClose={() => setMfaModalOpen(false)} />
       )}
 
       {confirmOpen && (
@@ -389,10 +468,10 @@ function SideNav({
   const sections = Array.from(new Set(items.map((i) => i.section || 'Navigation')));
 
   return (
-    <nav className="flex flex-col gap-4 p-space-md" aria-label="Main navigation">
+    <nav className="flex flex-col gap-5 px-3 py-4" aria-label="Main navigation">
       {sections.map((sec) => (
         <div key={sec} className="flex flex-col gap-1">
-          <div className="px-3 py-1 font-label-sm text-label-sm font-bold uppercase text-outline tracking-wider">
+          <div className="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
             {sec}
           </div>
           {items.filter((i) => (i.section || 'Navigation') === sec).map(({ to, label, icon: Icon, end, badge }) => (
@@ -408,16 +487,16 @@ function SideNav({
                 onNavigate?.();
               }}
               className={({ isActive }) => cn(
-                'flex min-h-[40px] items-center gap-space-sm rounded-lg px-space-sm py-2 text-label-md font-label-md transition-colors select-none',
+                'flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-[13px] transition-colors select-none',
                 isActive
-                  ? 'bg-primary-container text-on-primary font-semibold shadow-sm'
-                  : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface font-medium',
+                  ? 'bg-slate-900 text-white font-semibold shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium',
               )}
             >
-              <Icon className="h-4 w-4 shrink-0" />
+              <Icon className="h-4 w-4 shrink-0 text-current" />
               <span className="flex-1 truncate">{label}</span>
               {!!badge && (
-                <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-error-container text-on-error-container px-1.5 text-xs font-bold shadow-xs">
+                <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 text-white px-1.5 text-xs font-bold shadow-xs">
                   {badge}
                 </span>
               )}
@@ -506,16 +585,13 @@ export function AppLayout({ role }: { role: Role }) {
 
       <PreviewBar />
 
-      {/* Institutional Desktop Header matching Stitch Academic Sovereign */}
-      <header className={cn(
-        'sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-outline-variant bg-surface-container-lowest/95 backdrop-blur-md px-4 sm:px-6 shadow-xs',
-        isFaculty && 'hidden md:flex',
-      )}>
-        <div className="flex items-center gap-space-md min-w-0">
+      {/* Institutional Desktop & Mobile Header */}
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-4 sm:px-6 shadow-xs">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={() => (window.matchMedia('(min-width: 768px)').matches ? setCollapsed((c) => !c) : setDrawer(true))}
-            className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors shrink-0"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors shrink-0"
             aria-label="Toggle navigation menu"
           >
             <Menu className="h-5 w-5" />
@@ -523,40 +599,40 @@ export function AppLayout({ role }: { role: Role }) {
 
           <Logo size={36} />
 
-          <div className="min-w-0 flex flex-col">
-            <div className="flex items-center gap-space-xs">
-              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight font-bold truncate">
+          <div className="min-w-0 flex flex-col justify-center">
+            <div className="flex items-center gap-2">
+              <span className="text-[17px] font-bold text-slate-900 tracking-tight truncate">
                 GCOEK AMS
               </span>
-              <span className="px-space-xs py-0.5 rounded bg-surface-container text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider font-semibold border border-outline-variant shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider font-semibold border border-slate-200 shrink-0">
                 Autonomous
               </span>
             </div>
-            <span className="font-body-sm text-body-sm text-on-surface-variant hidden xl:inline truncate">
+            <span className="text-xs text-slate-500 font-medium hidden md:inline truncate">
               {COLLEGE.name}
             </span>
           </div>
 
-          <div className="hidden lg:flex items-center gap-space-xs ml-space-sm pl-space-sm border-l border-outline-variant shrink-0">
-            <span className="px-space-sm py-0.5 rounded-full bg-surface-container-low text-on-surface font-label-sm text-label-sm border border-outline-variant font-medium">
-              AY 2024–25 | Semester Even (IV/VI/VIII)
+          <div className="hidden lg:flex items-center gap-2 ml-2 pl-3 border-l border-slate-200 shrink-0">
+            <span className="px-3 py-1 rounded-full bg-slate-50 text-slate-700 text-xs border border-slate-200/90 font-medium">
+              AY 2024–25 • Even Semester (IV/VI/VIII)
             </span>
           </div>
         </div>
 
         {/* Right Action Tray */}
-        <div className="flex items-center gap-space-sm shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
           {/* Cloud Synced / Offline buffer status */}
-          <div className="hidden sm:flex items-center gap-1.5 px-space-sm py-1 rounded bg-surface-container-low border border-outline-variant">
+          <div className="hidden sm:flex items-center">
             {pendingSync > 0 ? (
-              <span className="flex items-center gap-1.5 text-error font-label-sm text-label-sm font-semibold">
-                <CloudOff className="h-3.5 w-3.5 text-error animate-pulse" />
-                <span>{pendingSync} unsynced</span>
+              <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                <CloudOff className="h-3.5 w-3.5 text-amber-600 animate-pulse" />
+                <span>{pendingSync} unsynced draft{pendingSync > 1 ? 's' : ''}</span>
               </span>
             ) : (
-              <span className="flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
-                <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-                <span>Cloud Synced • Offline Buffer Ready</span>
+              <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 text-xs font-medium">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span>Cloud Synced</span>
               </span>
             )}
           </div>
@@ -570,20 +646,20 @@ export function AppLayout({ role }: { role: Role }) {
         {/* Desktop Sidebar Navigation Rail */}
         <aside
           className={cn(
-            'sticky top-16 hidden h-[calc(100vh-4rem)] shrink-0 flex-col justify-between overflow-y-auto bg-surface-container-lowest border-r border-outline-variant transition-[width] md:flex',
+            'sticky top-16 hidden h-[calc(100vh-4rem)] shrink-0 flex-col justify-between overflow-y-auto bg-white border-r border-slate-200/80 transition-[width] md:flex',
             collapsed ? 'w-0 overflow-hidden border-0' : 'w-64',
           )}
         >
-          <div className="flex-1 py-2">
+          <div className="flex-1 py-1">
             <SideNav items={items} onBeforeNavigate={handleBeforeNavigate} />
           </div>
-          <div className="p-space-md border-t border-outline-variant bg-surface-container-low text-[11px] text-outline">
+          <div className="p-4 border-t border-slate-200/80 bg-slate-50/60 text-xs text-slate-500">
             <div className="flex items-center justify-between">
               <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm font-semibold text-on-surface">GCOEK AMS v2.4</span>
-                <span className="font-body-sm text-body-sm text-outline text-[11px]">Institutional Build 402</span>
+                <span className="font-semibold text-slate-800">GCOEK AMS v2.4</span>
+                <span className="text-[11px] text-slate-400">Institutional Edition</span>
               </div>
-              <span className="px-1.5 py-0.5 rounded bg-surface-container font-mono text-[10px] text-secondary font-bold">PROD</span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 font-mono text-[10px] text-slate-700 font-semibold">GCOEK</span>
             </div>
           </div>
         </aside>
@@ -591,21 +667,21 @@ export function AppLayout({ role }: { role: Role }) {
         {/* Mobile Navigation Drawer */}
         {drawer && (
           <div className="fixed inset-0 z-50 md:hidden animate-in fade-in duration-150">
-            <div className="absolute inset-0 bg-ink-950/60 backdrop-blur-xs" onClick={() => setDrawer(false)} />
-            <aside className="absolute inset-y-0 left-0 w-72 bg-surface-container-lowest border-r border-outline-variant shadow-overlay flex flex-col justify-between">
+            <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs" onClick={() => setDrawer(false)} />
+            <aside className="absolute inset-y-0 left-0 w-72 bg-white border-r border-slate-200 shadow-xl flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between px-5 py-4 border-b border-outline-variant bg-surface-container-low">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50/70">
                   <div className="flex items-center gap-3">
                     <Logo size={34} />
                     <div>
-                      <div className="text-sm font-bold text-on-surface">{COLLEGE.short}</div>
-                      <div className="text-[11px] text-on-surface-variant">{COLLEGE.departmentShort}</div>
+                      <div className="text-sm font-bold text-slate-900">{COLLEGE.short}</div>
+                      <div className="text-[11px] text-slate-500">{COLLEGE.departmentShort}</div>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDrawer(false)}
-                    className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     aria-label="Close navigation"
                   >
                     <X className="h-5 w-5" />
@@ -615,8 +691,8 @@ export function AppLayout({ role }: { role: Role }) {
                   <SideNav items={items} onNavigate={() => setDrawer(false)} onBeforeNavigate={handleBeforeNavigate} />
                 </div>
               </div>
-              <div className="p-4 border-t border-outline-variant bg-surface-container-low text-xs text-on-surface-variant">
-                <div className="font-semibold text-on-surface">Government College of Engineering</div>
+              <div className="p-4 border-t border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+                <div className="font-semibold text-slate-800">Government College of Engineering</div>
                 <div>Kolhapur, Maharashtra</div>
               </div>
             </aside>

@@ -28,7 +28,8 @@ class SensitiveDataFilter(logging.Filter):
 
 
 SENSITIVE_PARAM_KEYS: Set[str] = {
-    'password', 'token', 'otp', 'secret', 'key', 'auth', 'authorization', 'cookie'
+    'password', 'token', 'otp', 'secret', 'key', 'auth', 'authorization',
+    'cookie', 'ticket', 'recovery', 'provisioning_uri', 'code'
 }
 
 

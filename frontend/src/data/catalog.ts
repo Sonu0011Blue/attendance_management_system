@@ -15,14 +15,35 @@ export const COLLEGE = {
 /** Statutory minimum attendance. Exactly 75.00% is compliant. */
 export const THRESHOLD = 75;
 
+export const getSystemToday = (): string => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export const getSystemWeekStart = (dateStr: string): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  const day = dateObj.getDay(); // 0 is Sunday, 1 is Monday...
+  const diff = dateObj.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(y, m - 1, diff);
+  const my = monday.getFullYear();
+  const mm = String(monday.getMonth() + 1).padStart(2, '0');
+  const md = String(monday.getDate()).padStart(2, '0');
+  return `${my}-${mm}-${md}`;
+};
+
 /**
  * Institutional baseline clock: The academic term schedule in db.sqlite3
  * and reference fixtures are anchored to Tue 20 Oct 2026.
- * In live production deployments, this can be set via VITE_TODAY_DATE.
+ * In live development/production deployments, this is derived dynamically
+ * from the client clock, or can be overridden via VITE_TODAY_DATE.
  */
 export const PROTOTYPE_DATE = '2026-10-20';
-export const TODAY = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_TODAY_DATE) || PROTOTYPE_DATE;
-export const NOW = TODAY === PROTOTYPE_DATE ? new Date(2026, 9, 20, 11, 24) : new Date();
+export const TODAY = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_TODAY_DATE) || getSystemToday();
+export const NOW = new Date();
 
 export const PEOPLE: Record<string, Person> = {
   'f-patil': { id: 'f-patil', name: 'Prof. S. Patil', initials: 'SP', email: 's.patil@gcoek.ac.in', role: 'faculty' },
@@ -38,6 +59,8 @@ export const PEOPLE: Record<string, Person> = {
   'hod-deshmukh': { id: 'hod-deshmukh', name: 'Dr. V. M. Deshmukh', initials: 'VD', email: 'v.deshmukh@gcoek.ac.in', role: 'hod' },
   admin: { id: 'admin', name: 'Mr. R. Deshpande', initials: 'RD', email: 'r.deshpande@gcoek.ac.in', role: 'admin' },
   'admin-sys': { id: 'admin-sys', name: 'System Administrator', initials: 'SA', email: 'admin@gcoek.ac.in', role: 'admin' },
+  principal: { id: 'principal', name: 'Dr. D. S. More', initials: 'DM', email: 'principal@gcoek.ac.in', role: 'principal' },
+  office: { id: 'office', name: 'Mr. S. K. Shinde', initials: 'SS', email: 'office.academic@gcoek.ac.in', role: 'office' },
 };
 
 /** The signed-in person for each preview role. */
@@ -45,6 +68,8 @@ export const ROLE_USER: Record<Role, Person> = {
   faculty: PEOPLE['f-patil'],
   hod: PEOPLE.hod,
   admin: PEOPLE.admin,
+  principal: PEOPLE.principal,
+  office: PEOPLE.office,
 };
 
 export const FACULTY_IDS = Object.values(PEOPLE).filter((p) => p.role === 'faculty').map((p) => p.id);
@@ -150,5 +175,5 @@ export const DAYS: { day: Day; short: string; long: string }[] = [
   { day: 5, short: 'Sat', long: 'Saturday' },
 ];
 
-/** Monday of the current teaching week. */
-export const WEEK_START = '2026-10-19';
+/** Monday of the current teaching week (dynamically anchored to TODAY). */
+export const WEEK_START = getSystemWeekStart(TODAY);

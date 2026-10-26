@@ -1,7 +1,7 @@
 // Domain types. Names mirror the Django models (see backend/apps/*/models.py)
 // so the mock data layer can later be swapped for the DRF API.
 
-export type Role = 'faculty' | 'hod' | 'admin';
+export type Role = 'faculty' | 'hod' | 'admin' | 'principal' | 'office';
 
 export type Tone = 'green' | 'red' | 'amber' | 'gray' | 'info';
 
@@ -105,7 +105,7 @@ export interface Correction {
   decisionNote?: string;
 }
 
-export type AuditRole = 'Faculty' | 'HOD' | 'Admin' | 'System';
+export type AuditRole = 'Faculty' | 'HOD' | 'Admin' | 'Principal' | 'Institute Office' | 'System';
 
 export interface AuditEntry {
   id: string;
