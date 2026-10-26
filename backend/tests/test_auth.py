@@ -332,3 +332,71 @@ def test_cookie_csrf_protection_on_state_modifying_requests(faculty_user):
     resp_header = header_client.post('/api/v1/auth/logout/')
     assert resp_header.status_code == 200
 
+
+@pytest.mark.django_db
+def test_email_normalization_and_role_integrity(api_client, faculty_user):
+    """
+    RULE-AUTH-001 & RULE-AUTH-002: One email corresponds to one verified role.
+    Whitespace and mixed casing must normalize cleanly to lowercase, yielding the exact
+    authoritative role without ambiguity or role escalation.
+    """
+    # 1. Request challenge with mixed-case and whitespace
+    resp = api_client.post('/api/v1/auth/otp/request/', {
+        'email': f"  {faculty_user.email.upper()}  "
+    })
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+
+    # 2. Invalidate and create a known OTP for this user
+    known_otp = EmailOTP.create_for_user(faculty_user)
+
+    # 3. Verify challenge with different mixed-case whitespace string
+    verify_resp = api_client.post('/api/v1/auth/otp/verify/', {
+        'email': f"  {faculty_user.email.title()} ",
+        'otp': known_otp
+    })
+    assert verify_resp.status_code == 200
+    assert verify_resp.data['success'] is True
+    assert verify_resp.data['user']['email'] == faculty_user.email.lower()
+    assert verify_resp.data['user']['role'] == 'FACULTY'
+
+
+@pytest.mark.django_db
+def test_duplicate_email_case_insensitivity_prevention():
+    """
+    Ensure the User model and manager normalize email on clean() and save()
+    preventing duplicate user accounts for the same email with different casing.
+    """
+    from apps.accounts.models import User
+    from django.db import IntegrityError
+
+    u1 = User.objects.create(
+        email="unique.faculty@gcoek.ac.in",
+        full_name="Prof. Unique Faculty",
+        role="FACULTY"
+    )
+    assert u1.email == "unique.faculty@gcoek.ac.in"
+
+    # Attempting to create a second user with uppercase email must normalize and trigger IntegrityError
+    with pytest.raises(IntegrityError):
+        User.objects.create(
+            email="  UNIQUE.FACULTY@GCOEK.AC.IN  ",
+            full_name="Prof. Impersonator",
+            role="ADMIN"
+        )
+
+
+@pytest.mark.django_db
+def test_unregistered_email_verify_rejected(api_client):
+    """
+    Verifying an OTP for an unregistered email returns HTTP 401 Unauthorized.
+    """
+    resp = api_client.post('/api/v1/auth/otp/verify/', {
+        'email': 'unregistered.person@gcoek.ac.in',
+        'otp': '123456'
+    })
+    assert resp.status_code == 401
+    assert resp.data['success'] is False
+    assert resp.data['error']['code'] == 'OTP_VERIFICATION_FAILED'
+
+

@@ -4,18 +4,21 @@ import { authApi, clearAuth, getCurrentUser } from '../../lib/api';
 import { clearOfflineDatabase } from '../../lib/offlineStorage';
 
 export const ROLE_KEY = 'ams.role';
-export const AUDIT_ROLE: Record<Role, AuditRole> = { faculty: 'Faculty', hod: 'HOD', admin: 'Admin' };
+export const AUDIT_ROLE: Record<Role, AuditRole> = {
+  faculty: 'Faculty',
+  hod: 'HOD',
+  admin: 'Admin',
+  principal: 'Principal',
+  office: 'Institute Office',
+};
 
-export const readRole = (allowDemoSeed: boolean = false): Role | null => {
+export const readRole = (_allowDemoSeed: boolean = false): Role | null => {
   try {
     const user = getCurrentUser();
     if (user && user.role) {
-      const r = user.role.toLowerCase() as Role;
-      if (r === 'faculty' || r === 'hod' || r === 'admin') return r;
-    }
-    if (allowDemoSeed) {
-      const r = localStorage.getItem(ROLE_KEY) as Role | null;
-      return r === 'faculty' || r === 'hod' || r === 'admin' ? r : null;
+      const r = user.role.toLowerCase();
+      if (r === 'faculty' || r === 'hod' || r === 'admin' || r === 'principal') return r as Role;
+      if (r === 'office' || r === 'institute_office') return 'office';
     }
     return null;
   } catch {
