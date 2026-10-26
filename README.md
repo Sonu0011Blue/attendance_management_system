@@ -24,6 +24,23 @@ The **College Attendance Management System (AMS)** replaces manual paper attenda
 
 ---
 
+## Table of Contents
+
+- [1. Executive Overview](#1-executive-overview)
+- [2. System Architecture](#2-system-architecture)
+- [3. Technology Stack](#3-technology-stack)
+- [4. Protected Database Invariant](#4-protected-database-invariant)
+- [5. Prerequisites & Local Environment Setup](#5-prerequisites--local-environment-setup)
+- [6. Development Demo Accounts & Multi-Role Evaluation](#6-development-demo-accounts--multi-role-evaluation)
+- [7. Fast 3–5 Minute Evaluator Demo Script](#7-fast-35-minute-evaluator-demo-script)
+- [8. Automated Testing & Verification](#8-automated-testing--verification)
+- [9. Master Documentation Sitemap](#9-master-documentation-sitemap)
+- [10. Staging Readiness & External Dependency Notice](#10-staging-readiness--external-dependency-notice)
+- [11. Contributing & Governance](#11-contributing--governance)
+- [12. Institutional License](#12-institutional-license)
+
+---
+
 ## 2. System Architecture
 
 ```mermaid
@@ -91,44 +108,66 @@ flowchart TB
 
 ---
 
-## 5. Prerequisites & Quickstart Setup
+## 5. Prerequisites & Local Environment Setup
 
 ### Prerequisites
 - **Python**: 3.11 or higher
 - **Node.js**: 18.0 or higher (LTS recommended)
 - **Git**: 2.30 or higher
 
-### Local Development Setup (Windows PowerShell / Linux / macOS)
+### 5.1 Configure the Isolated Disposable Database
 
-#### Terminal 1: Backend Service
+> [!CAUTION]
+> **PROTECTED BASELINE DATABASE**: `backend/db.sqlite3` is a cryptographic baseline invariant (`SHA-256: 2F5E417DB92A408412F1B08652501DDA2FE19D191A7B694B67228D5065802293`).
+> Never run migrations, reset, or seed this file directly. All local evaluation, seeding, and ad-hoc testing must execute strictly against an isolated disposable database (e.g. `backend/dev.sqlite3`).
+
+Configure your local environment to target the disposable database:
+
+- **Windows PowerShell**:
+  ```powershell
+  cd attendance_management_system/backend
+  cp .env.example .env    # if .env does not already exist
+  $env:SQLITE_DB_NAME = "dev.sqlite3"
+  ```
+
+- **Linux / macOS Bash**:
+  ```bash
+  cd attendance_management_system/backend
+  cp .env.example .env    # if .env does not already exist
+  export SQLITE_DB_NAME="dev.sqlite3"
+  ```
+
+### 5.2 Initialize Migrations & Seed Demo Records
+
+The project provides an automated, guarded initializer that validates that the active database target is **not** the protected baseline before applying migrations and populating synthetic records:
+
 ```powershell
-# 1. Clone repository & enter project directory
-git clone https://github.com/Sonu0011Blue/attendance_management_system.git
 cd attendance_management_system/backend
+python manage.py setup_disposable_db --seed
+```
 
-# 2. Create and activate virtual environment
+This single command:
+1. Verifies that the target database resolves away from `backend/db.sqlite3` and does not match the baseline SHA-256 fingerprint.
+2. Applies all Django migrations cleanly across all subsystem apps.
+3. Seeds a realistic, multi-department academic hierarchy (CSE, MECH, CIVIL, ENTC), 100 students, 15 subjects, 24 timetable slots, 81 lecture sessions, 1,756 attendance marks, and synthetic accounts across all 5 institutional roles.
+4. Outputs the development-only credentials and Base32 TOTP secret keys directly to the terminal stdout.
+
+### 5.3 Launch the Application Services
+
+#### Terminal 1: Backend API Service (Port 8000)
+```powershell
+cd attendance_management_system/backend
 python -m venv venv
 .\venv\Scripts\Activate.ps1   # On Linux/macOS: source venv/bin/activate
-
-# 3. Install Python dependencies
 pip install -r requirements.txt
-
-# 4. Verify system configuration
-python manage.py check
-
-# 5. Launch Django development server (Port 8000)
+python manage.py check          # Verify 0 configuration errors
 python manage.py runserver 127.0.0.1:8000
 ```
 
-#### Terminal 2: Frontend Service
+#### Terminal 2: Frontend Client Service (Port 5173)
 ```powershell
-# 1. Navigate to frontend directory
 cd attendance_management_system/frontend
-
-# 2. Install NPM dependencies
 npm install
-
-# 3. Launch Vite development server (Port 5173)
 npm run dev
 ```
 
@@ -136,39 +175,163 @@ Open your browser and navigate to **`http://localhost:5173`**.
 
 ---
 
-## 6. Fast 3–5 Minute Evaluator Demo Script
+## 6. Development Demo Accounts & Multi-Role Evaluation
 
-Follow this step-by-step walkthrough to experience the entire system workflow:
+The GCOEK Attendance Management System features two completely separate, independent authentication journeys across five institutional roles:
+1. **Sign in with Email OTP** (Default passwordless flow for institutional staff without MFA)
+2. **Sign in with Authenticator** (Password + Time-Based One-Time Password / TOTP under RFC 6238)
 
-```
-[1. Quick Login] -> [2. Faculty Cockpit] -> [3. Offline Draft] -> [4. HOD Approval] -> [5. Statutory Report]
-```
+### 6.1 Demo Accounts Directory
 
-1. **Quick Role Login**:
-   - Access `http://localhost:5173/login`.
-   - Click **Demo Faculty Login** (auto-fills faculty credentials and bypasses live email delivery).
-2. **Faculty Classroom Marking Cockpit**:
-   - On the Faculty Dashboard, select the today's scheduled lecture: **Data Structures & Algorithms (Div A)**.
-   - Observe the privacy-preserving roster: PRNs are masked to 4 digits (e.g., `···4012`).
-   - Click **Mark All Present**, then click a single student to toggle them to **Absent**.
-3. **Disconnection Resilience & Draft Persistence**:
-   - Disconnect your internet connection or toggle browser DevTools Offline mode.
-   - Continue toggling student attendance. Notice the instant **Unsaved Draft Saved to IndexedDB** indicator.
-   - Re-enable the network and click **Finalize Attendance**. The batch submits idempotently.
-4. **HOD Review & Correction Approval**:
-   - Click your profile icon and switch to **Demo HOD Role**.
-   - Navigate to `/hod/approvals`. View pending correction requests submitted older than 24 hours.
-   - Click **Approve**. The record updates and an immutable security audit event is logged.
-5. **Statutory 75% Deficiency Export**:
-   - Navigate to `/hod/reports` and select **Third Year (TE) - Semester V**.
-   - Click **Generate Statutory Report**. Inspect the table highlighting students strictly below 75.0%.
-   - Click **Export PDF** to view the pixel-perfect A4 printable institutional report.
+The following synthetic accounts are provisioned in the disposable development database. All synthetic demo accounts use the non-routable `.test` top-level domain (RFC 2606) to guarantee absolute isolation from real institutional email addresses:
 
-*For full evaluation details, see the [Comprehensive Quick Demo Guide](docs/user-guides/QUICK_DEMO_GUIDE.md).*
+| Role | Demo Email | Authentication Method | Purpose |
+|---|---|---|---|
+| **Faculty (MFA Enrolled)** | `demo.faculty@example.test` | Sign in with Authenticator (Password + TOTP) | Attendance and lecture management |
+| **Faculty (Email OTP)** | `demo.nomfa@example.test` | Sign in with Email OTP | Attendance and lecture management (Zero MFA) |
+| **Head of Dept (HOD)** | `demo.hod@example.test` | Sign in with Authenticator (Password + TOTP) | Department oversight and approvals |
+| **Administrator (Admin)** | `demo.admin@example.test` | Sign in with Authenticator (Password + TOTP) | Authorized system administration |
+| **Principal** | `demo.principal@example.test` | Sign in with Authenticator (Password + TOTP) | Institution-wide oversight and reporting |
+| **Institute Office** | `demo.office@example.test` | Sign in with Authenticator (Password + TOTP) | Student records, attendance registers, and reporting |
+
+### 6.2 Role Profiles & Institutional Separation of Duties
+
+#### 1. Faculty
+- **Accounts**: `demo.faculty@example.test` (Authenticator path) and `demo.nomfa@example.test` (Email OTP path).
+- **Primary Landing Route**: `/#/faculty`
+- **Responsibilities & Scope**: View assigned timetable slots; mark classroom attendance with privacy-masked PRNs (e.g. `···4012`); store offline drafts locally via browser IndexedDB during connectivity losses; finalize attendance records; request duty leave corrections within a 24-hour window. Strictly isolated from other faculty sessions and administrative functions.
+
+#### 2. Head of Department (HOD)
+- **Account**: `demo.hod@example.test`
+- **Primary Landing Route**: `/#/hod`
+- **Responsibilities & Scope**: Department-wide academic oversight for Computer Science and Engineering (CSE); review and approve or reject attendance correction requests submitted after the 24-hour faculty window; track department compliance percentages ($\ge 75\%$ compliant vs. $< 75\%$ defaulters); export official CSV/PDF statutory registers for university submission.
+
+#### 3. Administrator (Admin)
+- **Account**: `demo.admin@example.test`
+- **Primary Landing Route**: `/#/admin`
+- **Responsibilities & Scope**: System administration and governance; manage departments, academic years, semesters, divisions, and subjects; allocate physical classrooms and laboratory spaces; configure faculty assignments and weekly timetable schedules; inspect immutable security audit logs; handle emergency user account management.
+
+#### 4. Principal
+- **Account**: `demo.principal@example.test`
+- **Primary Landing Route**: `/#/principal`
+- **Responsibilities & Scope**: Executive institution-wide oversight across all four engineering departments (CSE, MECH, CIVIL, ENTC); access cross-disciplinary attendance benchmarks and comparative analytics; monitor campus-wide defaulter rosters; review institutional governance feeds and audit activities. Strict read-only boundaries: cannot alter attendance marks or modify timetable allocations.
+
+#### 5. Institute Office
+- **Account**: `demo.office@example.test`
+- **Primary Landing Route**: `/#/office`
+- **Responsibilities & Scope**: Centralized academic operations and student affairs; search and verify students in the central registry with full unmasked PRNs (`PRN2023001001`); inspect campus space allocations and classroom occupancy; monitor overdue incomplete attendance submissions across all departments; dispatch one-click official compliance reminders to faculty; generate institutional attendance registers.
+
+### 6.3 Obtaining Development Credentials Safely
+
+> [!SECURITY]
+> **Zero Credential Hardcoding in Public Repositories**: To protect against credential leakage and maintain institutional security hygiene, static passwords, active TOTP secrets, and private tokens are **not committed to this public documentation**.
+
+Developers and evaluators obtain credentials locally through three verified mechanisms:
+
+1. **Terminal Standard Output from Database Seeding**:
+   When you run `python manage.py setup_disposable_db --seed` (or `python manage.py seed_demo_data --confirm-disposable-db`), the seeder command prints the active development password, Base32 TOTP secret key, and single-use recovery code directly to your terminal standard output.
+2. **Interactive Development Helper Badges in Browser UI**:
+   When running the frontend in local development mode (`DEV_MFA_TESTING=true`), the login card at `http://localhost:5173/#/login` displays quick-fill role badges. Clicking an account badge auto-populates the email and password fields. Additionally, the **"Dev Code Helper"** badge computes and displays the real-time 6-digit TOTP code with a 1-click copy action.
+3. **Local Developer Reference Guides**:
+   Full technical step-by-step instructions, cryptographic algorithms, and troubleshooting procedures are documented locally in [`docs/user-guides/DEMO_ENVIRONMENT_GUIDE.md`](docs/user-guides/DEMO_ENVIRONMENT_GUIDE.md) and [`docs/user-guides/QUICK_DEMO_GUIDE.md`](docs/user-guides/QUICK_DEMO_GUIDE.md).
+
+### 6.4 Authentication Flow Verification Mechanics
+
+#### Journey A: Sign in with Authenticator (Password + TOTP)
+1. On the login screen, select **"Sign in with Authenticator"**.
+2. Enter the demo email (e.g. `demo.faculty@example.test`, `demo.hod@example.test`, `demo.admin@example.test`, `demo.principal@example.test`, or `demo.office@example.test`).
+3. Enter the development password output during database seeding.
+4. Click **"Continue to Authenticator"**. Notice: **Zero email OTPs are dispatched**.
+5. Enter the active 6-digit TOTP code (generated in Google Authenticator / Microsoft Authenticator via the Base32 secret from the seed output, or copied from the Dev Code Helper badge), OR enter a single-use recovery code (e.g. `DEMO-RECV-0001` from the seeder output).
+6. Click **"Verify & Sign In"**. You are authenticated and routed directly to your role-specific dashboard.
+
+#### Journey B: Sign in with Email OTP
+1. On the login screen, select **"Sign in with Email OTP"**.
+2. Enter `demo.nomfa@example.test` (or any valid staff email address).
+3. Click **"Send code"**.
+4. In local development (`DEBUG=True` with Django console email backend), the 6-digit OTP prints to the backend terminal server output. When test OTP fallback is enabled (`DEV_STATIC_OTP` or `ALLOW_TEST_OTP=true`), enter `123456`.
+5. Click **"Verify and sign in"**. Because this account has no Authenticator MFA enrolled, access is granted immediately without TOTP prompts.
+
+#### Authenticator Enrollment for Unenrolled Accounts
+If an unenrolled user attempts the Authenticator path, the interface displays actionable guidance:
+> *"Authenticator MFA is not enabled for this account. Sign in using the Email OTP path first, then set up an Authenticator in profile settings."*
+
+To enroll an account locally:
+1. Sign in using the Email OTP path.
+2. Open your Profile or the Security / MFA settings modal.
+3. Click **"Set up Authenticator"**.
+4. Scan the rendered QR code with any standard TOTP app (Google Authenticator, Microsoft Authenticator, 1Password) or manually enter the Base32 secret key.
+5. Enter the 6-digit code to complete enrollment and safely store the generated single-use backup recovery codes.
+
+### 6.5 Security Boundaries & Development Guardrails
+
+> [!WARNING]
+> **Mandatory Development Safeguards**:
+> - **Non-Routable RFC 2606 Domain**: Synthetic demo accounts are strictly restricted to the `.test` top-level domain (`@example.test`). They cannot receive external mail or leak outside the local environment.
+> - **Local Development Gating**: Demo seeding commands, static OTP fallbacks (`123456`), and the Dev Code Helper gateway exist strictly when `DEBUG=True`.
+> - **Production Hard-Blocking**: The `seed_demo_data` command unconditionally raises a `CommandError` when executed under `DEBUG=False`.
+> - **Zero Staff Contamination**: Synthetic demo credentials must never be assigned or transferred to real institutional faculty or administrative accounts (`@gcoek.ac.in`).
+> - **Protected Baseline Database Invariant**: `backend/db.sqlite3` is permanently protected (`SHA-256: 2F5E417DB92A408412F1B08652501DDA2FE19D191A7B694B67228D5065802293`). Any attempt to migrate or seed against this baseline is hard-rejected at runtime.
 
 ---
 
-## 7. Automated Testing & Verification
+## 7. Fast 3–5 Minute Evaluator Demo Script
+
+Follow this step-by-step walkthrough to experience the entire institutional workflow across all roles:
+
+```
+[1. Dual-Path Login] -> [2. Faculty Cockpit & Drafts] -> [3. HOD Approvals & Reports] -> [4. Principal Analytics] -> [5. Office Operations]
+```
+
+### Minute 1: Dual-Path Login & Role Cockpit
+1. Navigate to `http://localhost:5173/#/login`.
+2. Notice the two distinct login options separated by **OR**: **"Sign in with Email OTP"** and **"Sign in with Authenticator"**.
+3. Sign in as Faculty (`demo.faculty@example.test`) via the Authenticator path.
+4. Land on `/faculty`. Point out today's scheduled lecture card: **Data Structures & Algorithms (Div A)**.
+5. Click **"Mark Attendance"** to enter the classroom cockpit.
+
+### Minute 2: Privacy-Masked Attendance Marking & Offline Drafts
+1. Observe the privacy-preserving roster: PRNs are masked to 4 digits (e.g., `Amit Patil ···4012`).
+2. Toggle between **Mode 1** (mark all present) and **Mode 2** (mark all absent). Tap an individual student to toggle absent/present.
+3. In the topic box, type `Introduction to Graph Algorithms`.
+4. Disconnect network or toggle browser DevTools Offline mode.
+5. Click **"Save Draft"**. Notice the green **Draft Saved to IndexedDB** indicator.
+6. Reconnect network and click **"Submit Attendance"**. Attendance is finalized with an immutable audit entry.
+
+### Minute 3: HOD Approvals & Statutory Reports
+1. Switch account to HOD (`demo.hod@example.test`).
+2. Navigate to `/#/hod`. Observe department KPI cards: Total Students, Compliant Count ($\ge 75\%$), and Defaulter Count ($< 75\%$).
+3. Navigate to `/#/hod/approvals`. Inspect pending attendance correction requests submitted after the 24-hour self-correction window.
+4. Click **"Approve"**. The correction is committed with an immutable security audit trail.
+5. Navigate to `/#/hod/reports`. Select **Semester V** and click **"Excel / CSV"** to download the official statutory attendance register.
+
+### Minute 4: Principal Executive Oversight & Inter-Department Comparison
+1. Sign in as Principal (`demo.principal@example.test`).
+2. Navigate to `/#/principal`. Inspect the executive dashboard:
+   - Institution-wide metrics: 100 students across 4 departments, institutional attendance average (77.8%), 15 defaulters.
+   - Department Comparative Matrix: Compare CSE, MECH, CIVIL, and ENTC compliance rates side-by-side.
+   - Executive Defaulters Watchlist and Recent Governance Audit Feed.
+3. Navigate to `/#/principal/analytics` and `/#/principal/defaulters` to drill into multi-department risk analytics.
+4. Notice that Principal cannot edit marks or timetable slots (strict read-only executive oversight).
+
+### Minute 5: Institute Office Operations & Incomplete Session Follow-Up
+1. Sign in as Institute Office (`demo.office@example.test`).
+2. Navigate to `/#/office`. Inspect operational widgets: Total Registered Students, Active Classrooms/Labs, and Overdue Attendance Submissions.
+3. Navigate to `/#/office/incomplete` (Incomplete Attendance Follow-Up):
+   - Notice overdue unfinalized sessions flagged with red tags (e.g. 2 days overdue in MECH, 1 day overdue in CSE).
+   - Click **"Send Reminder"** on an overdue session.
+   - Observe instant confirmation: *"Official compliance reminder sent to faculty. Audit event logged."*
+4. Navigate to `/#/office/students` (Central Student Directory):
+   - Search by roll number, name, or full official PRN (e.g. `PRN2023001001`).
+5. Navigate to `/#/office/space` (Campus Space Allocation):
+   - Inspect classroom and laboratory room occupancy by day of week.
+6. Navigate to `/#/office/register` to generate official university attendance registers.
+
+*For full evaluation details, see the [Comprehensive Quick Demo Guide](docs/user-guides/QUICK_DEMO_GUIDE.md) and [Demo Environment Guide](docs/user-guides/DEMO_ENVIRONMENT_GUIDE.md).*
+
+---
+
+## 8. Automated Testing & Verification
 
 The repository maintains an automated test pyramid with 100% passing status across all tiers:
 
@@ -200,7 +363,7 @@ npx playwright test
 
 ---
 
-## 8. Master Documentation Sitemap
+## 9. Master Documentation Sitemap
 
 The documentation package is organized into canonical industry-standard engineering suites:
 
@@ -278,7 +441,7 @@ docs/
 
 ---
 
-## 9. Staging Readiness & External Dependency Notice
+## 10. Staging Readiness & External Dependency Notice
 
 > [!IMPORTANT]
 > **Staging Deployment Status**: `BLOCKED — EXTERNAL DEPENDENCY`
@@ -286,7 +449,7 @@ docs/
 
 ---
 
-## 10. Contributing & Governance
+## 11. Contributing & Governance
 
 Contributions to the Attendance Management System are strictly governed by the 5-step Shotgun Impact Protocol and Conventional Commits. Review [CONTRIBUTING.md](CONTRIBUTING.md) and the [Developer Guide](docs/developer-guide/CODEBASE_GUIDE.md) prior to submitting pull requests.
 
@@ -294,6 +457,6 @@ For security disclosures, please consult [SECURITY.md](SECURITY.md).
 
 ---
 
-## 11. Institutional License
+## 12. Institutional License
 
 The College Attendance Management System is licensed under the [MIT Institutional License](LICENSE) for Government College of Engineering (GCOE), Kolhapur.

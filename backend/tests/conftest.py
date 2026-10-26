@@ -90,6 +90,44 @@ def auth_client_admin(admin_token):
     return client
 
 @pytest.fixture
+def principal_user(db):
+    return User.objects.create_user(
+        email="principal.test@college.edu",
+        full_name="Principal User",
+        role="PRINCIPAL",
+        is_staff=False
+    )
+
+@pytest.fixture
+def office_user(db):
+    return User.objects.create_user(
+        email="office.test@college.edu",
+        full_name="Office User",
+        role="INSTITUTE_OFFICE",
+        is_staff=False
+    )
+
+@pytest.fixture
+def principal_token(principal_user):
+    return UserToken.generate(principal_user)
+
+@pytest.fixture
+def office_token(office_user):
+    return UserToken.generate(office_user)
+
+@pytest.fixture
+def auth_client_principal(principal_token):
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {principal_token.key}")
+    return client
+
+@pytest.fixture
+def auth_client_office(office_token):
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {office_token.key}")
+    return client
+
+@pytest.fixture
 def academic_setup(db, department):
     prog = Program.objects.create(department=department, name="B.Tech IT", code="BTECH-IT")
     ay = AcademicYear.objects.create(name="2026-2027", start_date=date(2026, 7, 1), end_date=date(2027, 5, 31), is_current=True)

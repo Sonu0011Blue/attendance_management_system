@@ -45,6 +45,15 @@ if not DEBUG:
             "Production Security Violation (PROD-ENV-01): DEV_STATIC_OTP cannot be configured when DEBUG=False."
         )
 
+    if str(os.getenv('DEV_MFA_TESTING', '')).lower() in ('true', '1', 'yes'):
+        raise ValueError(
+            "Production Security Violation (PROD-ENV-01): DEV_MFA_TESTING cannot be enabled when DEBUG=False."
+        )
+
+# Authenticator MFA & Cryptographic Key Settings
+MFA_ENCRYPTION_KEY = os.getenv('MFA_ENCRYPTION_KEY')
+DEV_MFA_TESTING = (str(os.getenv('DEV_MFA_TESTING', '')).lower() in ('true', '1', 'yes')) and DEBUG
+
 
 # Custom User Model
 AUTH_USER_MODEL = 'accounts.User'
