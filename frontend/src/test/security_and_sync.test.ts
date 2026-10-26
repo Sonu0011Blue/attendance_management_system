@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { authApi, clearAuth, getStoredUser } from '../lib/api';
 import { executeSyncOperation } from '../store/slices/syncSlice';
+import { readRole } from '../store/slices/authSlice';
 import type { PendingAttendanceOperation } from '../lib/offlineStorage';
 import * as offlineStorage from '../lib/offlineStorage';
 
@@ -303,5 +304,66 @@ describe('SEC-01-FE & SYNC-01-FE Security and Synchronization Resilience', () =>
     const allQueue = await offlineStorage.getAllPendingOperations();
     expect(allQueue).toHaveLength(2);
     expect(allQueue.find((o) => o.operationId === 'op-user-a-uuid-1111')).toBeDefined();
+  });
+
+  it('SEC-ROLE-01: readRole strictly derives role from verified getCurrentUser() and rejects tampered localStorage ams.role', () => {
+    // 1. No authenticated user, but attacker placed 'admin' in ams.role
+    localStorage.setItem('ams.role', 'admin');
+    expect(readRole(true)).toBeNull();
+    expect(readRole(false)).toBeNull();
+
+    // 2. Authenticated user with FACULTY role
+    localStorage.setItem(
+      'ams.auth.user',
+      JSON.stringify({
+        id: 1,
+        email: 'faculty@college.edu',
+        full_name: 'Prof. Faculty',
+        role: 'FACULTY',
+        is_active: true,
+      })
+    );
+    // Even if ams.role was 'admin', readRole must derive from verified user object
+    expect(readRole(true)).toBe('faculty');
+    expect(readRole(false)).toBe('faculty');
+
+    // 3. Authenticated user with HOD role
+    localStorage.setItem(
+      'ams.auth.user',
+      JSON.stringify({
+        id: 2,
+        email: 'hod@college.edu',
+        full_name: 'Dr. HOD',
+        role: 'HOD',
+        is_active: true,
+      })
+    );
+    expect(readRole(false)).toBe('hod');
+
+    // 4. Authenticated user with ADMIN role
+    localStorage.setItem(
+      'ams.auth.user',
+      JSON.stringify({
+        id: 3,
+        email: 'admin@college.edu',
+        full_name: 'Admin User',
+        role: 'ADMIN',
+        is_active: true,
+      })
+    );
+    expect(readRole(false)).toBe('admin');
+
+    // 5. Invalid role in user object defaults safely to null
+    localStorage.setItem(
+      'ams.auth.user',
+      JSON.stringify({
+        id: 99,
+        email: 'malicious@test.com',
+        full_name: 'Attacker',
+        role: 'SUPERUSER_ESCALATED',
+        is_active: true,
+      })
+    );
+    expect(readRole(false)).toBeNull();
   });
 });

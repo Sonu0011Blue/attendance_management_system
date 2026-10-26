@@ -9,7 +9,7 @@ from .serializers import (
     SubmitAttendanceSerializer, AttendanceRecordDetailSerializer,
     AttendanceCalculationSerializer
 )
-from .services import record_roster_attendance, calculate_student_attendance
+from .services import record_roster_attendance, calculate_student_attendance, initialize_session_attendance
 
 class SessionRosterView(APIView):
     """
@@ -52,6 +52,7 @@ class SessionRosterView(APIView):
             r.student_id: r
             for r in AttendanceRecord.objects.filter(session=session)
         }
+        is_new_session = len(existing_records) == 0 and state.status == 'DRAFT'
 
         roster = []
         for s in students:
@@ -63,7 +64,7 @@ class SessionRosterView(APIView):
                 'classroom_display': s.classroom_display,
                 'last_4_prn': s.last_4_prn,
                 'full_name': s.full_name,
-                'status': rec.status if rec else ('PRESENT' if state.mode == 'MODE_1_ALL_PRESENT' else 'ABSENT'),
+                'status': rec.status if rec else ('PRESENT' if (is_new_session or state.mode == 'MODE_1_ALL_PRESENT') else 'ABSENT'),
                 'is_recorded': rec is not None
             })
 
@@ -90,11 +91,37 @@ class SessionRosterView(APIView):
                 'status': session.status,
                 'state': state.status,
                 'mode': state.mode,
+                'is_new': is_new_session,
+                'recorded_count': len(existing_records),
+                'enrolled_count': len(roster),
                 'topic': topic_data
             },
             'total_students': len(roster),
             'roster': roster
         })
+
+class InitializeSessionAttendanceView(APIView):
+    """
+    Idempotently initializes default PRESENT attendance records for all enrolled students in a new session.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(responses={200: dict, 400: dict, 403: dict, 404: dict})
+    def post(self, request, session_id):
+        try:
+            session = LectureSession.objects.select_related('division', 'faculty').get(id=session_id)
+        except LectureSession.DoesNotExist:
+            return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Lecture session not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.user.role == 'FACULTY' and session.faculty != request.user:
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to initialize attendance for this session.'}}, status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            mode = request.data.get('mode', 'MODE_1_ALL_PRESENT') if isinstance(request.data, dict) else 'MODE_1_ALL_PRESENT'
+            res = initialize_session_attendance(session=session, user=request.user, mode=mode)
+            return Response({'success': True, 'data': res}, status=status.HTTP_200_OK)
+        except ValueError as e:
+            return Response({'success': False, 'error': {'code': 'INITIALIZATION_FAILED', 'message': str(e)}}, status=status.HTTP_400_BAD_REQUEST)
 
 class SubmitSessionAttendanceView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -135,6 +162,16 @@ class SubmitSessionAttendanceView(APIView):
                 finalize=data.get('finalize', False),
                 client_ip=client_ip
             )
+            if not res.get('success'):
+                return Response({
+                    'success': False,
+                    'error': {
+                        'code': res.get('code', 'INCOMPLETE_RECORDS'),
+                        'message': res.get('message', f"Cannot finalize session: {res.get('unmarked_count', 0)} student(s) remain unmarked. Mark each student Present or Absent before submitting."),
+                        'unmarked_count': res.get('unmarked_count', 0),
+                        'recorded_count': res.get('recorded_count', 0)
+                    }
+                }, status=status.HTTP_400_BAD_REQUEST)
             return Response(res, status=status.HTTP_200_OK)
         except ValueError as ve:
             return Response({

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, Check, CheckCircle2, Clock, FileQuestion, HelpCircle, Lock, Search, X } from 'lucide-react';
 import { cn } from '../lib/format';
@@ -340,43 +341,66 @@ export function Dialog({
   open, onClose, title, children, footer, wide,
 }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current();
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    setTimeout(() => (panel.current?.querySelector<HTMLElement>('input, textarea, select') ?? panel.current)?.focus(), 0);
+    const timer = setTimeout(() => {
+      if (panel.current && !panel.current.contains(document.activeElement)) {
+        (panel.current.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled])') ?? panel.current)?.focus();
+      }
+    }, 0);
     return () => {
+      clearTimeout(timer);
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/60 backdrop-blur-xs sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+
+  const node = (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
       <div
         ref={panel}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         className={cn(
-          'flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-overlay outline-none sm:rounded-xl border border-line',
-          wide ? 'sm:max-w-2xl' : 'sm:max-w-lg',
+          'flex max-h-[90vh] w-full flex-col rounded-2xl bg-white shadow-2xl outline-none border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150',
+          wide ? 'max-w-2xl' : 'max-w-lg',
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4.5">
-          <h2 className="text-lg font-bold text-ink-900">{title}</h2>
-          <button type="button" onClick={onClose} className="-mr-1.5 rounded-lg p-1.5 text-ink-400 hover:bg-surface hover:text-ink-700 transition-colors" aria-label="Close dialog">
+        <div className="flex items-center justify-between gap-4 border-b border-slate-200/90 px-6 py-4.5 bg-slate-50/90 shrink-0">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="-mr-1.5 rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition-colors"
+            aria-label="Close dialog"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2.5 border-t border-line bg-surface-subtle/50 px-6 py-4 sm:rounded-b-xl">{footer}</div>}
+        <div className="overflow-y-auto px-6 py-5 flex-1 text-slate-800">{children}</div>
+        {footer && (
+          <div className="flex flex-wrap justify-end gap-2.5 border-t border-slate-200 bg-slate-50/70 px-6 py-3.5 shrink-0">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 }
 
 /** Alert banner (warning / offline / error / success). */

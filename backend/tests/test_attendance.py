@@ -197,6 +197,84 @@ def test_submit_attendance_persists_and_roster_reflects_marks(auth_client_facult
     assert s1['status'] == 'ABSENT'
 
 @pytest.mark.django_db
+def test_submit_attendance_api_blocks_finalization_with_unmarked_students(auth_client_faculty, test_session, academic_setup):
+    """
+    RULE-ATT-004 Conservative Finalization:
+    POST with finalize=True must be strictly rejected with HTTP 400 and INCOMPLETE_RECORDS
+    when enrolled students remain unmarked. Session status must not transition to CONDUCTED.
+    """
+    students = academic_setup['students']  # 4 students
+    payload = {
+        'mode': 'MODE_1_ALL_PRESENT',
+        'records': [
+            {'student_id': students[0].id, 'status': 'PRESENT'},
+            {'student_id': students[1].id, 'status': 'ABSENT'},
+        ],
+        'finalize': True,
+        'structured_topic': 'Incomplete Topic Coverage',
+    }
+    resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{test_session.id}/submit/', payload, format='json')
+    assert resp.status_code == 400
+    assert resp.data['success'] is False
+    assert resp.data['error']['code'] == 'INCOMPLETE_RECORDS'
+    assert resp.data['error']['unmarked_count'] == 2
+
+    # Verify session and state were not marked finalized/conducted
+    test_session.refresh_from_db()
+    assert test_session.status != 'CONDUCTED'
+    state = AttendanceSessionState.objects.get(session=test_session)
+    assert state.status == 'INCOMPLETE_RECORDS'
+
+@pytest.mark.django_db
+def test_submit_attendance_api_draft_save_allows_unmarked_students(auth_client_faculty, test_session, academic_setup):
+    """
+    Saving as draft (finalize=False) is explicitly permitted with unmarked students.
+    Returns HTTP 200, saves marks, and sets state to DRAFT without finalizing session.
+    """
+    students = academic_setup['students']
+    payload = {
+        'mode': 'MODE_1_ALL_PRESENT',
+        'records': [
+            {'student_id': students[0].id, 'status': 'PRESENT'},
+            {'student_id': students[1].id, 'status': 'ABSENT'},
+        ],
+        'finalize': False,
+        'structured_topic': 'Draft In-Progress Topic',
+    }
+    resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{test_session.id}/submit/', payload, format='json')
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    assert resp.data['state'] == 'DRAFT'
+    assert resp.data['unmarked_count'] == 2
+
+    test_session.refresh_from_db()
+    assert test_session.status != 'CONDUCTED'
+    state = AttendanceSessionState.objects.get(session=test_session)
+    assert state.status == 'DRAFT'
+
+@pytest.mark.django_db
+def test_submit_attendance_api_rejects_duplicate_student_id_in_payload(auth_client_faculty, test_session, academic_setup):
+    """
+    Submitting multiple records for the same student_id in a single payload must be rejected
+    with a VALIDATION_ERROR to prevent ambiguous or contradictory marks.
+    """
+    students = academic_setup['students']
+    payload = {
+        'mode': 'MODE_1_ALL_PRESENT',
+        'records': [
+            {'student_id': students[0].id, 'status': 'PRESENT'},
+            {'student_id': students[0].id, 'status': 'ABSENT'},
+        ],
+        'finalize': False,
+    }
+    resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{test_session.id}/submit/', payload, format='json')
+    assert resp.status_code == 400
+    assert resp.data['success'] is False
+    assert resp.data['error']['code'] == 'VALIDATION_ERROR'
+    assert 'Duplicate student ID' in resp.data['error']['message']
+
+
+@pytest.mark.django_db
 def test_submit_attendance_rejects_missing_or_non_positive_student_id(auth_client_faculty, test_session):
     """
     P0-01 Verification: Submitting non-positive or missing student IDs must be rejected
@@ -474,5 +552,119 @@ def test_historical_data_preservation_and_deletion_protection(academic_setup, fa
     assert sess.slot_id == slot.id
     assert sess.status == 'CONDUCTED'
     assert AttendanceRecord.objects.filter(session=sess).count() == 1
+
+@pytest.mark.django_db
+def test_initialize_session_attendance_sets_all_students_present(test_session, academic_setup, faculty_user):
+    """
+    Present by Default:
+    A new attendance session initializes all enrolled students as PRESENT.
+    Total enrolled count matches created records, with 0 unmarked and 0 absent.
+    """
+    from apps.attendance.services import initialize_session_attendance
+    students = academic_setup['students']  # 4 students
+
+    res = initialize_session_attendance(test_session, faculty_user)
+    assert res['success'] is True
+    assert res['total_enrolled'] == len(students)
+    assert res['initialized_count'] == len(students)
+    assert res['existing_count'] == 0
+    assert res['is_new'] is True
+
+    records = list(AttendanceRecord.objects.filter(session=test_session))
+    assert len(records) == 4
+    for r in records:
+        assert r.status == 'PRESENT'
+
+@pytest.mark.django_db
+def test_initialize_session_attendance_is_idempotent(test_session, academic_setup, faculty_user):
+    """
+    Idempotent initialization:
+    Calling initialize multiple times does NOT duplicate records or change existing counts.
+    """
+    from apps.attendance.services import initialize_session_attendance
+    students = academic_setup['students']
+
+    res1 = initialize_session_attendance(test_session, faculty_user)
+    assert res1['initialized_count'] == 4
+    assert AttendanceRecord.objects.filter(session=test_session).count() == 4
+
+    res2 = initialize_session_attendance(test_session, faculty_user)
+    assert res2['initialized_count'] == 0
+    assert res2['existing_count'] == 4
+    assert res2['is_new'] is False
+    assert AttendanceRecord.objects.filter(session=test_session).count() == 4
+
+@pytest.mark.django_db
+def test_initialize_session_preserves_existing_absent_draft_records(test_session, academic_setup, faculty_user):
+    """
+    Draft Preservation Invariant:
+    If a faculty member marked an enrolled student ABSENT and saved a draft,
+    re-initialization MUST NEVER overwrite the ABSENT mark back to PRESENT.
+    """
+    from apps.attendance.services import initialize_session_attendance, record_roster_attendance
+    students = academic_setup['students']
+
+    # Faculty previously marked student 0 as ABSENT and student 1 as PRESENT
+    record_roster_attendance(
+        session=test_session,
+        records_data=[
+            {'student_id': students[0].id, 'status': 'ABSENT'},
+            {'student_id': students[1].id, 'status': 'PRESENT'},
+        ],
+        user=faculty_user,
+        finalize=False
+    )
+
+    # Now initialize runs (e.g. populating remaining students)
+    res = initialize_session_attendance(test_session, faculty_user)
+    assert res['initialized_count'] == 2  # Only the remaining 2 unrecorded students
+    assert res['existing_count'] == 2
+
+    # Verify student 0 is STILL ABSENT!
+    r0 = AttendanceRecord.objects.get(session=test_session, student=students[0])
+    assert r0.status == 'ABSENT'
+    r1 = AttendanceRecord.objects.get(session=test_session, student=students[1])
+    assert r1.status == 'PRESENT'
+
+@pytest.mark.django_db
+def test_initialize_session_rejects_finalized_session(test_session, academic_setup, faculty_user):
+    """
+    Finalized Session Protection:
+    Attempting to reinitialize attendance on a finalized session must be strictly rejected.
+    """
+    from apps.attendance.services import initialize_session_attendance, record_roster_attendance
+    students = academic_setup['students']
+
+    # Finalize the session with all students marked
+    record_roster_attendance(
+        session=test_session,
+        records_data=[{'student_id': s.id, 'status': 'PRESENT'} for s in students],
+        user=faculty_user,
+        finalize=True
+    )
+
+    with pytest.raises(ValueError, match="already finalized"):
+        initialize_session_attendance(test_session, faculty_user)
+
+@pytest.mark.django_db
+def test_initialize_session_api_endpoint(auth_client_faculty, test_session, academic_setup):
+    """
+    POST /api/v1/attendance/sessions/{id}/initialize/ initializes enrolled students as PRESENT.
+    """
+    students = academic_setup['students']
+    resp = auth_client_faculty.post(f'/api/v1/attendance/sessions/{test_session.id}/initialize/')
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    assert resp.data['data']['total_enrolled'] == len(students)
+    assert resp.data['data']['initialized_count'] == len(students)
+
+    # GET roster returns is_new = False, recorded_count = 4, all 4 PRESENT
+    roster_resp = auth_client_faculty.get(f'/api/v1/attendance/sessions/{test_session.id}/roster/')
+    assert roster_resp.status_code == 200
+    assert roster_resp.data['session']['recorded_count'] == 4
+    for item in roster_resp.data['roster']:
+        assert item['status'] == 'PRESENT'
+        assert item['is_recorded'] is True
+
 
 

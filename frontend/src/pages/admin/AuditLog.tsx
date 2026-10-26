@@ -17,6 +17,8 @@ const ROLE_STYLE: Record<AuditRole, string> = {
   Faculty: 'border-outline-variant bg-surface-container-high text-on-surface font-bold',
   HOD: 'border-secondary/30 bg-secondary-container/20 text-on-surface font-bold',
   Admin: 'border-primary-container bg-primary-container text-on-primary font-bold',
+  Principal: 'border-blue-500/30 bg-blue-100 text-blue-900 font-bold',
+  'Institute Office': 'border-indigo-500/30 bg-indigo-100 text-indigo-900 font-bold',
   System: 'border-outline-variant bg-surface-container-low text-on-surface-variant font-medium',
 };
 

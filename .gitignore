@@ -51,6 +51,8 @@ pnpm-debug.log*
 out/
 dist/
 .parcel-cache/
+.vite/
+/stitch_gcoek_attendance_system_redesign.zip
 
 # Testing & Coverage
 .coverage

@@ -10,7 +10,7 @@ export interface ApiUser {
   id: number;
   email: string;
   full_name: string;
-  role: 'FACULTY' | 'HOD' | 'ADMIN';
+  role: 'FACULTY' | 'HOD' | 'ADMIN' | 'PRINCIPAL' | 'INSTITUTE_OFFICE';
   department: number | null;
   phone_number?: string;
   is_active: boolean;
@@ -121,11 +121,26 @@ export const authApi = {
     );
   },
 
+  async startAuthenticatorLogin(email: string, password: string) {
+    return apiRequest<{
+      success: boolean;
+      mfa_required?: boolean;
+      mfa_ticket?: string;
+      message?: string;
+    }>('/auth/authenticator/start/', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+    });
+  },
+
   async verifyOtp(email: string, otp: string) {
     const res = await apiRequest<{
       success: boolean;
-      token: string;
-      user: ApiUser;
+      mfa_required?: boolean;
+      mfa_ticket?: string;
+      message?: string;
+      token?: string;
+      user?: ApiUser;
     }>('/auth/otp/verify/', {
       method: 'POST',
       body: JSON.stringify({ email: email.trim().toLowerCase(), otp: otp.trim() }),
@@ -134,7 +149,7 @@ export const authApi = {
     if (res.ok) {
       // SEC-01: Session authentication is delivered purely via HttpOnly ams_token cookie.
       // Raw token is never persisted into localStorage to prevent XSS exfiltration.
-      if (res.data?.user) {
+      if (!res.data?.mfa_required && res.data?.user) {
         setStoredUser(res.data.user);
       }
     }
@@ -169,6 +184,80 @@ export const authApi = {
 };
 
 // ============================================================================
+// 1b. Authenticator MFA Endpoints (/api/v1/auth/mfa/) (RFC 6238 TOTP)
+// ============================================================================
+export const mfaApi = {
+  async getStatus() {
+    return apiRequest<{
+      success: boolean;
+      is_enabled: boolean;
+      has_pending: boolean;
+      recovery_codes_remaining: number;
+    }>('/auth/mfa/status/');
+  },
+
+  async startEnroll() {
+    return apiRequest<{
+      success: boolean;
+      secret: string;
+      provisioning_uri: string;
+      expires_in_seconds: number;
+    }>('/auth/mfa/enroll/start/', { method: 'POST' });
+  },
+
+  async confirmEnroll(code: string) {
+    return apiRequest<{
+      success: boolean;
+      message: string;
+      recovery_codes: string[];
+    }>('/auth/mfa/enroll/confirm/', {
+      method: 'POST',
+      body: JSON.stringify({ code: code.trim() }),
+    });
+  },
+
+  async cancelEnroll() {
+    return apiRequest<{ success: boolean; message: string }>('/auth/mfa/enroll/cancel/', {
+      method: 'POST',
+    });
+  },
+
+  async disable(params: { code?: string; recovery_code?: string }) {
+    return apiRequest<{ success: boolean; message: string }>('/auth/mfa/disable/', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
+  async verifyLogin(params: { mfa_ticket: string; code?: string; recovery_code?: string }) {
+    const res = await apiRequest<{
+      success: boolean;
+      token: string;
+      user: ApiUser;
+    }>('/auth/mfa/verify/', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+
+    if (res.ok && res.data?.user) {
+      setStoredUser(res.data.user);
+    }
+    return res;
+  },
+
+  async getDevCode(email: string) {
+    return apiRequest<{
+      success: boolean;
+      email: string;
+      code: string;
+    }>('/auth/mfa/dev-code/', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+  },
+};
+
+// ============================================================================
 // 2. Attendance & Roster Endpoints (/api/v1/attendance/)
 // ============================================================================
 export interface BackendRosterStudent {
@@ -198,6 +287,9 @@ export interface BackendSessionRosterResponse {
     status: 'SCHEDULED' | 'CONDUCTED' | 'CANCELLED';
     state: 'DRAFT' | 'FINALIZED' | 'INCOMPLETE_RECORDS';
     mode: 'MODE_1_ALL_PRESENT' | 'MODE_2_ALL_ABSENT';
+    is_new?: boolean;
+    recorded_count?: number;
+    enrolled_count?: number;
     topic: {
       structured_topic?: string;
       free_text_notes?: string;
@@ -218,6 +310,22 @@ export interface SubmitAttendancePayload {
 export const attendanceApi = {
   async getSessionRoster(sessionId: number | string) {
     return apiRequest<BackendSessionRosterResponse>(`/attendance/sessions/${sessionId}/roster/`);
+  },
+
+  async initializeSession(sessionId: number | string, mode: 'MODE_1_ALL_PRESENT' | 'MODE_2_ALL_ABSENT' = 'MODE_1_ALL_PRESENT') {
+    return apiRequest<{
+      success: boolean;
+      data?: {
+        session_id: number;
+        total_enrolled: number;
+        initialized_count: number;
+        existing_count: number;
+        is_new: boolean;
+      };
+    }>(`/attendance/sessions/${sessionId}/initialize/`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
   },
 
   async submitAttendance(sessionId: number | string, payload: SubmitAttendancePayload) {
@@ -593,6 +701,91 @@ export const reportsApi = {
     window.URL.revokeObjectURL(blobUrl);
     return true;
   },
+
+  async getInstitutionSummary() {
+    return apiRequest<{
+      success: boolean;
+      metrics: {
+        total_students: number;
+        overall_attendance_percentage: number;
+        total_defaulters: number;
+        total_departments: number;
+        total_faculty: number;
+        sessions_today: number;
+        conducted_today: number;
+        pending_today: number;
+        incomplete_past_sessions: number;
+      };
+      departments: Array<{
+        id: number;
+        name: string;
+        code: string;
+        total_students: number;
+        average_attendance: number;
+        defaulters_count: number;
+        faculty_count: number;
+        sessions_conducted: number;
+      }>;
+      defaulters: Array<{
+        student_id: number;
+        prn: string;
+        roll_number: string;
+        full_name: string;
+        department_id: number;
+        department_name: string;
+        department_code: string;
+        division_name: string;
+        attendance_pct: number;
+        total_conducted: number;
+        total_attended: number;
+        is_deficient: boolean;
+      }>;
+      recent_activity: Array<{
+        id: string;
+        action_type: string;
+        entity_name: string;
+        entity_id: string;
+        actor_name: string;
+        actor_role: string;
+        reason: string;
+        timestamp: string;
+      }>;
+    }>('/reports/institution-summary/');
+  },
+
+  async getIncompleteSessions() {
+    return apiRequest<{
+      success: boolean;
+      total_incomplete: number;
+      sessions: Array<{
+        id: number;
+        session_date: string;
+        start_time: string;
+        end_time: string;
+        subject_code: string;
+        subject_name: string;
+        division_name: string;
+        department_name: string;
+        department_code: string;
+        faculty_id: number | null;
+        faculty_name: string;
+        faculty_email: string;
+        room_name: string;
+        session_type: string;
+        days_overdue: number;
+        status: string;
+      }>;
+    }>('/reports/incomplete-sessions/');
+  },
+
+  async sendSessionReminder(sessionId: number) {
+    return apiRequest<{
+      success: boolean;
+      message: string;
+    }>(`/reports/incomplete-sessions/${sessionId}/remind/`, {
+      method: 'POST',
+    });
+  },
 };
 
 // ============================================================================
@@ -627,6 +820,14 @@ export const auditApi = {
 // 9. Academic Master Data Endpoints (/api/v1/academics/)
 // ============================================================================
 export const academicsApi = {
+  async getDepartments(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count: number;
+      results: Array<{ id: number; name: string; code: string }>;
+    }>(`/academics/departments/${qs ? `?${qs}` : ''}`);
+  },
+
   async getDivisions(params: Record<string, string> = {}) {
     const qs = new URLSearchParams(params).toString();
     return apiRequest<{

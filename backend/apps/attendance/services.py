@@ -90,10 +90,15 @@ def record_roster_attendance(
 
         # Record / upsert attendance marks
         marked_student_ids = set()
+        seen_payload_ids = set()
         for item in records_data:
             s_id = item.get('student_id')
             if not isinstance(s_id, int) or s_id <= 0:
                 raise ValueError(f"Invalid student ID: {s_id}. Must be an authoritative positive integer database ID.")
+
+            if s_id in seen_payload_ids:
+                raise ValueError(f"Duplicate student ID {s_id} detected in submission payload.")
+            seen_payload_ids.add(s_id)
 
             if s_id not in active_student_ids:
                 raise ValueError(
@@ -185,6 +190,73 @@ def record_roster_attendance(
         'total_marked': total_recorded,
         'unmarked_count': max(0, unmarked_count)
     }
+
+def initialize_session_attendance(
+    session: LectureSession,
+    user,
+    mode: str = 'MODE_1_ALL_PRESENT'
+) -> Dict[str, Any]:
+    """
+    Idempotently initializes default PRESENT attendance records for a new lecture session.
+
+    Invariants & Safety Rules:
+    1. If session is cancelled, rejects with ValueError.
+    2. If session is already finalized, rejects with ValueError for faculty.
+    3. Uses transaction.atomic and select_for_update to guard against concurrent initialization.
+    4. Idempotent: If records already exist for a student, they are strictly preserved (never overwriting an existing Absent or Present mark).
+    5. Only enrolls active students in the session's division (scoped to batch if laboratory/practical).
+    6. Returns statistics: total_enrolled, initialized_count, existing_count.
+    """
+    if session.is_cancelled:
+        raise ValueError("Cannot initialize attendance for a cancelled lecture session.")
+
+    state, _ = AttendanceSessionState.objects.get_or_create(session=session)
+    if state.status == 'FINALIZED' and getattr(user, 'role', '') == 'FACULTY':
+        raise ValueError("Session is already finalized. Cannot reinitialize finalized attendance.")
+
+    students_qs = Student.objects.filter(division=session.division, status='ACTIVE')
+    if getattr(session, 'batch', None) and session.batch.strip():
+        students_qs = students_qs.filter(batch=session.batch.strip())
+    active_students = list(students_qs.order_by('roll_number'))
+
+    with transaction.atomic():
+        state = AttendanceSessionState.objects.select_for_update().get(id=state.id)
+        if state.status == 'FINALIZED' and getattr(user, 'role', '') == 'FACULTY':
+            raise ValueError("Session is already finalized. Cannot reinitialize finalized attendance.")
+
+        existing_records = {
+            r.student_id: r
+            for r in AttendanceRecord.objects.select_for_update().filter(session=session)
+        }
+
+        created_count = 0
+        new_records = []
+        for s in active_students:
+            if s.id not in existing_records:
+                new_records.append(
+                    AttendanceRecord(
+                        session=session,
+                        student=s,
+                        status='PRESENT',
+                        marked_by=user
+                    )
+                )
+                created_count += 1
+
+        if new_records:
+            AttendanceRecord.objects.bulk_create(new_records)
+
+        state.mode = mode
+        state.save(update_fields=['mode', 'updated_at'])
+
+        return {
+            'success': True,
+            'session_id': session.id,
+            'total_enrolled': len(active_students),
+            'initialized_count': created_count,
+            'existing_count': len(existing_records),
+            'is_new': len(existing_records) == 0,
+        }
 
 def calculate_student_attendance(student: Student, subject_id: Optional[int] = None, use_cache: bool = True) -> Dict[str, Any]:
     """

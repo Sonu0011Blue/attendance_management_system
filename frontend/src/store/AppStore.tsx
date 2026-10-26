@@ -23,12 +23,13 @@ import { executeSyncOperation } from './slices/syncSlice';
  * Ensures attendance marks survive tab closures, page reloads, and network drops.
  */
 
-// Gating of mock data: In production mode, prevent fabricated seeds from impersonating live institutional records
-const IS_DEV = import.meta.env.DEV;
+// Gating of mock data: In production and standard development, the app connects to the live backend.
+// Seed fixtures are only permitted in automated unit test environments (vitest) or when explicitly enabled via configuration.
+const IS_TEST = typeof process !== 'undefined' && (process.env?.NODE_ENV === 'test' || import.meta.env?.MODE === 'test');
 export const ALLOW_DEMO_SEED = Boolean(
+  IS_TEST ||
   import.meta.env.VITE_ENABLE_DEMO_FIXTURES === 'true' ||
-  (typeof window !== 'undefined' && localStorage.getItem('ams.enable_fixtures') === 'true') ||
-  IS_DEV
+  (typeof window !== 'undefined' && localStorage.getItem('ams.enable_fixtures') === 'true')
 );
 
 /** Today's date (prototype clock) with the real time of day, for new audit stamps. */
@@ -226,10 +227,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return Array.from(map.values());
         });
 
+        const isGenuinelyNew = Boolean(
+          serverSession.is_new ?? (roster.every((r) => !r.is_recorded) && (serverSession.state === 'DRAFT' || !serverSession.state))
+        );
         const initialMarks: Record<string, Mark> = {};
         roster.forEach((r) => {
+          const prn = r.prn || `STU${r.student_id}`;
           if (r.is_recorded) {
-            initialMarks[r.prn || `STU${r.student_id}`] = r.status === 'PRESENT' ? 'present' : 'absent';
+            initialMarks[prn] = r.status === 'PRESENT' ? 'present' : 'absent';
+          } else if (isGenuinelyNew) {
+            // Present by default for a genuinely new session
+            initialMarks[prn] = 'present';
           }
         });
 
@@ -237,11 +245,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const sid = String(sessionId);
           const existing = prev.find((s) => s.id === sid);
           if (existing) {
+            const hasExistingLocalMarks = existing.marks && Object.keys(existing.marks).length > 0;
+            const mergedMarks = hasExistingLocalMarks
+              ? { ...initialMarks, ...existing.marks }
+              : initialMarks;
+
             return prev.map((s) =>
               s.id === sid
                 ? {
                     ...s,
-                    marks: { ...initialMarks, ...s.marks },
+                    marks: mergedMarks,
                     mode: serverSession.mode === 'MODE_2_ALL_ABSENT' ? 'mode2' : 'mode1',
                     topic: serverSession.topic?.structured_topic || s.topic,
                     record: (serverSession.state === 'FINALIZED' ? 'finalized' : serverSession.state === 'INCOMPLETE_RECORDS' ? 'incomplete' : 'draft') as any,
@@ -351,9 +364,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (role) {
       refreshSessions().catch(() => {});
+      refreshSlots().catch(() => {});
       if (role === 'admin' || role === 'hod') {
         refreshStudents().catch(() => {});
-        refreshSlots().catch(() => {});
       }
     }
   }, [role, refreshSessions, refreshStudents, refreshSlots]);
@@ -466,7 +479,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const s = sessions.find((x) => x.id === id)!;
     const roster = students.filter((st) => st.classKey === s.classKey && st.status === 'Active' && (!s.batch || st.batch === s.batch));
     const unmarked = roster.filter((st) => (marks[st.prn] ?? 'unmarked') === 'unmarked').length;
-    const record = unmarked > 0 ? 'incomplete' : 'reviewed';
+    if (unmarked > 0) {
+      throw new Error(`Cannot finalize attendance: ${unmarked} student(s) remain unmarked. Mark each student Present or Absent before final submission.`);
+    }
+    const record = 'reviewed';
 
     const serverRecords = roster
       .filter((st) => marks[st.prn] === 'present' || marks[st.prn] === 'absent')
@@ -525,7 +541,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       draftSavedAt: stamp(),
     }));
 
-    log('Attendance submitted', sessionLabel(s), recordLabel(s.record), record === 'incomplete' ? `Incomplete Records (${unmarked} unmarked)` : `Reviewed (${roster.length - unmarked} marked)`);
+    log('Attendance submitted', sessionLabel(s), recordLabel(s.record), `Reviewed (${roster.length} marked)`);
 
     // 3. If online, attempt immediate background sync
     if (!offline) {

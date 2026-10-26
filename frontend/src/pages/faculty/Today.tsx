@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   Clock,
@@ -11,12 +10,11 @@ import {
   Users,
 } from 'lucide-react';
 import type { LectureSession } from '../../types';
-import { CLASSES, COLLEGE, PERIODS, ROLE_USER, TODAY } from '../../data/catalog';
+import { CLASSES, PERIODS, ROLE_USER, TODAY, PROTOTYPE_DATE } from '../../data/catalog';
 import { rosterFor } from '../../data/sessions';
 import { markCounts, subjectName, useApp } from '../../store/AppStore';
 import { Page } from '../../components/Shell';
 import {
-  Banner,
   Button,
   ButtonLink,
   Dialog,
@@ -44,8 +42,12 @@ export default function Today() {
     refreshSessions().catch(() => {});
   }, [refreshSessions]);
 
+  const effectiveDate = sessions.some((s) => s.date === TODAY)
+    ? TODAY
+    : (sessions.some((s) => s.date === PROTOTYPE_DATE) ? PROTOTYPE_DATE : TODAY);
+
   const today = sessions
-    .filter((s) => s.date === TODAY && (s.facultyId === facultyId || s.facultyId === 'f-patil' || !currentUser))
+    .filter((s) => s.date === effectiveDate && (s.facultyId === facultyId || s.facultyId === 'f-patil' || !currentUser))
     .sort((a, b) => a.period - b.period);
 
   const cancelled = today.filter((s) => s.status === 'cancelled').length;
@@ -74,195 +76,150 @@ export default function Today() {
   };
 
   return (
-    <Page className="pb-space-xl">
-      <div className="flex flex-col gap-space-lg w-full max-w-[1520px] mx-auto">
-        {/* Top Context & Header Banner (Stitch Academic Sovereign) */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-sm border border-outline-variant">
-          <div className="flex flex-col gap-space-xs">
-            <div className="flex items-center gap-space-sm flex-wrap">
-              <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold">
-                Faculty Workspace
-              </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-outline-variant" />
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
-                AY 2024–25 (Even Semester)
-              </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-outline-variant" />
-              <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-secondary bg-surface-container-low px-space-xs py-0.5 rounded font-semibold border border-outline-variant">
-                <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-                Real-Time Sync Active
-              </span>
-            </div>
-            <h1 className="font-display-lg text-display-lg text-on-surface tracking-tight">
-              Today's Roster &amp; Teaching Ledger
+    <Page className="pb-12">
+      <div className="flex flex-col gap-6 w-full max-w-[1520px] mx-auto">
+        {/* Top Context & Clean Institutional Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
+          <div className="flex flex-col gap-1 min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              Today's Schedule &amp; Attendance
             </h1>
-            <p className="font-body-md text-body-md text-on-surface-variant">
-              {fmtLongDate(TODAY)} • {today.length - cancelled} lectures today{cancelled > 0 ? ` (${cancelled} cancelled)` : ''} • {COLLEGE.name} • Instructor: {facultyName}
+            <p className="text-sm text-slate-500 font-medium">
+              {fmtLongDate(effectiveDate)} • {today.length - cancelled} lectures today{cancelled > 0 ? ` (${cancelled} cancelled)` : ''} • Instructor: {facultyName}
             </p>
           </div>
 
-          <div className="flex items-center gap-space-sm self-start md:self-auto">
+          <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
             <ButtonLink
               to="/faculty/history"
               variant="secondary"
-              className="bg-surface-container-low text-on-surface hover:bg-surface-container font-label-md text-label-md border border-outline-variant shadow-sm"
+              className="bg-white text-slate-700 hover:bg-slate-50 border border-slate-200 shadow-xs text-sm font-medium px-3.5 py-2 rounded-lg"
             >
               Archived Sessions
             </ButtonLink>
             <ButtonLink
               to="/faculty/timetable"
               variant="navy"
-              className="bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md shadow-sm"
+              className="bg-slate-900 text-white hover:bg-slate-800 shadow-xs text-sm font-semibold px-4 py-2 rounded-lg"
             >
               View Full Timetable
             </ButtonLink>
           </div>
         </div>
 
-        {/* Global Warnings & Offline Banner */}
+        {/* Actionable Alerts & Offline Banner */}
         {(incomplete > 0 || pendingSync > 0) && (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {incomplete > 0 && (
-              <Banner
-                tone="amber"
-                icon={<AlertTriangle className="h-5 w-5" />}
-                action={
-                  <Link to="/faculty/history?filter=incomplete" className="font-semibold underline underline-offset-2 hover:text-ink-900">
-                    Review incomplete
-                  </Link>
-                }
-              >
-                <span className="font-bold">{incomplete} lecture(s) have incomplete records</span>
-                <span className="hidden sm:inline"> — Submissions with unmarked students require resolution.</span>
-              </Banner>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:px-4 rounded-xl border border-amber-300 bg-amber-50/90 text-amber-900 text-sm shadow-xs">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>
+                    <strong className="font-semibold">{incomplete} lecture(s) require completion:</strong> Submissions with unmarked student records must be finalized.
+                  </span>
+                </div>
+                <Link
+                  to="/faculty/history?filter=incomplete"
+                  className="font-semibold text-amber-800 hover:text-amber-950 underline underline-offset-2 shrink-0 self-end sm:self-auto text-xs sm:text-sm"
+                >
+                  Review Incomplete ({incomplete})
+                </Link>
+              </div>
             )}
             {pendingSync > 0 && (
-              <Banner
-                tone="amber"
-                icon={<CloudOff className="h-5 w-5" />}
-                action={
-                  <Button size="sm" onClick={retry} disabled={syncing}>
-                    {syncing ? 'Syncing…' : 'Sync Now'}
-                  </Button>
-                }
-              >
-                <span className="font-bold">Offline Queue Active</span> — {pendingSync} session{pendingSync > 1 ? 's' : ''} stored locally waiting to sync with the server.
-              </Banner>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:px-4 rounded-xl border border-blue-200 bg-blue-50/90 text-blue-900 text-sm shadow-xs">
+                <div className="flex items-center gap-2.5">
+                  <CloudOff className="h-4 w-4 text-blue-600 shrink-0" />
+                  <span>
+                    <strong className="font-semibold">Offline Queue Active:</strong> {pendingSync} session draft{pendingSync > 1 ? 's are' : ' is'} stored locally on this device.
+                  </span>
+                </div>
+                <Button size="sm" onClick={retry} disabled={syncing} variant="secondary" className="shrink-0 self-end sm:self-auto bg-white border border-blue-200 text-blue-800 hover:bg-blue-100">
+                  {syncing ? 'Syncing…' : 'Sync Now'}
+                </Button>
+              </div>
             )}
           </div>
         )}
 
-        {/* 4 Bento Metric Cards (Stitch Academic Sovereign) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md">
+        {/* 4 Summary Metric Cards (Calm & Balanced) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Card 1: Conducted Lectures */}
-          <div className="flex flex-col gap-space-xs bg-surface-container-lowest p-space-lg rounded-xl shadow-sm border border-outline-variant">
-            <div className="flex items-center justify-between text-on-surface-variant">
-              <span className="font-label-sm text-label-sm uppercase tracking-wider font-semibold">Conducted Lectures</span>
-              <CheckCircle2 className="h-5 w-5 text-secondary" />
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Conducted Today</span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             </div>
-            <div className="flex items-baseline gap-space-sm mt-1">
-              <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface">{conducted}</span>
-              <span className="font-label-md text-label-md text-on-surface-variant">/ {today.length - cancelled} Today</span>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{conducted}</span>
+              <span className="text-xs text-slate-400 font-medium">/ {today.length - cancelled} scheduled</span>
             </div>
-            <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden mt-2">
-              <div
-                className="bg-secondary h-full rounded-full transition-all"
-                style={{ width: `${today.length - cancelled > 0 ? (conducted / (today.length - cancelled)) * 100 : 0}%` }}
-              />
+            <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+              <span>{conducted === today.length - cancelled && today.length > 0 ? '100% completed' : `${pendingAttendance} pending marking`}</span>
             </div>
-            <span className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-              {conducted === today.length - cancelled ? '100% completed today' : `${pendingAttendance} session(s) pending`}
-            </span>
           </div>
 
           {/* Card 2: Today's Schedule */}
-          <div className="flex flex-col gap-space-xs bg-surface-container-lowest p-space-lg rounded-xl shadow-sm border border-outline-variant">
-            <div className="flex items-center justify-between text-on-surface-variant">
-              <span className="font-label-sm text-label-sm uppercase tracking-wider font-semibold">Today's Schedule</span>
-              <Clock className="h-5 w-5 text-secondary" />
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Allocated Slots</span>
+              <Clock className="h-4 w-4 text-slate-400" />
             </div>
-            <div className="flex items-baseline gap-space-sm mt-1">
-              <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface">{today.length}</span>
-              <span className="font-label-md text-label-md text-on-surface-variant">Slots Allocated</span>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{today.length}</span>
+              <span className="text-xs text-slate-400 font-medium">slots total</span>
             </div>
-            <div className="flex items-center gap-space-xs mt-2 flex-wrap">
-              <span className="px-space-xs py-0.5 rounded bg-surface-container font-label-sm text-label-sm text-on-surface">
-                {conducted} Marked
-              </span>
-              <span className="px-space-xs py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold">
-                {pendingAttendance} Active
-              </span>
-              {cancelled > 0 && (
-                <span className="px-space-xs py-0.5 rounded bg-error-container text-on-error-container font-label-sm text-label-sm font-bold">
-                  {cancelled} Cancelled
-                </span>
-              )}
+            <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+              <span>{activeSession ? `Next: Period ${activeSession.period + 1}` : 'No upcoming slots'}</span>
+              {cancelled > 0 && <span className="text-rose-600 font-medium">{cancelled} cancelled</span>}
             </div>
-            <span className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-              {activeSession ? `Next: Period ${activeSession.period + 1}` : 'No remaining slots'}
-            </span>
           </div>
 
           {/* Card 3: Local Unsaved Drafts */}
-          <div className="flex flex-col gap-space-xs bg-surface-container-lowest p-space-lg rounded-xl shadow-sm border border-outline-variant">
-            <div className="flex items-center justify-between text-on-surface-variant">
-              <span className="font-label-sm text-label-sm uppercase tracking-wider font-semibold">Local Unsaved Drafts</span>
-              <AlertCircle className={cn('h-5 w-5', pendingSync > 0 ? 'text-error' : 'text-outline')} />
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Offline Queue</span>
+              <CloudOff className={cn('h-4 w-4', pendingSync > 0 ? 'text-amber-500' : 'text-slate-400')} />
             </div>
-            <div className="flex items-baseline gap-space-sm mt-1">
-              <span className={cn('font-tabular-metric-lg text-tabular-metric-lg font-bold', pendingSync > 0 ? 'text-error' : 'text-on-surface')}>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className={cn('text-2xl font-bold tabular-nums', pendingSync > 0 ? 'text-amber-700' : 'text-slate-900')}>
                 {pendingSync}
               </span>
-              <span className="font-label-md text-label-md text-on-surface-variant font-medium">Pending Push</span>
+              <span className="text-xs text-slate-400 font-medium">unsaved draft{pendingSync === 1 ? '' : 's'}</span>
             </div>
-            <div className="flex items-center gap-space-xs mt-2">
-              {pendingSync > 0 ? (
-                <>
-                  <span className="w-2 h-2 rounded-full bg-error animate-ping" />
-                  <span className="font-body-sm text-body-sm text-error font-medium">Durable offline draft stored</span>
-                </>
-              ) : (
-                <span className="font-body-sm text-body-sm text-on-surface-variant">IndexedDB buffer synchronized</span>
-              )}
+            <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+              <span>{pendingSync > 0 ? 'Stored locally in IndexedDB' : 'Synchronized with server'}</span>
             </div>
-            <span className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-              Automatic sync on reconnect
-            </span>
           </div>
 
-          {/* Card 4: Incomplete Rosters */}
-          <div className="flex flex-col gap-space-xs bg-surface-container-lowest p-space-lg rounded-xl shadow-sm border border-outline-variant">
-            <div className="flex items-center justify-between text-on-surface-variant">
-              <span className="font-label-sm text-label-sm uppercase tracking-wider font-semibold">Audit Status</span>
-              <Users className="h-5 w-5 text-secondary" />
+          {/* Card 4: Compliance Status */}
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Compliance Audit</span>
+              <Users className="h-4 w-4 text-slate-400" />
             </div>
-            <div className="flex items-baseline gap-space-sm mt-1">
-              <span className={cn('font-tabular-metric-lg text-tabular-metric-lg font-bold', incomplete > 0 ? 'text-error' : 'text-on-surface')}>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className={cn('text-2xl font-bold tabular-nums', incomplete > 0 ? 'text-rose-600' : 'text-slate-900')}>
                 {incomplete}
               </span>
-              <span className="font-label-md text-label-md text-on-surface-variant">Incomplete Records</span>
+              <span className="text-xs text-slate-400 font-medium">incomplete record{incomplete === 1 ? '' : 's'}</span>
             </div>
-            <div className="flex items-center gap-1.5 mt-2">
-              <span className="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container-low text-on-surface font-semibold border border-outline-variant">
-                75% Minimum Attendance Threshold
-              </span>
+            <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+              <span>75.0% Statutory Threshold</span>
             </div>
-            <span className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-              RULE-ATT-001 Enforcement
-            </span>
           </div>
         </div>
 
-        {/* Featured Spotlight: Active / Next Lecture Card */}
+        {/* Featured Spotlight: Immediate Next Lecture Card */}
         {activeSession && (
-          <div className="flex flex-col gap-space-xs">
+          <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold tracking-tight">
-                Current / Immediate Next Session
+              <h2 className="text-base font-bold text-slate-900 tracking-tight">
+                Current &amp; Immediate Next Lecture
               </h2>
               {activeSession.record !== 'finalized' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-2.5 py-0.5 font-label-sm text-label-sm font-bold text-on-secondary-container">
-                  <span className="h-2 w-2 rounded-full bg-secondary animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-pulse" />
                   Action Required
                 </span>
               )}
@@ -273,25 +230,20 @@ export default function Today() {
         )}
 
         {/* Today's Full Schedule Stack */}
-        <div className="flex flex-col gap-space-md">
+        <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-space-sm">
-              <h2 className="font-headline-md text-headline-md text-on-surface tracking-tight font-bold">
-                Today's Schedule &amp; Real-Time Classroom Roster Action
-              </h2>
-            </div>
-            <span className="hidden sm:inline-block font-label-sm text-label-sm uppercase tracking-wider text-outline">
-              Zone: Academic Core
-            </span>
+            <h2 className="text-base font-bold text-slate-900 tracking-tight">
+              Scheduled Lectures for Today ({today.length})
+            </h2>
           </div>
 
-          <div className="flex flex-col gap-space-md">
+          <div className="flex flex-col gap-3">
             {today.map((s) => (
               <LectureRowCard key={s.id} session={s} />
             ))}
             {today.length === 0 && (
-              <div className="bg-surface-container-lowest p-8 rounded-xl text-center text-on-surface-variant border border-outline-variant">
-                No lectures scheduled for today. Enjoy your day!
+              <div className="bg-white p-8 rounded-xl text-center text-slate-500 border border-slate-200 shadow-xs">
+                No lectures scheduled for today.
               </div>
             )}
           </div>
@@ -313,18 +265,18 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
   const period = PERIODS[s.period];
 
   return (
-    <div className="relative overflow-hidden rounded-xl bg-surface-container-lowest border-2 border-secondary/40 p-space-lg shadow-raised">
+    <div className="relative overflow-hidden rounded-xl bg-white border border-slate-200/90 shadow-sm p-5 sm:p-6 transition-all hover:border-slate-300">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="rounded-md bg-primary-container text-on-primary px-2.5 py-1 text-xs font-bold uppercase tracking-wider">
+            <span className="rounded-md bg-slate-900 text-white px-2.5 py-1 text-xs font-bold uppercase tracking-wider">
               Slot {s.period + 1} • {period.start} – {period.end}
             </span>
-            <span className="rounded-md bg-surface-container text-on-surface border border-outline-variant px-2.5 py-1 text-xs font-semibold">
-              {CLASSES[s.classKey].label}
+            <span className="rounded-md bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 text-xs font-semibold">
+              {CLASSES[s.classKey]?.label || s.classKey}
             </span>
-            <span className="flex items-center gap-1 text-xs font-medium text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded border border-outline-variant">
-              <MapPin className="h-3.5 w-3.5 text-secondary" />
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-600 bg-slate-50 px-2.5 py-1 rounded border border-slate-200/80">
+              <MapPin className="h-3.5 w-3.5 text-slate-500" />
               {s.room} {s.batch ? `(${s.batch})` : ''}
             </span>
             {s.syncStatus === 'conflict' ? (
@@ -334,28 +286,28 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
             ) : null}
           </div>
 
-          <h3 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+          <h3 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
             {subjectName(s.subject)}
           </h3>
-          <p className="mt-1 font-body-sm text-body-sm text-on-surface-variant">
-            Subject Code: <span className="font-mono font-semibold text-on-surface">{s.subject}</span>
+          <p className="mt-1 text-xs text-slate-500 font-medium">
+            Subject Code: <span className="font-mono font-semibold text-slate-700">{s.subject}</span>
           </p>
 
-          <div className="mt-3 flex flex-wrap items-center gap-3 font-body-sm text-body-sm text-on-surface-variant">
-            <span className="flex items-center gap-1 font-semibold text-on-surface">
-              <Users className="h-4 w-4 text-secondary" />
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-600 font-medium">
+            <span className="flex items-center gap-1.5 font-semibold text-slate-900">
+              <Users className="h-3.5 w-3.5 text-slate-500" />
               {roster.length} students enrolled
             </span>
             <span>•</span>
             {isFinal ? (
-              <span className="text-secondary font-bold flex items-center gap-1">
-                <CheckCircle2 className="h-4 w-4 text-secondary" />
+              <span className="text-emerald-700 font-bold flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                 Submitted ({counts.present} Present, {counts.absent} Absent)
               </span>
             ) : counts.unmarked === roster.length ? (
-              <span className="text-error font-semibold">Attendance unsubmitted</span>
+              <span className="text-rose-600 font-semibold">Attendance unsubmitted</span>
             ) : (
-              <span className="text-on-surface font-semibold">
+              <span className="text-slate-800 font-semibold">
                 Draft in progress: {counts.present + counts.absent}/{roster.length} marked
               </span>
             )}
@@ -364,7 +316,7 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
 
         <div className="shrink-0 flex items-center gap-2">
           {s.status === 'cancelled' ? (
-            <span className="rounded-lg bg-surface-container px-4 py-2.5 text-sm font-semibold text-on-surface-variant">
+            <span className="rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-500 border border-slate-200">
               Lecture Cancelled
             </span>
           ) : (
@@ -373,15 +325,15 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
               variant={isFinal ? 'secondary' : 'primary'}
               size="lg"
               className={cn(
-                'w-full sm:w-auto shadow-md font-bold',
-                !isFinal && 'bg-primary text-on-primary hover:bg-primary-container',
+                'w-full sm:w-auto font-semibold shadow-sm text-sm px-5 py-2.5 rounded-lg flex items-center justify-center gap-2',
+                !isFinal ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-50',
               )}
             >
               {isFinal ? (
                 <>View Attendance Record</>
               ) : (
                 <>
-                  <PlayCircle className="h-5 w-5 text-secondary-container" />
+                  <PlayCircle className="h-4 w-4" />
                   Mark Attendance
                 </>
               )}
@@ -394,7 +346,7 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
 }
 
 // ---------------------------------------------------------------------------
-// Schedule Row Card matching Stitch Academic Sovereign Today Schedule
+// Schedule Row Card
 // ---------------------------------------------------------------------------
 
 function LectureRowCard({ session: s }: { session: LectureSession }) {
@@ -427,41 +379,41 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
   return (
     <>
       <div className={cn(
-        'flex flex-col lg:flex-row items-stretch lg:items-center justify-between p-space-lg rounded-xl bg-surface-container-lowest shadow-sm border border-outline-variant gap-space-md transition-all hover:shadow-md',
-        s.status === 'cancelled' && 'opacity-60 bg-surface-container-low',
+        'flex flex-col lg:flex-row items-stretch lg:items-center justify-between p-4 sm:p-5 rounded-xl bg-white shadow-xs border border-slate-200/90 gap-4 transition-all hover:border-slate-300',
+        s.status === 'cancelled' && 'opacity-60 bg-slate-50',
       )}>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-space-lg min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
           {/* Time & Room block */}
-          <div className="flex flex-col items-start min-w-[140px] shrink-0">
-            <span className="font-label-sm text-label-sm uppercase font-bold text-outline">
-              Slot {s.period + 1} • 60 Min
+          <div className="flex flex-col items-start min-w-[130px] shrink-0">
+            <span className="text-[11px] uppercase font-bold text-slate-400">
+              Slot {s.period + 1}
             </span>
-            <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+            <span className="text-sm font-bold text-slate-900">
               {period.start} – {period.end}
             </span>
-            <span className="inline-flex items-center gap-1 font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-              <MapPin className="h-3.5 w-3.5 text-secondary" /> {s.room} {s.batch && `(${s.batch})`}
+            <span className="inline-flex items-center gap-1 text-xs text-slate-500 mt-0.5 font-medium">
+              <MapPin className="h-3.5 w-3.5 text-slate-400" /> {s.room} {s.batch && `(${s.batch})`}
             </span>
           </div>
 
           {/* Subject & Attendance metadata */}
-          <div className="flex flex-col gap-space-xs min-w-0">
-            <div className="flex items-center gap-space-sm flex-wrap">
-              <span className="font-headline-md text-headline-md text-on-surface truncate font-semibold">
+          <div className="flex flex-col gap-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm sm:text-base font-semibold text-slate-900 truncate">
                 {s.subject} {subjectName(s.subject)}
               </span>
-              <span className="px-space-xs py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-label-sm font-semibold border border-outline-variant">
-                {CLASSES[s.classKey].label}
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200">
+                {CLASSES[s.classKey]?.label || s.classKey}
               </span>
               <SessionPill status={s.status} />
               {s.record && <RecordPill state={s.record} />}
             </div>
 
-            <div className="flex items-center gap-space-md flex-wrap text-on-surface-variant font-body-sm text-body-sm">
+            <div className="flex items-center gap-2.5 flex-wrap text-xs text-slate-500 font-medium">
               {s.status !== 'cancelled' ? (
                 <>
-                  <span className="flex items-center gap-1 font-semibold text-on-surface">
-                    <CheckCircle2 className="h-4 w-4 text-secondary" />
+                  <span className="flex items-center gap-1 font-semibold text-slate-800">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                     {counts.present} / {roster.length} Present ({roster.length > 0 ? ((counts.present / roster.length) * 100).toFixed(1) : 0}%)
                   </span>
                   <span>•</span>
@@ -469,12 +421,12 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
                   {counts.unmarked > 0 && (
                     <>
                       <span>•</span>
-                      <span className="text-error font-medium">{counts.unmarked} Unmarked</span>
+                      <span className="text-rose-600 font-medium">{counts.unmarked} Unmarked</span>
                     </>
                   )}
                 </>
               ) : (
-                <span className="text-error font-medium italic">
+                <span className="text-rose-600 font-medium italic">
                   Cancelled: {s.cancelReason || 'Administrative cancellation'}
                 </span>
               )}
@@ -483,7 +435,7 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
         </div>
 
         {/* Actions block */}
-        <div className="flex items-center gap-space-sm shrink-0 self-end lg:self-center">
+        <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
           {s.status !== 'cancelled' ? (
             <>
               <ButtonLink
@@ -491,8 +443,8 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
                 variant={isFinal ? 'secondary' : 'primary'}
                 size="md"
                 className={cn(
-                  'font-label-md text-label-md shadow-sm',
-                  !isFinal && 'bg-primary text-on-primary hover:bg-primary-container',
+                  'text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg shadow-xs',
+                  !isFinal ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-50',
                 )}
               >
                 {isFinal ? 'View Summary' : 'Mark Attendance'}
@@ -501,14 +453,14 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
                 <button
                   type="button"
                   onClick={() => setCancelOpen(true)}
-                  className="px-3 py-2 rounded-lg font-label-md text-label-md text-error hover:bg-error-container/30 transition-colors"
+                  className="px-3 py-2 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors"
                 >
                   Cancel Lecture
                 </button>
               )}
             </>
           ) : (
-            <span className="font-label-sm text-label-sm uppercase tracking-wider text-outline font-semibold">
+            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold px-2 py-1">
               Concluded
             </span>
           )}

@@ -9,6 +9,7 @@ import { Button, Card } from '../../components/ui';
 import { WeekGrid } from '../../components/WeekGrid';
 import { addDays, cn, fmtDayMonth, parseDate, weekdayLong } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { getCurrentUser } from '../../lib/api';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -22,7 +23,10 @@ export default function FacultyTimetable() {
   const [mobileGrid, setMobileGrid] = useState(false);
   const [filterType, setFilterType] = useState<'all' | 'theory' | 'lab'>('all');
 
-  const allEntries = facultyWeek(slots, sessions, ROLE_USER.faculty.id, weekStart);
+  const currentUser = getCurrentUser();
+  const currentFacultyId = currentUser ? `f-${currentUser.id}` : ROLE_USER.faculty.id;
+  const userEntries = facultyWeek(slots, sessions, currentFacultyId, weekStart);
+  const allEntries = userEntries.length > 0 ? userEntries : facultyWeek(slots, sessions, ROLE_USER.faculty.id, weekStart);
   const entries = allEntries.filter((e) => {
     if (filterType === 'theory') return e.type === 'theory';
     if (filterType === 'lab') return e.type === 'lab';

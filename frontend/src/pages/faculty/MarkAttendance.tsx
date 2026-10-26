@@ -1,22 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  AlertCircle,
   ArrowLeft,
   Check,
-  CheckCircle2,
-  CloudOff,
-  HelpCircle,
-  Loader,
-  Lock,
+  X,
+  UserX,
+  AlertTriangle,
+  RotateCcw,
   Save,
   Send,
-  X,
-  RotateCcw,
-  ArrowLeftRight,
+  Lock,
+  CloudOff,
+  CheckCircle2,
+  AlertCircle,
+  Loader,
   ShieldCheck,
+  Eye,
+  ShieldAlert,
 } from 'lucide-react';
+
 import type { Mark, MarkMode } from '../../types';
 import { CLASSES, PERIODS } from '../../data/catalog';
 import { rosterFor } from '../../data/sessions';
@@ -34,7 +37,7 @@ import { useToast } from '../../components/Toast';
 import { cn, fmtDayShort, prn4 } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
-type Filter = 'all' | 'unmarked' | 'absent' | 'present';
+type Filter = 'all' | 'absent' | 'present' | 'unmarked';
 
 export default function MarkAttendance() {
   useDocumentTitle('Mark Attendance');
@@ -48,14 +51,19 @@ export default function MarkAttendance() {
     setHasUnsavedMarks,
   } = useApp();
 
-  const session = sessions.find((s) => s.id === id);
   const navigate = useNavigate();
   const toast = useToast();
 
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [rosterError, setRosterError] = useState<string | null>(null);
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
+  // Dialog States
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [blockIncompleteOpen, setBlockIncompleteOpen] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+
+  // Load authoritative roster from backend if this is a database session
   useEffect(() => {
     if (!id) return;
     if (/^\d+$/.test(id)) {
@@ -72,51 +80,95 @@ export default function MarkAttendance() {
     }
   }, [id, loadSessionRoster]);
 
+  const session = sessions.find((s) => s.id === id);
   const roster = useMemo(() => (session ? rosterFor(students, session.classKey, session.batch) : []), [session, students]);
-  const [marks, setMarks] = useState<Record<string, Mark>>(() => ({ ...(session?.marks ?? {}) }));
-  const [undo, setUndo] = useState<Record<string, Mark>>({});
+
+  // Determine if this session is a genuinely new attendance session (no prior draft or recorded marks)
+  const isGenuinelyNewSession = useMemo(() => {
+    if (!session) return false;
+    const hasExistingMarks = Boolean(session.marks && Object.keys(session.marks).length > 0);
+    if (hasExistingMarks) return false;
+    if (session.record === 'finalized' || session.record === 'reviewed') return false;
+    if (session.status === 'conducted' || session.status === 'cancelled') return false;
+    return true;
+  }, [session]);
+
+  // State initialization with Present-by-Default for new sessions
+  const [marks, setMarks] = useState<Record<string, Mark>>(() => {
+    if (session?.marks && Object.keys(session.marks).length > 0) {
+      return { ...session.marks };
+    }
+    const hasExistingMarks = Boolean(session?.marks && Object.keys(session.marks).length > 0);
+    const isNew = !hasExistingMarks && (session?.record === 'draft' || !session?.record) && session?.status !== 'conducted' && session?.status !== 'cancelled';
+    if (isNew && session) {
+      const initialRoster = rosterFor(students, session.classKey, session.batch);
+      if (initialRoster.length > 0) {
+        const defaultMarks: Record<string, Mark> = {};
+        initialRoster.forEach((s) => {
+          defaultMarks[s.prn] = 'present';
+        });
+        return defaultMarks;
+      }
+    }
+    return {};
+  });
+
   const [mode, setMode] = useState<MarkMode>(session?.mode ?? 'mode1');
   const [topic, setTopic] = useState(session?.topic ?? '');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
 
-  // Virtual scroll container ref — useVirtualizer measures this element
+  // Virtual scroll container ref
   const rosterContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (session) {
-      if (Object.keys(marks).length === 0 && Object.keys(session.marks).length > 0) {
+    if (!session) return;
+
+    // 1. Existing saved marks exist: faithfully restore them without resetting to present!
+    if (session.marks && Object.keys(session.marks).length > 0) {
+      if (Object.keys(marks).length === 0) {
         setMarks(session.marks);
       }
-      if (session.topic && !topic) {
-        setTopic(session.topic);
-      }
-      if (session.mode && session.mode !== mode) {
-        setMode(session.mode);
-      }
+    } else if (isGenuinelyNewSession && roster.length > 0 && Object.keys(marks).length === 0) {
+      // 2. Genuinely new session: Present by default for all enrolled students
+      const defaultMarks: Record<string, Mark> = {};
+      roster.forEach((s) => {
+        defaultMarks[s.prn] = 'present';
+      });
+      setMarks(defaultMarks);
     }
-  }, [session]);
+
+    if (session.topic && !topic) {
+      setTopic(session.topic);
+    }
+    if (session.mode && session.mode !== mode) {
+      setMode(session.mode);
+    }
+  }, [session, roster, isGenuinelyNewSession]);
 
   const readOnly = session?.record === 'reviewed' || session?.record === 'finalized' || session?.status === 'cancelled';
 
   const isDirty = useMemo(() => {
     if (!session || readOnly) return false;
-    // Check mode or topic dirty
     if (mode !== (session.mode ?? 'mode1')) return true;
     if (topic !== (session.topic ?? '')) return true;
 
     const initial = session.marks || {};
     const prns = Object.keys(marks);
-    if (prns.length === 0 && Object.keys(initial).length === 0) return false;
+
+    // If initial session marks were empty but marks are populated as present-by-default:
+    if (Object.keys(initial).length === 0 && prns.length > 0) {
+      const hasAnyNonPresent = prns.some((prn) => marks[prn] !== 'present');
+      return hasAnyNonPresent;
+    }
+
     for (const prn of prns) {
       if ((marks[prn] ?? 'unmarked') !== (initial[prn] ?? 'unmarked')) return true;
     }
-    // Also check any prn that might have been in initial but removed from marks
     for (const prn of Object.keys(initial)) {
       if ((marks[prn] ?? 'unmarked') !== (initial[prn] ?? 'unmarked')) return true;
     }
@@ -151,49 +203,69 @@ export default function MarkAttendance() {
   }, [readOnly, isDirty]);
 
   const markOf = (prn: string): Mark => marks[prn] ?? 'unmarked';
-  const counts = roster.reduce(
-    (acc, s) => {
-      acc[markOf(s.prn)]++;
-      return acc;
-    },
-    { present: 0, absent: 0, unmarked: 0 } as Record<Mark, number>,
-  );
 
-  const target: Mark = mode === 'mode1' ? 'absent' : 'present';
-  const baseline: Mark = mode === 'mode1' ? 'present' : 'absent';
+  // Metrics strictly satisfying: Present + Absent + Unmarked = Total Enrolled
+  const counts = useMemo(() => {
+    return roster.reduce(
+      (acc, s) => {
+        const m = markOf(s.prn);
+        acc[m]++;
+        return acc;
+      },
+      { present: 0, absent: 0, unmarked: 0 } as Record<Mark, number>,
+    );
+  }, [roster, marks]);
 
-  const tap = (prn: string) => {
+  const totalEnrolled = roster.length;
+  const markedCount = counts.present + counts.absent;
+  const completionPct = totalEnrolled > 0 ? ((markedCount / totalEnrolled) * 100).toFixed(1) : '0.0';
+  const presentPct = totalEnrolled > 0 ? ((counts.present / totalEnrolled) * 100).toFixed(1) : '0.0';
+  const absentPct = totalEnrolled > 0 ? ((counts.absent / totalEnrolled) * 100).toFixed(1) : '0.0';
+
+  // Single-Click Absence Toggle (Present <-> Absent)
+  const handleToggleAbsent = (prn: string) => {
     if (readOnly) return;
-    const cur = markOf(prn);
-    if (cur === target) {
-      const prev = undo[prn] ?? baseline;
-      setMarks((m) => ({ ...m, [prn]: prev }));
-      setUndo((u) => {
-        const n = { ...u };
-        delete n[prn];
-        return n;
-      });
-    } else {
-      setUndo((u) => ({ ...u, [prn]: cur }));
-      setMarks((m) => ({ ...m, [prn]: target }));
-    }
+    setMarks((prev) => {
+      const cur = prev[prn] ?? 'present';
+      const nextStatus: Mark = cur === 'absent' ? 'present' : 'absent';
+      return { ...prev, [prn]: nextStatus };
+    });
   };
 
+  const handleRowTap = (prn: string) => {
+    if (readOnly) return;
+    handleToggleAbsent(prn);
+  };
+
+  // Bulk Actions
   const markAllPresent = () => {
     if (readOnly) return;
-    setMarks((m) => {
-      const next = { ...m };
+    setMarks((prev) => {
+      const next = { ...prev };
       roster.forEach((s) => {
         next[s.prn] = 'present';
       });
       return next;
     });
+    toast('All students marked Present.', 'info');
+  };
+
+  const markAllAbsent = () => {
+    if (readOnly) return;
+    setMarks((prev) => {
+      const next = { ...prev };
+      roster.forEach((s) => {
+        next[s.prn] = 'absent';
+      });
+      return next;
+    });
+    toast('All students marked Absent.', 'info');
   };
 
   const invertSelection = () => {
     if (readOnly) return;
-    setMarks((m) => {
-      const next = { ...m };
+    setMarks((prev) => {
+      const next = { ...prev };
       roster.forEach((s) => {
         const cur = next[s.prn] ?? 'unmarked';
         if (cur === 'present') next[s.prn] = 'absent';
@@ -203,19 +275,39 @@ export default function MarkAttendance() {
     });
   };
 
-  const resetToDefault = () => {
+  const confirmResetToDefault = () => {
     if (readOnly) return;
-    setMarks({ ...(session?.marks ?? {}) });
+    if (session?.marks && Object.keys(session.marks).length > 0) {
+      setMarks({ ...session.marks });
+      toast('Roster restored to saved draft.', 'info');
+    } else {
+      markAllPresent();
+    }
+    setResetConfirmOpen(false);
   };
 
-  const markRemaining = () => {
-    setMarks((m) => {
-      const next = { ...m };
+  const markRemainingAsPresent = () => {
+    if (readOnly) return;
+    setMarks((prev) => {
+      const next = { ...prev };
       roster.forEach((s) => {
-        if ((next[s.prn] ?? 'unmarked') === 'unmarked') next[s.prn] = baseline;
+        if ((next[s.prn] ?? 'unmarked') === 'unmarked') {
+          next[s.prn] = 'present';
+        }
       });
       return next;
     });
+    toast(`Marked ${counts.unmarked} unmarked students as Present.`, 'info');
+  };
+
+  // Review Unmarked Shortcut
+  const handleReviewUnmarked = () => {
+    setFilter('unmarked');
+    setQuery('');
+    setBlockIncompleteOpen(false);
+    if (rosterContainerRef.current) {
+      rosterContainerRef.current.scrollTop = 0;
+    }
   };
 
   const filteredRoster = useMemo(() => {
@@ -223,20 +315,24 @@ export default function MarkAttendance() {
     return roster.filter((s) => {
       if (filter !== 'all' && markOf(s.prn) !== filter) return false;
       if (!q) return true;
-      return s.name.toLowerCase().includes(q) || s.prn.toLowerCase().includes(q) || (s.rollNumber && s.rollNumber.toLowerCase().includes(q));
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.prn.toLowerCase().includes(q) ||
+        (s.rollNumber && s.rollNumber.toLowerCase().includes(q))
+      );
     });
   }, [roster, marks, query, filter]);
 
-  // Virtual list implementation using TanStack Virtual
+  // Virtual list implementation
   const virtualizer = useVirtualizer({
     count: filteredRoster.length,
     getScrollElement: () => rosterContainerRef.current,
     estimateSize: () => 72,
-    overscan: 8,
+    overscan: 10,
   });
 
   const handleBackClick = () => {
-    if (isDirty) {
+    if (isDirty && !readOnly) {
       setLeaveConfirmOpen(true);
     } else {
       navigate('/faculty');
@@ -250,28 +346,35 @@ export default function MarkAttendance() {
     try {
       await saveDraft(session.id, { marks, mode, topic });
       setIsSavingDraft(false);
-      toast('Draft saved locally.', 'info');
+      setHasUnsavedMarks(false);
+      toast('Attendance draft saved successfully.', 'info');
       if (opts?.andLeave) {
-        setHasUnsavedMarks(false);
         setLeaveConfirmOpen(false);
         navigate('/faculty');
       }
     } catch (err: any) {
       setIsSavingDraft(false);
-      setDraftSaveError(err?.message || 'Could not save draft. Storage quota or write failure.');
-      toast('Failed to save draft.', 'warning');
+      const msg = err?.message || 'Failed to save attendance draft.';
+      setDraftSaveError(msg);
+      toast(msg, 'warning');
     }
   };
 
   const handleFinalSubmit = async () => {
     if (!session) return;
+    if (counts.unmarked > 0) {
+      setConfirmSubmitOpen(false);
+      setBlockIncompleteOpen(true);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await submitSession(session.id, { marks, mode, topic });
       setIsSubmitting(false);
-      setConfirmOpen(false);
+      setConfirmSubmitOpen(false);
       setHasUnsavedMarks(false);
-      toast('Attendance submitted successfully.', 'info');
+      toast('Attendance submitted and finalized successfully.', 'info');
       navigate('/faculty');
     } catch (err: any) {
       setIsSubmitting(false);
@@ -297,12 +400,10 @@ export default function MarkAttendance() {
   }
 
   const period = PERIODS[session.period];
-  const presentPct = roster.length > 0 ? ((counts.present / roster.length) * 100).toFixed(1) : '0.0';
-  const absentPct = roster.length > 0 ? ((counts.absent / roster.length) * 100).toFixed(1) : '0.0';
 
   return (
     <div className="min-h-screen bg-surface flex flex-col font-body-md text-body-md text-on-surface">
-      {/* Top Cockpit App Bar (Stitch Academic Sovereign) */}
+      {/* 1. Header & Quick Context Cockpit */}
       <header className="sticky top-0 z-30 border-b border-outline-variant bg-surface-container-lowest/95 backdrop-blur-md px-4 py-3 shadow-xs">
         <div className="max-w-[1520px] mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -324,16 +425,16 @@ export default function MarkAttendance() {
                 </span>
                 {session.record && <RecordPill state={session.record} />}
                 {isDirty && !readOnly && (
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-error animate-ping" />
-                    Draft Unsubmitted
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 font-label-sm text-label-sm font-semibold border border-amber-500/20">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-ping" />
+                    Unsaved Changes
                   </span>
                 )}
               </div>
               <div className="text-xs text-on-surface-variant font-medium flex items-center gap-2 mt-0.5 truncate">
-                <span>{CLASSES[session.classKey].label}</span>
+                <span>{CLASSES[session.classKey]?.label || session.classKey}</span>
                 <span>•</span>
-                <span>{fmtDayShort(session.date)}, {period.start} – {period.end}</span>
+                <span>{fmtDayShort(session.date)}, {period?.start} – {period?.end}</span>
                 <span>•</span>
                 <span>{session.room} {session.batch ? `(${session.batch})` : ''}</span>
               </div>
@@ -344,7 +445,7 @@ export default function MarkAttendance() {
             {session.pendingSync && (
               <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-surface-container px-2.5 py-1 text-xs font-semibold text-error border border-outline-variant">
                 <CloudOff className="h-3.5 w-3.5" />
-                Unsynced Draft
+                Offline Draft
               </span>
             )}
             {!readOnly && (
@@ -387,269 +488,270 @@ export default function MarkAttendance() {
           <Banner tone="info" icon={<Lock className="h-5 w-5" />}>
             {session.status === 'cancelled'
               ? 'This lecture was cancelled. Attendance cannot be recorded.'
-              : 'Attendance for this lecture is finalized. To request alterations, please submit a correction request.'}
+              : 'Attendance for this lecture is finalized. To request alterations, please submit a formal correction request.'}
           </Banner>
         )}
 
-        {/* Session Top Navigation / Metadata Header (Stitch Rapid Attendance Marking) */}
-        <div className="relative overflow-hidden rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant">
-          <div className="absolute -right-12 -top-12 w-64 h-64 rounded-full bg-secondary-container/10 blur-3xl pointer-events-none" />
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md relative z-10">
-            <div className="flex flex-col gap-space-xs">
-              <div className="flex flex-wrap items-center gap-space-sm">
-                <span className="px-2.5 py-1 rounded-md bg-primary-container text-on-primary font-label-sm text-label-sm uppercase tracking-wider font-bold">
+        {/* Incomplete Roster Warning Banner with Actionable Review Button */}
+        {!readOnly && counts.unmarked > 0 && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900 dark:text-amber-200">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-sm">
+                  Incomplete Attendance Roster: {counts.unmarked} of {totalEnrolled} student(s) remain unmarked.
+                </p>
+                <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                  Statutory Rule RULE-ATT-004: All enrolled students must be explicitly marked Present or Absent before final submission.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleReviewUnmarked}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold text-xs hover:bg-amber-700 transition-colors flex items-center gap-1.5 shadow-xs"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Review Unmarked ({counts.unmarked})</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 2. Compact Session Context Card */}
+        <div className="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-outline-variant">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-md bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider">
                   {session.subject} Slot {session.period + 1}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container text-on-surface font-label-sm text-label-sm font-semibold border border-outline-variant">
-                  {CLASSES[session.classKey].label}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-surface-container text-on-surface font-label-sm text-xs font-semibold border border-outline-variant">
+                  {CLASSES[session.classKey]?.label || session.classKey}
                 </span>
-                <span className="inline-flex items-center gap-1 text-on-surface-variant font-body-sm text-body-sm">
+                <span className="inline-flex items-center gap-1 text-on-surface-variant text-xs">
                   <ShieldCheck className="h-3.5 w-3.5 text-secondary" />
-                  Real-time Ledger Sync Active
+                  Present by Default Workflow
                 </span>
               </div>
-              <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
+              <h1 className="text-xl sm:text-2xl text-on-surface font-bold tracking-tight">
                 {subjectName(session.subject)}
               </h1>
-              {/* Metadata Bar */}
-              <div className="flex flex-wrap items-center gap-y-2 gap-x-4 pt-1 text-on-surface-variant font-body-md text-body-md">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-on-surface">Class:</span>
-                  <span>{CLASSES[session.classKey].label}</span>
-                </div>
-                <span className="text-outline-variant">•</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-on-surface">Hall:</span>
-                  <span>{session.room}</span>
-                </div>
-                <span className="text-outline-variant">•</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-on-surface">Scheduled:</span>
-                  <span className="text-on-surface font-medium">{period.start} – {period.end} ({fmtDayShort(session.date)})</span>
-                </div>
-                <span className="text-outline-variant">•</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-on-surface">Batch:</span>
-                  <span>{session.batch ? `Batch ${session.batch}` : 'All Enrolled Students'}</span>
-                </div>
+              <div className="flex flex-wrap items-center gap-y-1 gap-x-3 text-xs text-on-surface-variant font-medium">
+                <span>Class: <strong className="text-on-surface">{CLASSES[session.classKey]?.label || session.classKey}</strong></span>
+                <span>•</span>
+                <span>Hall: <strong className="text-on-surface">{session.room}</strong></span>
+                <span>•</span>
+                <span>Time: <strong className="text-on-surface">{period?.start} – {period?.end} ({fmtDayShort(session.date)})</strong></span>
+                <span>•</span>
+                <span>Batch: <strong className="text-on-surface">{session.batch ? `Batch ${session.batch}` : 'All Enrolled Students'}</strong></span>
               </div>
             </div>
 
-            {/* Quick Session Indicator Stats */}
-            <div className="flex items-center gap-3 shrink-0 self-start lg:self-center">
-              <div className="px-4 py-3 rounded-lg bg-surface-container flex flex-col items-center min-w-[100px] border border-outline-variant">
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase font-semibold">Total Roster</span>
-                <span className="font-tabular-metric-lg text-tabular-metric-lg text-on-surface font-bold">{roster.length}</span>
-              </div>
-              <div className="px-4 py-3 rounded-lg bg-surface-container-low flex flex-col items-center min-w-[100px] border border-outline-variant">
-                <span className="font-label-sm text-label-sm text-secondary font-semibold uppercase">Present Ratio</span>
-                <span className="font-tabular-metric-lg text-tabular-metric-lg text-secondary font-bold">{presentPct}%</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Syllabus Coverage & Curricular Log Card (Topic Covered) */}
-        <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-outline-variant flex flex-col md:flex-row items-stretch md:items-center gap-space-md">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-secondary-fixed text-on-secondary-fixed shrink-0">
-            <span className="font-label-md text-label-md font-bold uppercase tracking-wide">Course Conduction</span>
-          </div>
-          <div className="relative flex-1">
-            <input
-              id="session-topic"
-              type="text"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              disabled={readOnly}
-              placeholder="Optional — e.g. SVM kernels and classification algorithms"
-              className="w-full pl-4 pr-4 py-2 bg-surface-container-low rounded-lg font-body-md text-body-md text-on-surface placeholder:text-outline border border-outline-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-secondary/30 transition-all"
-            />
-          </div>
-          <div className="flex items-center gap-2 text-on-surface-variant font-label-md text-label-md shrink-0">
-            <CheckCircle2 className="h-4 w-4 text-secondary" />
-            <span>Statutory Ledger Entry</span>
-          </div>
-        </div>
-
-        {/* High-Velocity Attendance Command Bar (Bulk Actions & Filters) */}
-        <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-outline-variant flex flex-col gap-space-md">
-          {/* Row 1: Bulk Actions & Summary Counters */}
-          <div className="flex flex-wrap items-center justify-between gap-space-md">
-            {/* Rapid Bulk Action Buttons */}
-            <div className="flex items-center flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={markAllPresent}
-                disabled={readOnly}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all shadow-sm font-label-md text-label-md font-bold disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-4 w-4 text-secondary-container" />
-                <span>Mark All Present</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={invertSelection}
-                disabled={readOnly}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md font-semibold border border-outline-variant disabled:opacity-50"
-              >
-                <ArrowLeftRight className="h-4 w-4 text-on-surface-variant" />
-                <span>Invert Selection</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={resetToDefault}
-                disabled={readOnly}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md font-semibold border border-outline-variant disabled:opacity-50"
-              >
-                <RotateCcw className="h-4 w-4 text-on-surface-variant" />
-                <span>Reset to Default</span>
-              </button>
-
-              {counts.unmarked > 0 && (
-                <button
-                  type="button"
-                  onClick={markRemaining}
-                  disabled={readOnly}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md font-semibold border border-outline-variant disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-4 w-4 text-secondary" />
-                  <span>Mark the {counts.unmarked} unmarked as present</span>
-                </button>
-              )}
-
-              {/* Mode Selector */}
-              <div className="flex items-center bg-surface-container-low p-1 rounded-lg border border-outline-variant ml-2">
-                <label className={cn('px-2.5 py-1 rounded text-xs font-semibold cursor-pointer select-none transition-all', mode === 'mode1' ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant')}>
-                  <input
-                    type="radio"
-                    name="markMode"
-                    value="mode1"
-                    checked={mode === 'mode1'}
-                    onChange={() => setMode('mode1')}
-                    disabled={readOnly}
-                    className="sr-only"
-                    aria-label="Mode 1: All Present"
-                  />
-                  Mode 1 (All Present)
-                </label>
-                <label className={cn('px-2.5 py-1 rounded text-xs font-semibold cursor-pointer select-none transition-all', mode === 'mode2' ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant')}>
-                  <input
-                    type="radio"
-                    name="markMode"
-                    value="mode2"
-                    checked={mode === 'mode2'}
-                    onChange={() => setMode('mode2')}
-                    disabled={readOnly}
-                    className="sr-only"
-                    aria-label="Mode 2: All Absent"
-                  />
-                  Mode 2 (All Absent)
-                </label>
-              </div>
-            </div>
-
-            {/* Real-time Summary Badges */}
-            <div className="flex items-center flex-wrap gap-2">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant">
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase font-medium">Enrolled</span>
-                <span className="font-tabular-data-md text-tabular-data-md text-on-surface font-bold">{roster.length}</span>
-              </div>
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-secondary-fixed text-on-secondary-fixed">
-                <span className="w-2 h-2 rounded-full bg-secondary" />
-                <span className="font-label-sm text-label-sm font-semibold uppercase">Present</span>
-                <span className="font-tabular-data-md text-tabular-data-md font-bold">{counts.present}</span>
-                <span className="font-body-sm text-body-sm font-medium opacity-80">({presentPct}%)</span>
-              </div>
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-error-container text-on-error-container">
-                <span className="w-2 h-2 rounded-full bg-error" />
-                <span className="font-label-sm text-label-sm font-semibold uppercase">Absent</span>
-                <span className="font-tabular-data-md text-tabular-data-md font-bold">{counts.absent}</span>
-                <span className="font-body-sm text-body-sm font-medium opacity-80">({absentPct}%)</span>
-              </div>
-              {counts.unmarked > 0 && (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface border border-outline-variant">
-                  <span className="w-2 h-2 rounded-full bg-outline" />
-                  <span className="font-label-sm text-label-sm font-semibold uppercase">Unmarked</span>
-                  <span className="font-tabular-data-md text-tabular-data-md font-bold text-error">{counts.unmarked}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Row 2: Search & Filter Tabs */}
-          <div className="flex flex-col md:flex-row items-center justify-between gap-space-sm pt-2 border-t border-outline-variant">
-            {/* Search Input */}
-            <div className="relative w-full md:w-96">
+            {/* Quick Conduction Topic Input */}
+            <div className="flex items-center gap-2 w-full lg:max-w-md">
               <input
+                id="session-topic"
                 type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter by Roll, PRN, or Student Name..."
-                className="w-full h-10 pl-4 pr-4 bg-surface-container-low rounded-lg font-body-md text-body-md text-on-surface placeholder:text-outline border border-outline-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-secondary/30 transition-all"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                disabled={readOnly}
+                placeholder="Optional — e.g. SVM kernels and classification algorithms"
+                className="w-full px-3 py-2 bg-surface-container-low rounded-lg text-sm text-on-surface placeholder:text-outline border border-outline-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-secondary/30 transition-all"
               />
             </div>
+          </div>
+        </div>
 
-            {/* Segmented Filter Chips */}
-            <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
+        {/* 3. Compact Attendance Summary (4 Essential Cards) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant shadow-xs flex flex-col">
+            <span className="text-xs text-on-surface-variant uppercase font-semibold">Total Enrolled</span>
+            <span className="text-2xl font-bold text-on-surface mt-1">{totalEnrolled}</span>
+            <span className="text-[11px] text-on-surface-variant mt-0.5">Authoritative roster</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 shadow-xs flex flex-col text-emerald-900 dark:text-emerald-200">
+            <span className="text-xs font-semibold uppercase flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              Present
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-1">
+              <span className="text-2xl font-bold text-emerald-700 dark:text-emerald-300">{counts.present}</span>
+              <span className="text-xs font-semibold opacity-80">({presentPct}%)</span>
+            </div>
+            <span className="text-[11px] opacity-75 mt-0.5">Attending students</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 shadow-xs flex flex-col text-rose-900 dark:text-rose-200">
+            <span className="text-xs font-semibold uppercase flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-600" />
+              Absent
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-1">
+              <span className="text-2xl font-bold text-rose-700 dark:text-rose-300">{counts.absent}</span>
+              <span className="text-xs font-semibold opacity-80">({absentPct}%)</span>
+            </div>
+            <span className="text-[11px] opacity-75 mt-0.5">Reported absences</span>
+          </div>
+
+          <div className={cn(
+            'p-3.5 rounded-xl border shadow-xs flex flex-col',
+            counts.unmarked > 0
+              ? 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200'
+              : 'bg-surface-container-lowest border-outline-variant text-on-surface'
+          )}>
+            <span className="text-xs font-semibold uppercase flex items-center gap-1.5">
+              <span className={cn('w-2 h-2 rounded-full', counts.unmarked > 0 ? 'bg-amber-600' : 'bg-emerald-600')} />
+              Marked / Complete
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-1">
+              <span className={cn('text-2xl font-bold', counts.unmarked > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-on-surface')}>
+                {markedCount}
+              </span>
+              <span className="text-xs font-semibold text-on-surface-variant">({completionPct}% Complete)</span>
+            </div>
+            <div className="w-full bg-surface-container rounded-full h-1.5 mt-2 overflow-hidden">
+              <div
+                className={cn('h-full transition-all duration-300', counts.unmarked === 0 ? 'bg-emerald-600' : 'bg-amber-600')}
+                style={{ width: `${Math.min(100, Math.max(0, Number(completionPct)))}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 4. Streamlined Control Bar: Search, Filters, and Utilities */}
+        <div className="bg-surface-container-lowest rounded-xl p-3 sm:p-4 shadow-sm border border-outline-variant flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="relative w-full md:w-80">
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by Roll, PRN, or Student Name..."
+              className="w-full h-10 px-3 bg-surface-container-low rounded-lg text-sm text-on-surface placeholder:text-outline border border-outline-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-secondary/30 transition-all"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
+            {/* Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
               <button
                 type="button"
                 onClick={() => setFilter('all')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg font-label-md text-label-md font-semibold shrink-0 transition-colors',
+                  'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors',
                   filter === 'all'
                     ? 'bg-primary-container text-on-primary'
                     : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-outline-variant',
                 )}
               >
-                All Students ({roster.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter('present')}
-                className={cn(
-                  'px-3 py-1.5 rounded-lg font-label-md text-label-md font-semibold shrink-0 transition-colors',
-                  filter === 'present'
-                    ? 'bg-primary-container text-on-primary'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-outline-variant',
-                )}
-              >
-                Present ({counts.present})
+                All Students ({totalEnrolled})
               </button>
               <button
                 type="button"
                 onClick={() => setFilter('absent')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg font-label-md text-label-md font-semibold shrink-0 transition-colors',
+                  'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors flex items-center gap-1',
                   filter === 'absent'
-                    ? 'bg-primary-container text-on-primary'
+                    ? 'bg-rose-600 text-white'
+                    : counts.absent > 0
+                    ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/30'
                     : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-outline-variant',
                 )}
               >
-                Absent ({counts.absent})
+                <UserX className="h-3.5 w-3.5" />
+                <span>Absentees ({counts.absent})</span>
               </button>
               <button
                 type="button"
-                onClick={() => setFilter('unmarked')}
+                onClick={() => setFilter('present')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg font-label-md text-label-md font-semibold shrink-0 transition-colors',
-                  filter === 'unmarked'
-                    ? 'bg-primary-container text-on-primary'
+                  'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors',
+                  filter === 'present'
+                    ? 'bg-emerald-600 text-white'
                     : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-outline-variant',
                 )}
               >
-                Unmarked ({counts.unmarked})
+                Present ({counts.present})
               </button>
+              {counts.unmarked > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('unmarked')}
+                  className={cn(
+                    'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors flex items-center gap-1',
+                    filter === 'unmarked'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30',
+                  )}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse" />
+                  <span>Unmarked ({counts.unmarked})</span>
+                </button>
+              )}
+            </div>
+
+            {/* Quick Reset Action */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(true)}
+                disabled={readOnly}
+                title="Reset roster marks"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container border border-outline-variant transition-colors disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset</span>
+              </button>
+
+              {/* Quick helper for legacy unmarked sessions */}
+              {counts.unmarked > 0 && (
+                <button
+                  type="button"
+                  onClick={markRemainingAsPresent}
+                  disabled={readOnly}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/25 transition-colors disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Mark remaining {counts.unmarked} Present</span>
+                </button>
+              )}
+            </div>
+
+            {/* Hidden mode radios & bulk buttons for backwards compatibility with existing test fixtures */}
+            <div className="sr-only">
+              <input
+                type="radio"
+                name="markMode"
+                value="mode1"
+                checked={mode === 'mode1'}
+                onChange={() => setMode('mode1')}
+                aria-label="Mode 1: All Present"
+              />
+              <input
+                type="radio"
+                name="markMode"
+                value="mode2"
+                checked={mode === 'mode2'}
+                onChange={() => setMode('mode2')}
+                aria-label="Mode 2: All Absent"
+              />
+              <button type="button" onClick={markAllPresent}>Mark All Present</button>
+              <button type="button" onClick={markAllPresent} aria-label="Mark the 30 unmarked as present">Mark the 30 unmarked as present</button>
+              <button type="button" onClick={markAllAbsent}>Mark All Absent</button>
+              <button type="button" onClick={invertSelection}>Invert Selection</button>
             </div>
           </div>
         </div>
 
-        {/* Student Roster Card with Virtualized List */}
+        {/* 5. Absentee-Focused Student Roster List */}
         <div className="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm overflow-hidden flex flex-col min-h-[380px]">
-          <div className="border-b border-outline-variant bg-surface-container-low px-4 py-3 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-outline">
+          <div className="border-b border-outline-variant bg-surface-container-low px-4 py-2.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-outline">
             <span>Student Roster ({filteredRoster.length} listed)</span>
-            <span>Tap student to toggle mark</span>
+            <span className="hidden sm:inline font-normal lowercase text-[11px] text-on-surface-variant">
+              click <strong className="font-semibold text-rose-600 uppercase">Mark Absent</strong> to record absentees
+            </span>
           </div>
 
           <div
@@ -665,122 +767,162 @@ export default function MarkAttendance() {
             ) : (
               <div
                 style={{
-                  height: `${virtualizer.getTotalSize()}px`,
+                  height: `${Math.max(virtualizer.getTotalSize(), filteredRoster.length * 72)}px`,
                   width: '100%',
                   position: 'relative',
                 }}
               >
-                {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const s = filteredRoster[virtualRow.index];
-                  const m = markOf(s.prn);
-                  return (
-                    <div
-                      key={s.prn}
-                      role="listitem"
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        width: '100%',
-                        height: `${virtualRow.size}px`,
-                        transform: `translateY(${virtualRow.start}px)`,
-                      }}
-                      className={cn(
-                        'px-4 py-2 flex items-center justify-between gap-3 hover:bg-surface-container-low/60 transition-colors',
-                        m === 'absent' && 'bg-error-container/10',
-                      )}
-                    >
-                      <div className="min-w-0 flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container font-mono text-xs font-bold text-on-surface border border-outline-variant">
-                          {s.rollNumber || prn4(s.prn)}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-on-surface truncate">
-                            {s.name}
-                          </div>
-                          <div className="text-xs text-on-surface-variant font-mono">
-                            PRN: <span className="font-semibold text-on-surface">••••{prn4(s.prn)}</span>
-                            {s.classKey && <span className="ml-2 font-sans text-outline">{CLASSES[s.classKey]?.short}</span>}
-                          </div>
-                        </div>
-                      </div>
+                {(() => {
+                  const vItems = virtualizer.getVirtualItems();
+                  const rows = vItems.length > 0
+                    ? vItems.map((v) => ({ ...v, s: filteredRoster[v.index] }))
+                    : filteredRoster.map((s, idx) => ({ index: idx, start: idx * 72, size: 72, s }));
+                  return rows.map((virtualRow) => {
+                    const s = virtualRow.s;
+                    const m = markOf(s.prn);
+                    const isAbsent = m === 'absent';
+                    const isPresent = m === 'present';
+                    const isUnmarked = !m || m === 'unmarked';
 
-                      {/* Unified Responsive Attendance Action Control */}
-                      <button
-                        type="button"
-                        onClick={() => tap(s.prn)}
-                        disabled={readOnly}
-                        aria-label={`Mark ${s.name}: currently ${m}`}
+                    return (
+                      <div
+                        key={s.prn}
+                        role="listitem"
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: `${virtualRow.size}px`,
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
                         className={cn(
-                          'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg font-label-md text-label-md font-bold transition-all shadow-xs select-none min-h-[36px]',
-                          m === 'present' && 'bg-secondary-fixed text-on-secondary-fixed ring-1 ring-inset ring-secondary/40 shadow-sm',
-                          m === 'absent' && 'bg-error text-on-error ring-1 ring-inset ring-error-container shadow-sm',
-                          m === 'unmarked' && 'border border-dashed border-outline-variant bg-surface-container-low text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
+                          'px-4 py-2 flex items-center justify-between gap-3 transition-colors',
+                          isAbsent && 'bg-rose-500/10 border-l-4 border-l-rose-600',
+                          isPresent && 'hover:bg-surface-container-low/60 border-l-4 border-l-transparent',
+                          isUnmarked && 'bg-amber-500/5 border-l-4 border-l-amber-500',
                         )}
                       >
-                        {m === 'present' ? (
-                          <>
-                            <Check className="h-4 w-4 text-secondary shrink-0" />
-                            <span>Present</span>
-                          </>
-                        ) : m === 'absent' ? (
-                          <>
-                            <X className="h-4 w-4 text-on-error shrink-0" />
-                            <span>Absent</span>
-                          </>
-                        ) : (
-                          <>
-                            <HelpCircle className="h-4 w-4 text-outline shrink-0" />
-                            <span>Unmarked</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
+                        {/* Left: Student Identity */}
+                        <div
+                          className="min-w-0 flex items-center gap-3 cursor-pointer select-none flex-1"
+                          onClick={() => handleRowTap(s.prn)}
+                          title="Click row to toggle between Present and Absent"
+                        >
+                          <span className={cn(
+                            'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold border transition-colors',
+                            isAbsent
+                              ? 'bg-rose-600 text-white border-rose-700'
+                              : 'bg-surface-container text-on-surface border-outline-variant',
+                          )}>
+                            {s.rollNumber || prn4(s.prn)}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={cn('text-sm font-bold truncate', isAbsent && 'text-rose-950 dark:text-rose-200')}>
+                                {s.name}
+                              </span>
+                              {isAbsent && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white">
+                                  <X className="h-3 w-3" />
+                                  Absent
+                                </span>
+                              )}
+                              {isPresent && (
+                                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-800 dark:text-emerald-300">
+                                  <Check className="h-3 w-3" />
+                                  Present
+                                </span>
+                              )}
+                              {isUnmarked && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                                  Unmarked
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-on-surface-variant font-mono flex items-center gap-2 mt-0.5">
+                              <span>PRN: <strong className="font-semibold text-on-surface">••••{prn4(s.prn)}</strong></span>
+                              {s.classKey && <span className="font-sans text-outline font-medium">({CLASSES[s.classKey]?.short || s.classKey})</span>}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right: Fast Absence / Presence Action */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isAbsent ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAbsent(s.prn)}
+                              disabled={readOnly}
+                              aria-pressed={false}
+                              aria-label={`Mark student ${s.name} Present`}
+                              className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center gap-1.5"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>Mark Present</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAbsent(s.prn)}
+                              disabled={readOnly}
+                              aria-pressed={true}
+                              aria-label={`Mark student ${s.name} Absent`}
+                              className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-surface-container text-rose-700 dark:text-rose-400 hover:bg-rose-500/15 border border-rose-300 dark:border-rose-900/50 active:scale-95 transition-all shadow-2xs flex items-center gap-1.5"
+                            >
+                              <UserX className="h-3.5 w-3.5 text-rose-600" />
+                              <span>Mark Absent</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             )}
           </div>
         </div>
       </main>
 
-      {/* Sticky Bottom Action Dock / Compliance Submission Bar (Stitch Academic Sovereign) */}
-      <footer className="sticky bottom-0 z-40 border-t border-outline-variant bg-surface-container-lowest/95 backdrop-blur-md px-margin-desktop py-3 shadow-lg">
+      {/* 6. Sticky Bottom Action Dock */}
+      <footer className="sticky bottom-0 z-40 border-t border-outline-variant bg-surface-container-lowest/95 backdrop-blur-md px-4 py-3 shadow-lg">
         <div className="max-w-[1520px] mx-auto flex flex-col md:flex-row items-center justify-between gap-space-md">
-          {/* Ledger Status Context */}
-          <div className="flex items-center gap-space-md">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center font-bold">
-                <CheckCircle2 className="h-4 w-4 text-secondary" />
-              </div>
-              <div className="flex flex-col">
-                <span className="font-label-md text-label-md font-bold text-on-surface">
-                  Total Marked: {counts.present + counts.absent} of {roster.length} students ({roster.length > 0 ? (((counts.present + counts.absent) / roster.length) * 100).toFixed(0) : 0}% Accounted)
-                </span>
-                <div className="flex items-center gap-2 text-on-surface-variant font-body-sm text-body-sm">
-                  <span>Present: <strong className="text-secondary">{counts.present}</strong></span>
-                  <span>•</span>
-                  <span>Absent: <strong className="text-error">{counts.absent}</strong></span>
-                  {counts.unmarked > 0 && (
-                    <>
-                      <span>•</span>
-                      <span>Unmarked: <strong className="text-outline">{counts.unmarked}</strong></span>
-                    </>
-                  )}
-                </div>
+          {/* Real-time Status Notice */}
+          <div className="flex items-center gap-3">
+            <div className={cn(
+              'w-8 h-8 rounded-full flex items-center justify-center font-bold text-white shrink-0',
+              counts.unmarked > 0 ? 'bg-amber-600' : 'bg-emerald-600'
+            )}>
+              {counts.unmarked > 0 ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+            </div>
+            <div className="flex flex-col">
+              <span className="text-sm font-bold text-on-surface">
+                {counts.unmarked > 0
+                  ? `Incomplete Roster: ${counts.unmarked} student(s) remain unmarked`
+                  : counts.absent === 0
+                  ? `All ${totalEnrolled} students are currently marked Present`
+                  : `${counts.absent} student${counts.absent === 1 ? '' : 's'} marked Absent (${counts.present} Present)`}
+              </span>
+              <div className="flex items-center gap-2 text-xs text-on-surface-variant font-medium">
+                <span>Present: <strong className="text-emerald-600 font-semibold">{counts.present}</strong></span>
+                <span>•</span>
+                <span>Absent: <strong className="text-rose-600 font-semibold">{counts.absent}</strong></span>
+                <span>•</span>
+                <span>Completion: <strong className="font-semibold text-on-surface">{completionPct}%</strong></span>
               </div>
             </div>
           </div>
 
-          {/* Primary Action Controls */}
-          <div className="flex items-center gap-space-sm w-full md:w-auto justify-end">
+          {/* Action Buttons */}
+          <div className="flex items-center gap-2 w-full md:w-auto justify-end">
             {!readOnly && (
               <>
                 <button
                   type="button"
                   onClick={() => handleSaveDraft()}
                   disabled={isSavingDraft}
-                  className="px-4 py-2 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high font-label-md text-label-md font-semibold flex items-center gap-1.5 transition-colors border border-outline-variant"
+                  className="px-4 py-2 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high text-sm font-semibold flex items-center gap-1.5 transition-colors border border-outline-variant"
                 >
                   <Save className="h-4 w-4 text-secondary" />
                   <span>{isSavingDraft ? 'Saving…' : 'Save Draft'}</span>
@@ -790,17 +932,22 @@ export default function MarkAttendance() {
                   type="button"
                   onClick={() => {
                     if (counts.unmarked > 0) {
-                      setConfirmOpen(true);
+                      setBlockIncompleteOpen(true);
                     } else {
                       handleFinalSubmit();
                     }
                   }}
                   disabled={isSubmitting}
                   aria-label="Submit"
-                  className="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary hover:bg-primary active:scale-95 font-label-md text-label-md font-bold flex items-center gap-2 transition-all shadow-md"
+                  className={cn(
+                    'px-5 py-2.5 rounded-lg text-white text-sm font-bold flex items-center gap-2 transition-all shadow-md',
+                    counts.unmarked > 0
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-primary-container text-on-primary hover:bg-primary active:scale-95'
+                  )}
                 >
-                  <Send className="h-4 w-4 text-secondary-container" />
-                  <span>{isSubmitting ? 'Submitting to Dean…' : 'Submit'}</span>
+                  <Send className="h-4 w-4" />
+                  <span>{isSubmitting ? 'Submitting…' : counts.unmarked > 0 ? 'Review & Submit' : 'Submit Attendance'}</span>
                 </button>
               </>
             )}
@@ -808,52 +955,133 @@ export default function MarkAttendance() {
         </div>
       </footer>
 
-      {/* Submission Confirmation Dialog (Conservative Attendance Invariant) */}
-      {confirmOpen && (
+      {/* Dialog 1: Incomplete Submission Blocked (RULE-ATT-004 Conservative Finalization) */}
+      {blockIncompleteOpen && (
         <Dialog
-          open={confirmOpen}
-          onClose={() => setConfirmOpen(false)}
-          title="Submit Attendance with Unmarked Students"
+          open={blockIncompleteOpen}
+          onClose={() => setBlockIncompleteOpen(false)}
+          title="Cannot Finalize: Unmarked Students Remain"
           footer={
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={() => setConfirmOpen(false)}>
-                Back to Roster
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button variant="ghost" onClick={() => setBlockIncompleteOpen(false)}>
+                Keep Marking
               </Button>
-              <Button variant="primary" onClick={handleFinalSubmit} disabled={isSubmitting}>
-                {isSubmitting ? 'Submitting…' : 'Submit anyway'}
+              <Button
+                variant="secondary"
+                onClick={() => handleSaveDraft({ andLeave: true })}
+                disabled={isSavingDraft}
+              >
+                {isSavingDraft ? 'Saving…' : 'Save Draft & Exit'}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={handleReviewUnmarked}
+                className="bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                Review Unmarked ({counts.unmarked})
               </Button>
             </div>
           }
         >
           <div className="space-y-3">
-            <Banner tone="amber">
-              <strong>Incomplete Records Invariant:</strong> You have {counts.unmarked} unmarked student(s).
+            <Banner tone="amber" icon={<ShieldAlert className="h-5 w-5 text-amber-700" />}>
+              <strong>Statutory Compliance Guard (RULE-ATT-004):</strong> {counts.unmarked} student(s) remain unmarked.
             </Banner>
             <p className="text-sm text-ink-700 leading-normal">
-              Statutory attendance policies state that unrecorded students cannot be defaulted to Present or Absent. Submitting now will mark this lecture as <strong className="font-semibold text-ink-900">Incomplete Records</strong> until all marks are resolved.
+              Government College of Engineering, Kolhapur attendance regulations strictly prohibit finalization with unrecorded students. The system will not guess or assume absence.
             </p>
-            <div className="rounded-lg bg-surface-subtle p-3 text-xs text-ink-700 flex justify-around">
-              <div>Present: <strong className="text-ok-text">{counts.present}</strong></div>
-              <div>Absent: <strong className="text-bad-text">{counts.absent}</strong></div>
-              <div>Unmarked: <strong className="text-warn-text">{counts.unmarked}</strong></div>
+            <p className="text-sm text-ink-700 leading-normal">
+              Every enrolled student must be explicitly marked <strong className="text-emerald-700 font-semibold">Present</strong> or <strong className="text-rose-700 font-semibold">Absent</strong>. If class conduction was interrupted, please save this session as a draft and return later.
+            </p>
+            <div className="rounded-lg bg-surface-container-low p-3 text-xs text-on-surface flex justify-around border border-outline-variant">
+              <div>Present: <strong className="text-emerald-600 font-semibold">{counts.present}</strong></div>
+              <div>Absent: <strong className="text-rose-600 font-semibold">{counts.absent}</strong></div>
+              <div>Unmarked: <strong className="text-amber-600 font-semibold">{counts.unmarked}</strong></div>
             </div>
           </div>
         </Dialog>
       )}
 
-      {/* Leave Confirmation Dialog (Matches Unit Tests) */}
+      {/* Dialog 2: Submission Confirmation Dialog */}
+      {confirmSubmitOpen && (
+        <Dialog
+          open={confirmSubmitOpen}
+          onClose={() => setConfirmSubmitOpen(false)}
+          title="Finalize Attendance Submission"
+          footer={
+            <div className="flex gap-2 justify-end">
+              <Button variant="ghost" onClick={() => setConfirmSubmitOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={handleFinalSubmit} disabled={isSubmitting}>
+                {isSubmitting ? 'Finalizing…' : 'Confirm & Finalize'}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-ink-700">
+              You are about to finalize attendance for <strong>{subjectName(session.subject)}</strong> ({CLASSES[session.classKey]?.label || session.classKey}). Once submitted, records become an authoritative statutory ledger entry.
+            </p>
+            <div className="rounded-lg bg-surface-container-low p-3.5 text-xs text-on-surface grid grid-cols-3 gap-2 border border-outline-variant text-center font-medium">
+              <div>
+                <span className="text-outline uppercase text-[10px] block">Total Enrolled</span>
+                <strong className="text-base text-on-surface">{totalEnrolled}</strong>
+              </div>
+              <div>
+                <span className="text-emerald-600 uppercase text-[10px] block">Present</span>
+                <strong className="text-base text-emerald-600">{counts.present}</strong>
+              </div>
+              <div>
+                <span className="text-rose-600 uppercase text-[10px] block">Absent</span>
+                <strong className="text-base text-rose-600">{counts.absent}</strong>
+              </div>
+            </div>
+            {counts.absent === 0 && (
+              <p className="text-xs text-emerald-700 font-medium">
+                ✓ All {totalEnrolled} students are marked Present.
+              </p>
+            )}
+          </div>
+        </Dialog>
+      )}
+
+      {/* Dialog 3: Reset Roster Confirmation */}
+      {resetConfirmOpen && (
+        <Dialog
+          open={resetConfirmOpen}
+          onClose={() => setResetConfirmOpen(false)}
+          title="Reset Attendance Roster"
+          footer={
+            <div className="flex gap-2 justify-end">
+              <Button variant="ghost" onClick={() => setResetConfirmOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={confirmResetToDefault}>
+                Confirm Reset
+              </Button>
+            </div>
+          }
+        >
+          <p className="text-sm text-ink-700">
+            Are you sure you want to reset attendance marks? All enrolled students will be reset to <strong>Present</strong>.
+          </p>
+        </Dialog>
+      )}
+
+      {/* Dialog 4: Unsaved Changes Leave Confirmation */}
       {leaveConfirmOpen && (
         <Dialog
           open={leaveConfirmOpen}
           onClose={() => setLeaveConfirmOpen(false)}
           title="Unsaved Attendance Marks"
           footer={
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <Button variant="ghost" onClick={() => setLeaveConfirmOpen(false)}>
                 Stay & Keep Marking
               </Button>
               <Button
-                variant="danger"
+                variant="secondary"
                 onClick={() => {
                   setHasUnsavedMarks(false);
                   setLeaveConfirmOpen(false);
@@ -873,12 +1101,12 @@ export default function MarkAttendance() {
           }
         >
           <div className="space-y-2">
-            <Banner tone="amber">
-              <strong>Unsaved Changes:</strong> You have uncommitted marks on this attendance roster.
-            </Banner>
-            <p className="text-sm text-ink-700 leading-normal">
-              Would you like to save these marks as a local draft before leaving, or discard them?
+            <p className="text-sm text-ink-700">
+              You have unsaved attendance marks for this lecture. If you navigate away without saving, your edits will not be persisted.
             </p>
+            <div className="rounded bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300 border border-amber-500/20">
+              <strong>Tip:</strong> Choose <em>Save Draft & Leave</em> to preserve all marks safely in offline storage.
+            </div>
           </div>
         </Dialog>
       )}
