@@ -12,7 +12,7 @@ from .serializers import (
     NotificationStateSerializer,
     AppNotificationSerializer,
 )
-from .services import process_outbox_queue
+from .services import process_outbox_queue, get_notification_queue_health
 from .notification_service import NotificationService
 
 class UserNotificationListView(APIView):
@@ -156,3 +156,51 @@ class NotificationStateViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NotificationStateSerializer
     permission_classes = [IsHODOrAdminRole]
     filterset_fields = ['is_currently_deficient', 'subject', 'student']
+
+
+class NotificationQueueHealthView(APIView):
+    """
+    Operational health check for the notification outbox queue and worker infrastructure.
+
+    Returns health metrics for monitoring dashboards and operational alerting.
+    Does NOT expose notification content, recipient emails, or credentials.
+
+    Access levels:
+      - HOD/Admin: full metrics including queue depths and worker status.
+      - Other authenticated users: simplified status only (healthy/degraded/critical).
+
+    Response status codes:
+      - 200: Queue is healthy or degraded (application running normally).
+      - 503: Queue is in critical state (dead-letter items or severely delayed).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name='NotificationHealthResponse',
+                fields={
+                    'status': serializers.ChoiceField(choices=['healthy', 'degraded', 'critical', 'unknown']),
+                    'pending_count': serializers.IntegerField(required=False),
+                    'processing_count': serializers.IntegerField(required=False),
+                    'failed_count': serializers.IntegerField(required=False),
+                    'dead_letter_count': serializers.IntegerField(required=False),
+                    'oldest_pending_age_seconds': serializers.IntegerField(required=False),
+                    'last_sent_seconds_ago': serializers.IntegerField(required=False),
+                    'celery_eager_mode': serializers.BooleanField(required=False),
+                    'worker_daemon_healthy': serializers.BooleanField(required=False),
+                    'broker_url_configured': serializers.BooleanField(required=False),
+                }
+            )
+        }
+    )
+    def get(self, request):
+        health = get_notification_queue_health()
+
+        # Non-admin users only see the summary status
+        role = getattr(request.user, 'role', '').upper()
+        if role not in ('ADMIN', 'HOD', 'PRINCIPAL', 'INSTITUTE_OFFICE'):
+            return Response({'status': health['status']}, status=status.HTTP_200_OK)
+
+        http_status = status.HTTP_503_SERVICE_UNAVAILABLE if health['status'] == 'critical' else status.HTTP_200_OK
+        return Response(health, status=http_status)

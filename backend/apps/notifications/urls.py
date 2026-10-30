@@ -7,6 +7,7 @@ from .views import (
     UserNotificationListView,
     NotificationMarkReadView,
     NotificationMarkAllReadView,
+    NotificationQueueHealthView,
 )
 from .intervention_views import (
     StudentInterventionContextView,
@@ -28,5 +29,6 @@ urlpatterns = [
     path('read-all/', NotificationMarkAllReadView.as_view(), name='notification-mark-all-read'),
     path('<int:pk>/read/', NotificationMarkReadView.as_view(), name='notification-mark-read'),
     path('outbox/process/', ProcessOutboxView.as_view(), name='notification-process'),
+    path('health/', NotificationQueueHealthView.as_view(), name='notification-health'),
     path('', include(router.urls)),
 ]

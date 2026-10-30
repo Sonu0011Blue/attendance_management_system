@@ -7,12 +7,50 @@ from typing import Optional
 from django.utils import timezone
 from django.conf import settings
 from django.core.mail import EmailMessage, send_mail
+from django.db import transaction
 from apps.academics.models import Division, Subject
 from apps.students.models import Student
 from apps.common.circuit_breaker import get_circuit_breaker, CircuitOpenException
 from .models import NotificationState, NotificationOutbox
 
 logger = logging.getLogger(__name__)
+
+
+def _schedule_dispatch(outbox_id: int) -> None:
+    """
+    Schedule async dispatch of a NotificationOutbox item via Celery task.
+
+    Uses transaction.on_commit() so the Celery task is ONLY enqueued after the
+    surrounding database transaction commits successfully. This means:
+      - If the attendance/correction/timetable transaction rolls back, NO task is enqueued.
+      - No phantom notifications are sent for rolled-back records.
+      - In development mode (CELERY_TASK_ALWAYS_EAGER=True), the task executes
+        synchronously during the on_commit callback — transparent to callers.
+
+    Falls back gracefully: if the broker is unreachable at dispatch time, the item
+    remains PENDING in the database and will be picked up by the Celery Beat
+    recovery sweep (sweep_pending_notifications) or the polling worker daemon.
+    """
+    from django.db import transaction
+
+    def _enqueue():
+        try:
+            from .tasks import dispatch_outbox_notification
+            dispatch_outbox_notification.apply_async(
+                args=[outbox_id],
+                retry=False,  # Let the task itself manage retries with backoff
+            )
+            logger.debug("[NOTIFY-DISPATCH] Celery task enqueued for outbox_id=%d", outbox_id)
+        except Exception as broker_exc:
+            # Broker unavailable or misconfigured — log warning but do NOT raise.
+            # The notification remains PENDING in the DB and will be recovered by the sweep.
+            logger.warning(
+                "[NOTIFY-DISPATCH] Could not enqueue Celery task for outbox_id=%d: %s. "
+                "Notification remains PENDING and will be recovered by the periodic sweep.",
+                outbox_id, str(broker_exc)
+            )
+
+    transaction.on_commit(_enqueue)
 
 class BaseEmailProvider(ABC):
     @abstractmethod
@@ -164,7 +202,7 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
                         subject_line = f"REPEAT ATTENDANCE WARNING #{state.reminder_count}: {sub.code} ({overall_pct}%)"
 
                 if should_alert:
-                    NotificationOutbox.objects.create(
+                    outbox_item = NotificationOutbox.objects.create(
                         recipient_email=st.official_email,
                         student=st,
                         subject_line=subject_line,
@@ -172,6 +210,12 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
                         notification_type='THRESHOLD_75_WARNING',
                         status='PENDING'
                     )
+                    # PROD-NOTIFY-01: Dispatch Celery task after the DB transaction commits.
+                    # In development (CELERY_TASK_ALWAYS_EAGER=True), this runs synchronously.
+                    # In production, this enqueues a task to the Redis-backed Celery broker.
+                    # The on_commit hook guarantees the task is NEVER triggered if the surrounding
+                    # transaction rolls back, preventing phantom notifications.
+                    _schedule_dispatch(outbox_item.id)
 
             else:
                 # Student recovered or compliant
@@ -214,16 +258,25 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
         if not candidate_items:
             return 0
 
-        claimed_ids = [item.id for item in candidate_items]
-        NotificationOutbox.objects.filter(id__in=claimed_ids).update(
-            status='PROCESSING',
-            updated_at=timezone.now()
-        )
+        claimed_items = []
+        for item in candidate_items:
+            # Atomic compare-and-swap: only items transitioned by this worker are processed
+            updated = NotificationOutbox.objects.filter(
+                id=item.id
+            ).filter(claim_q).update(
+                status='PROCESSING',
+                updated_at=timezone.now()
+            )
+            if updated > 0:
+                claimed_items.append(item)
+
+        if not claimed_items:
+            return 0
 
     email_service = get_email_service()
     dispatched_count = 0
 
-    for outbox_item in candidate_items:
+    for outbox_item in claimed_items:
         try:
             success = email_service.send_email(
                 to_email=outbox_item.recipient_email,
@@ -267,3 +320,91 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
             outbox_item.save(update_fields=['retry_count', 'status', 'error_message', 'updated_at'])
 
     return dispatched_count
+
+
+def get_notification_queue_health() -> dict:
+    """
+    Returns operational health metrics for the notification outbox queue.
+
+    Used by /api/v1/notifications/health/ endpoint and operational dashboards.
+    Does NOT expose notification content, recipient emails, or credentials.
+
+    Returns a dict with:
+      - status: 'healthy' | 'degraded' | 'critical' | 'unknown'
+      - pending_count: number of PENDING items waiting to be sent
+      - processing_count: number of items currently PROCESSING
+      - failed_count: number of FAILED items awaiting retry
+      - dead_letter_count: number of permanently FAILED items
+      - oldest_pending_age_seconds: age of the oldest pending notification (0 if none)
+      - last_sent_seconds_ago: seconds since the last SENT notification (-1 if never)
+      - celery_eager_mode: True if Celery is running in synchronous development mode
+      - worker_daemon_healthy: True if the polling worker heartbeat file is fresh
+    """
+    from django.db.models import Min
+    from django.utils import timezone
+    import os
+    import json
+    import time
+
+    now = timezone.now()
+
+    pending_count = NotificationOutbox.objects.filter(status='PENDING').count()
+    processing_count = NotificationOutbox.objects.filter(status='PROCESSING').count()
+    failed_count = NotificationOutbox.objects.filter(status='FAILED').count()
+    dead_letter_count = NotificationOutbox.objects.filter(status='FAILED_PERMANENT').count()
+
+    # Oldest pending notification age
+    oldest_pending_age_seconds = 0
+    oldest = NotificationOutbox.objects.filter(status='PENDING').aggregate(oldest=Min('created_at'))['oldest']
+    if oldest:
+        oldest_pending_age_seconds = int((now - oldest).total_seconds())
+
+    # Last successful send
+    last_sent_seconds_ago = -1
+    last_sent = NotificationOutbox.objects.filter(status='SENT').order_by('-sent_at').values('sent_at').first()
+    if last_sent and last_sent['sent_at']:
+        last_sent_seconds_ago = int((now - last_sent['sent_at']).total_seconds())
+
+    # Celery mode detection
+    celery_eager = getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', True)
+
+    # Worker daemon heartbeat check
+    heartbeat_path = os.environ.get(
+        'NOTIFICATION_WORKER_HEARTBEAT_FILE',
+        os.path.join(os.environ.get('TEMP', os.environ.get('TMPDIR', '/tmp')), 'ams_notification_worker_heartbeat.json')
+    )
+    worker_daemon_healthy = False
+    worker_daemon_age = -1
+    try:
+        if os.path.exists(heartbeat_path):
+            with open(heartbeat_path, 'r', encoding='utf-8') as f:
+                hb = json.load(f)
+            age = time.time() - hb.get('timestamp', 0)
+            worker_daemon_age = int(age)
+            worker_daemon_healthy = hb.get('status') == 'running' and age < 120
+    except Exception:
+        pass
+
+    # Determine overall status
+    if dead_letter_count > 0 or (failed_count > 0 and oldest_pending_age_seconds > 3600):
+        status = 'critical'
+    elif failed_count > 0 or (pending_count > 0 and oldest_pending_age_seconds > 300):
+        status = 'degraded'
+    elif pending_count == 0 and failed_count == 0:
+        status = 'healthy'
+    else:
+        status = 'healthy'
+
+    return {
+        'status': status,
+        'pending_count': pending_count,
+        'processing_count': processing_count,
+        'failed_count': failed_count,
+        'dead_letter_count': dead_letter_count,
+        'oldest_pending_age_seconds': oldest_pending_age_seconds,
+        'last_sent_seconds_ago': last_sent_seconds_ago,
+        'celery_eager_mode': celery_eager,
+        'worker_daemon_healthy': worker_daemon_healthy,
+        'worker_daemon_heartbeat_age_seconds': worker_daemon_age,
+        'broker_url_configured': bool(getattr(settings, 'CELERY_BROKER_URL', 'memory://') != 'memory://'),
+    }

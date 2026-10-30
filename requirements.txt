@@ -23,6 +23,13 @@ psycopg2-binary>=2.9.9
 gunicorn>=22.0.0
 # whitenoise>=6.6.0  # Optional for standalone static file serving if not offloaded to Nginx reverse proxy
 
+# Asynchronous Task Processing (Notification Worker)
+# Celery: distributed task queue for asynchronous notification dispatch.
+# Redis: message broker and optional result backend. Requires a running Redis server in production.
+# In development (DEBUG=True), tasks run synchronously in-process — Redis not required.
+celery>=5.4.0,<5.5
+redis>=5.2.0,<6.0
+
 # Testing
 pytest>=8.0.0
 pytest-django>=4.8.0

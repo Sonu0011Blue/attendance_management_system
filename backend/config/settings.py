@@ -284,6 +284,83 @@ STAGING_EMAIL_OVERRIDE = os.getenv('STAGING_EMAIL_OVERRIDE')
 if EMAIL_PROVIDER == 'smtp' and not EMAIL_HOST_PASSWORD and not DEBUG:
     raise ValueError("Production Configuration Error: EMAIL_HOST_PASSWORD must be configured when EMAIL_PROVIDER=smtp.")
 
+# ==============================================================================
+# Celery & Asynchronous Notification Worker Configuration (PROD-NOTIFY-01)
+# ==============================================================================
+#
+# Operating Modes:
+#   Development (DEBUG=True):
+#     - CELERY_TASK_ALWAYS_EAGER=True by default: tasks run synchronously in-process.
+#     - Redis NOT required to start the application.
+#     - Set CELERY_TASK_ALWAYS_EAGER=False and start Redis to test real async locally.
+#
+#   Production (DEBUG=False):
+#     - CELERY_BROKER_URL must be explicitly configured (e.g., redis://redis:6379/0).
+#     - Application startup raises immediately if CELERY_BROKER_URL is absent in production.
+#     - Workers process outbox items asynchronously after transaction.on_commit fires.
+#     - Polling worker daemon (run_notification_worker) provides a fallback recovery path
+#       for missed or unprocessed tasks, but is NOT the primary dispatch path in production.
+#
+_CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', '')
+_CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', '')
+
+# In production, broker URL is mandatory
+if not DEBUG and not _CELERY_BROKER_URL:
+    raise ValueError(
+        "Production Configuration Error (PROD-NOTIFY-01): CELERY_BROKER_URL must be configured "
+        "when DEBUG=False. Example: CELERY_BROKER_URL=redis://redis:6379/0\n"
+        "The notification worker cannot operate without a message broker in production."
+    )
+
+# Celery broker — fall back to in-memory stub in development
+CELERY_BROKER_URL = _CELERY_BROKER_URL or 'memory://'
+CELERY_RESULT_BACKEND = _CELERY_RESULT_BACKEND or 'cache+memory://'
+
+# In development: run tasks synchronously in-process (no Redis required)
+# Override with CELERY_TASK_ALWAYS_EAGER=False to test real async locally
+_always_eager_env = os.getenv('CELERY_TASK_ALWAYS_EAGER', '')
+if _always_eager_env.lower() in ('false', '0', 'no'):
+    CELERY_TASK_ALWAYS_EAGER = False
+elif _always_eager_env.lower() in ('true', '1', 'yes'):
+    CELERY_TASK_ALWAYS_EAGER = True
+else:
+    # Default: eager in development, deferred in production
+    CELERY_TASK_ALWAYS_EAGER = DEBUG
+
+CELERY_TASK_EAGER_PROPAGATES = True  # Propagate exceptions in eager mode for correct test semantics
+
+# Serialization
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = True
+
+# Task reliability: retries, acknowledgement, and idempotency
+CELERY_TASK_ACKS_LATE = True              # Worker acknowledges AFTER task completes (not before)
+CELERY_TASK_REJECT_ON_WORKER_LOST = True  # Re-queue tasks if a worker process crashes
+CELERY_TASK_MAX_RETRIES = 5              # Maximum per-task retry attempts before giving up
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1    # Prevent starvation: fetch one task at a time
+
+# Outbox-specific task settings
+CELERY_NOTIFICATION_BATCH_SIZE = int(os.getenv('CELERY_NOTIFICATION_BATCH_SIZE', '10'))
+CELERY_NOTIFICATION_MAX_RETRIES = int(os.getenv('CELERY_NOTIFICATION_MAX_RETRIES', '3'))
+
+# Celery Beat periodic schedules — used for the recovery sweep
+# (recovers notifications that were never triggered via on_commit e.g. after crash)
+CELERY_BEAT_SCHEDULE = {
+    'notification-outbox-recovery-sweep': {
+        'task': 'apps.notifications.tasks.sweep_pending_notifications',
+        'schedule': float(os.getenv('CELERY_NOTIFICATION_RECOVERY_INTERVAL_SECONDS', '120')),
+        'options': {'expires': 60},
+    },
+    'notification-abandoned-lease-recovery': {
+        'task': 'apps.notifications.tasks.recover_abandoned_processing',
+        'schedule': float(os.getenv('CELERY_ABANDONED_RECOVERY_INTERVAL_SECONDS', '300')),
+        'options': {'expires': 120},
+    },
+}
+
 # Security Hardening & HTTP Response Headers
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
