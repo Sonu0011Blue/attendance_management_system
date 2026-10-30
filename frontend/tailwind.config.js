@@ -1,6 +1,7 @@
 /** AMS Modern Institutional Design System Tokens (Version 2.0 + Academic Sovereign Stitch Integration) */
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {

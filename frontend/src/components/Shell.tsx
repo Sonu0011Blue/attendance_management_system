@@ -14,17 +14,36 @@ import {
   Pencil,
   Shield,
   ShieldCheck,
+  User,
   Users,
   X,
   BarChart3,
   AlertTriangle,
+  ShieldAlert,
+  LayoutDashboard,
+  UploadCloud,
+  FileSpreadsheet,
+  Activity,
+  Database,
+  HardDrive,
+  Building2,
+  UserCheck,
+  Palette,
+  AlertCircle,
+  CheckCheck,
+  Check,
+  BellOff,
+  Info,
+  ExternalLink,
+  Loader2,
 } from 'lucide-react';
 import type { Role } from '../types';
-import { COLLEGE, ROLE_USER } from '../data/catalog';
+import { ROLE_USER } from '../data/catalog';
 import { useApp } from '../store/AppStore';
+import { useInstitution } from '../context/InstitutionContext';
 import { getAllPendingOperations } from '../lib/offlineStorage';
-import { getCurrentUser } from '../lib/api';
-import { cn, fmtDayMonth } from '../lib/format';
+import { getCurrentUser, notificationsApi, type AppNotificationItem } from '../lib/api';
+import { cn } from '../lib/format';
 import { Avatar, Banner, Button, Dialog, Logo } from './ui';
 import { MfaSettingsModal } from './MfaSettingsModal';
 
@@ -43,23 +62,39 @@ export const ROLE_HOME: Record<Role, string> = {
   admin: '/admin',
   principal: '/principal',
   office: '/office',
+  platform: '/platform',
 };
 
 function useNav(role: Role): NavItem[] {
   const { corrections } = useApp();
   const pending = corrections.filter((c) => c.status === 'pending').length;
+  if (role === 'platform') {
+    return [
+      { to: '/platform', label: 'Platform Overview', icon: LayoutDashboard, end: true, section: 'Platform Governance' },
+      { to: '/admin', label: 'College Admin View', icon: Building2, section: 'Active College Context' },
+      { to: '/admin/settings', label: 'Institution & Branding', icon: Palette, section: 'Active College Context' },
+      { to: '/admin/upload', label: 'Data Upload Centre', icon: UploadCloud, section: 'Active College Context' },
+      { to: '/admin/academic-config', label: 'Academic Structure', icon: Building2, section: 'Active College Context' },
+      { to: '/admin/users', label: 'User Directory', icon: UserCheck, section: 'Active College Context' },
+      { to: '/admin/audit', label: 'Compliance Audit', icon: Shield, section: 'Global Compliance' },
+    ];
+  }
   if (role === 'faculty') {
     return [
       { to: '/faculty', label: 'Today Schedule', icon: Home, end: true, section: 'Core Workspace' },
       { to: '/faculty/timetable', label: 'Weekly Timetable', icon: CalendarDays, section: 'Core Workspace' },
       { to: '/faculty/history', label: 'Lectures Archive', icon: Clock, section: 'Core Workspace' },
       { to: '/faculty/corrections', label: 'Correction Requests', icon: Pencil, section: 'Governance & Compliance' },
+      { to: '/faculty/escalations', label: 'Student Escalations', icon: ShieldAlert, section: 'Governance & Compliance' },
     ];
   }
   if (role === 'hod') {
     return [
       { to: '/hod', label: 'Executive Dashboard', icon: LayoutGrid, end: true, section: 'Core Workspace' },
+      { to: '/hod/planner', label: 'Timetable Planner', icon: CalendarDays, section: 'Core Workspace' },
       { to: '/hod/approvals', label: 'Approvals & Leaves', icon: CheckCircle2, badge: pending, section: 'Governance & Compliance' },
+      { to: '/hod/timetable-requests', label: 'Timetable Requests', icon: CalendarDays, section: 'Governance & Compliance' },
+      { to: '/hod/escalations', label: 'Academic Escalations', icon: ShieldAlert, section: 'Governance & Compliance' },
       { to: '/hod/reports', label: 'Statutory Reports', icon: FileText, section: 'Governance & Compliance' },
     ];
   }
@@ -68,6 +103,7 @@ function useNav(role: Role): NavItem[] {
       { to: '/principal', label: 'Executive Dashboard', icon: LayoutGrid, end: true, section: 'Institutional Oversight' },
       { to: '/principal/overview', label: 'Department Analytics', icon: BarChart3, section: 'Institutional Oversight' },
       { to: '/principal/defaulters', label: 'At-Risk Monitoring', icon: AlertTriangle, section: 'Institutional Oversight' },
+      { to: '/principal/escalations', label: 'Academic Escalations', icon: ShieldAlert, section: 'Institutional Oversight' },
       { to: '/principal/reports', label: 'Statutory Reports', icon: FileText, section: 'Compliance & Audit' },
       { to: '/principal/audit', label: 'Activity & Audit Ledger', icon: Shield, section: 'Compliance & Audit' },
     ];
@@ -83,10 +119,20 @@ function useNav(role: Role): NavItem[] {
     ];
   }
   return [
-    { to: '/admin', label: 'Student Directory', icon: Users, end: true, section: 'System Administration' },
-    { to: '/admin/timetable', label: 'Master Timetable', icon: CalendarDays, section: 'System Administration' },
-    { to: '/admin/reports', label: 'Reports Hub', icon: FileText, section: 'Governance & Compliance' },
-    { to: '/admin/audit', label: 'Compliance Audit', icon: Shield, section: 'System Administration' },
+    { to: '/admin', label: 'Admin Overview', icon: LayoutDashboard, end: true, section: 'Operations & Ingestion' },
+    { to: '/admin/upload', label: 'Data Upload Centre', icon: UploadCloud, section: 'Operations & Ingestion' },
+    { to: '/admin/extraction', label: 'Extraction Workbench', icon: FileSpreadsheet, section: 'Operations & Ingestion' },
+    { to: '/admin/jobs', label: 'Import Job Ledger', icon: Database, section: 'Operations & Ingestion' },
+    { to: '/admin/data-quality', label: 'Data Quality Audit', icon: Activity, section: 'Governance & Safeguards' },
+    { to: '/admin/settings', label: 'Institution & Branding', icon: Palette, section: 'Governance & Safeguards' },
+    { to: '/admin/users', label: 'Users & RBAC Roles', icon: UserCheck, section: 'Governance & Safeguards' },
+    { to: '/admin/academic-config', label: 'Academic Structure', icon: Building2, section: 'Governance & Safeguards' },
+    { to: '/admin/backups', label: 'Safe Backups', icon: HardDrive, section: 'Governance & Safeguards' },
+    { to: '/admin/students', label: 'Student Directory', icon: Users, section: 'Institutional Ledgers' },
+    { to: '/admin/timetable', label: 'Master Timetable', icon: CalendarDays, section: 'Institutional Ledgers' },
+    { to: '/admin/timetable-requests', label: 'Timetable Requests', icon: CalendarDays, section: 'Institutional Ledgers' },
+    { to: '/admin/reports', label: 'Reports Hub', icon: FileText, section: 'Institutional Ledgers' },
+    { to: '/admin/audit', label: 'Compliance Audit', icon: Shield, section: 'Governance & Safeguards' },
   ];
 }
 
@@ -135,93 +181,367 @@ export function PreviewBar() {
 // Notifications
 // ---------------------------------------------------------------------------
 
-interface Note { id: string; title: string; detail: string; to?: string }
-
-function useNotes(role: Role): Note[] {
-  const { corrections, sessions } = useApp();
-  if (role === 'hod') {
-    const pending = corrections.filter((c) => c.status === 'pending');
-    return [
-      ...pending.slice(0, 4).map((c) => ({
-        id: c.id,
-        title: `Correction awaiting approval · PRN ${c.prn.slice(-4)}`,
-        detail: `Requested ${fmtDayMonth(c.requestedAt)}`,
-        to: '/hod/approvals',
-      })),
-      { id: 'due', title: 'Monthly statutory defaulter list due', detail: "To Principal's office by month-end", to: '/hod/reports?type=defaulter' },
-    ];
-  }
-  if (role === 'faculty') {
-    const decided = corrections.filter((c) => c.facultyId === 'f-patil' && (c.status === 'approved' || c.status === 'rejected'));
-    const incomplete = sessions.filter((s) => s.record === 'incomplete').length;
-    return [
-      ...(incomplete ? [{ id: 'inc', title: `${incomplete} lecture(s) have incomplete records`, detail: 'Mark remaining students to finalize', to: '/faculty/history?filter=incomplete' }] : []),
-      ...decided.map((c) => ({ id: c.id, title: `HOD ${c.status} correction · ${c.prn.slice(-4)}`, detail: c.decisionNote ?? '', to: '/faculty/corrections' })),
-    ];
-  }
-  if (role === 'principal') {
-    return [
-      { id: 'defaulters', title: 'Institutional Defaulter Monitoring', detail: 'Review students below 75% threshold', to: '/principal/defaulters' },
-      { id: 'audits', title: 'Statutory compliance ledger updated', detail: 'View recent system activity and approvals', to: '/principal/audit' },
-    ];
-  }
-  if (role === 'office') {
-    return [
-      { id: 'incomplete', title: 'Pending lecture filings follow-up', detail: 'Check and notify faculty for overdue attendance', to: '/office/incomplete' },
-      { id: 'register', title: 'Attendance Register Ready', detail: 'Generate statutory division register', to: '/office/register' },
-    ];
-  }
-  return [
-    { id: 'imp', title: 'Import finished · TY_CSE_DivB_2026-27.xlsx', detail: '212 rows processed · 0 errors', to: '/admin/audit' },
-    { id: 'clash', title: 'Timetable room clash resolved', detail: 'CS604 · TY CSE — Div B · Thu 14:15', to: '/admin/timetable' },
-  ];
-}
-
 export function NotificationBell({ role }: { role: Role }) {
-  const notes = useNotes(role);
   const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState(role === 'admin');
+  const [activeTab, setActiveTab] = useState<'all' | 'unread'>('all');
+  const [notifications, setNotifications] = useState<AppNotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
+  const [offlineDraftsCount, setOfflineDraftsCount] = useState(0);
   const navigate = useNavigate();
   const ref = useClickOutside<HTMLDivElement>(() => setOpen(false));
-  const count = seen ? 0 : notes.length;
+
+  const roleLabel =
+    role === 'faculty' ? 'Faculty' :
+    role === 'hod' ? 'HOD' :
+    role === 'admin' ? 'Admin' :
+    role === 'principal' ? 'Principal' : 'Office';
+
+  const fetchNotifications = async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    try {
+      try {
+        const ops = await getAllPendingOperations();
+        setOfflineDraftsCount(ops.length);
+      } catch {
+        // ignore offline queue read error
+      }
+
+      const res = await notificationsApi.list();
+      if (res.ok && res.data) {
+        setNotifications(res.data.notifications || []);
+        setUnreadCount(res.data.unread_count || 0);
+        setTotalCount(res.data.total_count || 0);
+      }
+    } finally {
+      if (showLoading) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    const timer = setInterval(() => {
+      fetchNotifications();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [role]);
+
+  // Close on Escape key
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open]);
+
+  const handleOpenToggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) {
+      fetchNotifications(notifications.length === 0);
+    }
+  };
+
+  const handleMarkOneRead = async (e: React.MouseEvent, id: number) => {
+    e.stopPropagation();
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, is_read: true, read_at: new Date().toISOString() } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+    await notificationsApi.markRead(id);
+  };
+
+  const handleMarkAllRead = async () => {
+    if (unreadCount === 0 || markingAll) return;
+    setMarkingAll(true);
+    setNotifications((prev) =>
+      prev.map((n) => ({ ...n, is_read: true, read_at: new Date().toISOString() }))
+    );
+    setUnreadCount(0);
+    try {
+      await notificationsApi.markAllRead();
+    } finally {
+      setMarkingAll(false);
+    }
+  };
+
+  const handleNotificationAction = async (notif: AppNotificationItem) => {
+    if (!notif.is_read) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, is_read: true, read_at: new Date().toISOString() } : n))
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      notificationsApi.markRead(notif.id);
+    }
+    setOpen(false);
+    if (notif.action_url) {
+      const target = notif.action_url.replace(/^#/, '');
+      navigate(target);
+    }
+  };
+
+  const displayedNotifications = activeTab === 'unread'
+    ? notifications.filter((n) => !n.is_read)
+    : notifications;
 
   return (
     <div className="relative" ref={ref}>
       <button
         type="button"
-        onClick={() => { setOpen((o) => !o); setSeen(true); }}
-        className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
-        aria-label={`Notifications${count ? ` (${count} unread)` : ''}`}
+        onClick={handleOpenToggle}
+        className={cn(
+          'relative rounded-lg p-2 transition-colors',
+          open ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+        )}
+        aria-label={`Notifications${unreadCount ? ` (${unreadCount} unread)` : ''}`}
+        aria-expanded={open}
       >
         <Bell className="h-5 w-5" />
-        {count > 0 && (
-          <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-xs">
-            {count}
+        {unreadCount > 0 && (
+          <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-xs animate-in zoom-in-75">
+            {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
       </button>
+
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-84 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-xl animate-in fade-in zoom-in-95 duration-100">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 bg-slate-50/80">
-            <span className="text-sm font-bold text-slate-900">Institutional Alerts</span>
-            <span className="text-xs text-slate-500 font-medium">{notes.length} total</span>
+        <div
+          role="region"
+          aria-label="Notification Centre"
+          className="absolute right-0 z-50 mt-2 w-96 sm:w-[420px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-2xl animate-in fade-in zoom-in-95 duration-100 divide-y divide-slate-100"
+        >
+          {/* Panel Header */}
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 bg-slate-50/90">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Notifications</h2>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                {unreadCount > 0 ? (
+                  <span className="text-blue-700 font-semibold">{unreadCount} unread</span>
+                ) : (
+                  <span>All caught up</span>
+                )}
+                {' · '}
+                <span>{roleLabel} workspace</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              disabled={unreadCount === 0 || markingAll}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors',
+                unreadCount > 0
+                  ? 'text-blue-700 hover:bg-blue-100/60 active:bg-blue-200/50'
+                  : 'text-slate-400 cursor-not-allowed opacity-60'
+              )}
+            >
+              {markingAll ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCheck className="h-3.5 w-3.5" />
+              )}
+              <span>Mark all read</span>
+            </button>
           </div>
-          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-            {notes.length === 0 ? (
-              <div className="px-4 py-8 text-center text-sm text-slate-500">You are all caught up. No pending notifications.</div>
+
+          {/* Filter Tabs */}
+          <div className="flex items-center gap-1 px-3 py-1.5 bg-white border-b border-slate-100 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveTab('all')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all',
+                activeTab === 'all'
+                  ? 'bg-slate-100 text-slate-900 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              )}
+            >
+              <span>All</span>
+              <span className="rounded-full bg-slate-200/70 px-1.5 py-0.2 text-[10px] font-semibold text-slate-700">
+                {totalCount}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('unread')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all',
+                activeTab === 'unread'
+                  ? 'bg-blue-50 text-blue-800 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              )}
+            >
+              <span>Unread</span>
+              {unreadCount > 0 && (
+                <span className="rounded-full bg-blue-200 text-blue-900 px-1.5 py-0.2 text-[10px] font-bold">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Scrollable Notifications List */}
+          <div className="max-h-[60vh] sm:max-h-[420px] overflow-y-auto divide-y divide-slate-100 focus:outline-none">
+            {loading ? (
+              <div className="flex items-center justify-center py-12 gap-2 text-slate-400 text-xs font-semibold">
+                <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                <span>Refreshing notifications…</span>
+              </div>
+            ) : displayedNotifications.length === 0 ? (
+              <div className="py-12 px-6 text-center">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 mb-2.5">
+                  <BellOff className="h-5 w-5" />
+                </div>
+                <div className="text-sm font-bold text-slate-800">
+                  {activeTab === 'unread' ? 'No unread notifications' : 'No notifications'}
+                </div>
+                <div className="text-xs text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
+                  {activeTab === 'unread'
+                    ? 'You have reviewed all pending notifications in this workspace.'
+                    : 'You are completely caught up on your academic duties.'}
+                </div>
+              </div>
             ) : (
-              notes.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => { setOpen(false); if (n.to) navigate(n.to); }}
-                  className="block w-full px-4 py-3 text-left hover:bg-slate-50 transition-colors"
-                >
-                  <div className="text-sm font-semibold text-slate-800 leading-snug">{n.title}</div>
-                  {n.detail && <div className="mt-0.5 text-xs text-slate-500 leading-normal">{n.detail}</div>}
-                </button>
-              ))
+              displayedNotifications.map((notif) => {
+                const isCritical = notif.severity === 'CRITICAL';
+                const isWarning = notif.severity === 'WARNING';
+                const isActionRequired = notif.category === 'ACTION_REQUIRED' || isCritical;
+
+                return (
+                  <div
+                    key={notif.id}
+                    className={cn(
+                      'p-4 transition-colors relative group',
+                      notif.is_read ? 'bg-white hover:bg-slate-50/70' : 'bg-blue-50/30 hover:bg-blue-50/50'
+                    )}
+                  >
+                    <div className="flex items-start gap-3">
+                      {/* Severity Icon Indicator */}
+                      <div
+                        className={cn(
+                          'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-2xs',
+                          isCritical
+                            ? 'bg-rose-100 text-rose-700'
+                            : isWarning
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-blue-100 text-blue-700'
+                        )}
+                      >
+                        {isCritical ? (
+                          <AlertCircle className="h-4 w-4" />
+                        ) : isWarning ? (
+                          <AlertTriangle className="h-4 w-4" />
+                        ) : (
+                          <Info className="h-4 w-4" />
+                        )}
+                      </div>
+
+                      {/* Content Area */}
+                      <div className="flex-1 min-w-0 pr-6">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={cn(
+                              'text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded',
+                              isCritical
+                                ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                : isWarning
+                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            )}
+                          >
+                            {isActionRequired ? 'Action required' : notif.category.replace('_', ' ')}
+                          </span>
+
+                          {notif.context_label && (
+                            <span className="text-xs font-bold text-slate-800 truncate">
+                              {notif.context_label}
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="mt-1 text-sm font-bold text-slate-900 leading-tight">
+                          {notif.title}
+                        </h3>
+
+                        <p className="mt-1 text-xs text-slate-600 leading-relaxed break-words">
+                          {notif.description}
+                        </p>
+
+                        <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
+                          {notif.action_url ? (
+                            <button
+                              type="button"
+                              onClick={() => handleNotificationAction(notif)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition-colors border border-blue-200 shadow-2xs"
+                            >
+                              <span>{notif.action_label || 'Review details'}</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+
+                          <span className="text-[11px] text-slate-400 font-medium">
+                            {notif.created_at_formatted || 'Recently'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Unread mark / Quick action button */}
+                      <div className="absolute right-3 top-3">
+                        {!notif.is_read ? (
+                          <button
+                            type="button"
+                            onClick={(e) => handleMarkOneRead(e, notif.id)}
+                            title="Mark as read"
+                            aria-label="Mark as read"
+                            className="h-6 w-6 rounded-md flex items-center justify-center text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition-colors"
+                          >
+                            <span className="h-2 w-2 rounded-full bg-blue-600 block group-hover:hidden" />
+                            <Check className="h-3.5 w-3.5 hidden group-hover:block" />
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-300 font-bold uppercase tracking-wider">
+                            Read
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             )}
+          </div>
+
+          {/* Sync Status Footer */}
+          <div className="p-3 bg-slate-50/90 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  'h-2 w-2 rounded-full shrink-0',
+                  offlineDraftsCount > 0 ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
+                )}
+              />
+              <span>
+                {offlineDraftsCount > 0
+                  ? `${offlineDraftsCount} offline draft(s) stored locally on this device`
+                  : 'Synchronization status: All local drafts are synchronized'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate('/profile');
+              }}
+              className="text-xs font-semibold text-blue-700 hover:underline"
+            >
+              Settings
+            </button>
           </div>
         </div>
       )}
@@ -256,19 +576,26 @@ const roleBadge = (role: Role) => {
 
 export function AccountMenu({ role, compact }: { role: Role; compact?: boolean }) {
   const currentUser = getCurrentUser();
+  const fallbackPerson = (role && ROLE_USER[role]) || {
+    id: role || 'user',
+    name: role ? role.toUpperCase() : 'User',
+    initials: role ? role.slice(0, 2).toUpperCase() : 'US',
+    email: 'user@gcoek.ac.in',
+    role: role || 'faculty',
+  };
   const user = currentUser
     ? {
         id: currentUser.id,
-        name: currentUser.full_name || currentUser.email || ROLE_USER[role].name,
-        email: currentUser.email || ROLE_USER[role].email,
-        initials: (currentUser.full_name || currentUser.email || ROLE_USER[role].name)
+        name: currentUser.full_name || currentUser.email || fallbackPerson.name,
+        email: currentUser.email || fallbackPerson.email,
+        initials: (currentUser.full_name || currentUser.email || fallbackPerson.name)
           .split(' ')
           .map((n: string) => n[0])
           .join('')
           .slice(0, 2)
           .toUpperCase(),
       }
-    : ROLE_USER[role];
+    : fallbackPerson;
   const { signOut, syncPending } = useApp();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmDiscardStep, setConfirmDiscardStep] = useState(false);
@@ -360,6 +687,22 @@ export function AccountMenu({ role, compact }: { role: Role; compact?: boolean }
             </div>
           </div>
           <div className="p-1 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate('/profile');
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <User className="h-4 w-4 text-indigo-600" />
+                <span>Profile & Security</span>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200">
+                Account
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -552,6 +895,18 @@ function BottomNav({
 
 export function AppLayout({ role }: { role: Role }) {
   const items = useNav(role);
+  const {
+    institution,
+    isPlatformAdmin,
+    activeContextCode,
+    availableInstitutions,
+    switchInstitution,
+    institutionName,
+    shortName,
+    department,
+    footerText,
+    logoUrl,
+  } = useInstitution();
   const { hasUnsavedMarks, setHasUnsavedMarks, sessions } = useApp();
   const [unsavedNavTarget, setUnsavedNavTarget] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -597,25 +952,44 @@ export function AppLayout({ role }: { role: Role }) {
             <Menu className="h-5 w-5" />
           </button>
 
-          <Logo size={36} />
+          <Logo size={36} src={logoUrl} shortName={shortName} />
 
           <div className="min-w-0 flex flex-col justify-center">
             <div className="flex items-center gap-2">
               <span className="text-[17px] font-bold text-slate-900 tracking-tight truncate">
-                GCOEK AMS
+                {institution?.app_display_name || (shortName ? `${shortName} AMS` : 'GCOEK AMS')}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider font-semibold border border-slate-200 shrink-0">
-                Autonomous
+                {institution?.status_badge || 'AUTONOMOUS'}
               </span>
             </div>
             <span className="text-xs text-slate-500 font-medium hidden md:inline truncate">
-              {COLLEGE.name}
+              {institutionName}
             </span>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2 ml-2 pl-3 border-l border-slate-200 shrink-0">
+          {/* Platform Admin Institutional Context Switcher */}
+          {isPlatformAdmin && (
+            <div className="hidden lg:flex items-center gap-2 ml-2 pl-3 border-l border-slate-200 shrink-0">
+              <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">Tenant Scope:</span>
+              <select
+                value={activeContextCode || ''}
+                onChange={(e) => switchInstitution(e.target.value || null)}
+                className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Global Platform (All Colleges)</option>
+                {availableInstitutions.map((inst) => (
+                  <option key={inst.code} value={inst.code}>
+                    {inst.code} - {inst.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="hidden xl:flex items-center gap-2 ml-2 pl-3 border-l border-slate-200 shrink-0">
             <span className="px-3 py-1 rounded-full bg-slate-50 text-slate-700 text-xs border border-slate-200/90 font-medium">
-              AY 2024–25 • Even Semester (IV/VI/VIII)
+              Statutory Threshold: {Number(institution?.statutory_attendance_threshold ?? 75).toFixed(2)}%
             </span>
           </div>
         </div>
@@ -656,10 +1030,10 @@ export function AppLayout({ role }: { role: Role }) {
           <div className="p-4 border-t border-slate-200/80 bg-slate-50/60 text-xs text-slate-500">
             <div className="flex items-center justify-between">
               <div className="flex flex-col">
-                <span className="font-semibold text-slate-800">GCOEK AMS v2.4</span>
+                <span className="font-semibold text-slate-800">{institution?.app_display_name || `${shortName} AMS`}</span>
                 <span className="text-[11px] text-slate-400">Institutional Edition</span>
               </div>
-              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 font-mono text-[10px] text-slate-700 font-semibold">GCOEK</span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 font-mono text-[10px] text-slate-700 font-semibold">{shortName}</span>
             </div>
           </div>
         </aside>
@@ -672,10 +1046,10 @@ export function AppLayout({ role }: { role: Role }) {
               <div>
                 <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50/70">
                   <div className="flex items-center gap-3">
-                    <Logo size={34} />
+                    <Logo size={34} src={logoUrl} shortName={shortName} />
                     <div>
-                      <div className="text-sm font-bold text-slate-900">{COLLEGE.short}</div>
-                      <div className="text-[11px] text-slate-500">{COLLEGE.departmentShort}</div>
+                      <div className="text-sm font-bold text-slate-900">{shortName}</div>
+                      <div className="text-[11px] text-slate-500">{department}</div>
                     </div>
                   </div>
                   <button
@@ -692,8 +1066,8 @@ export function AppLayout({ role }: { role: Role }) {
                 </div>
               </div>
               <div className="p-4 border-t border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                <div className="font-semibold text-slate-800">Government College of Engineering</div>
-                <div>Kolhapur, Maharashtra</div>
+                <div className="font-semibold text-slate-800">{institutionName}</div>
+                <div>{footerText || `${shortName} • Academic Portal`}</div>
               </div>
             </aside>
           </div>

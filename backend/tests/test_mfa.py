@@ -110,7 +110,10 @@ def test_login_flow_without_mfa(api_client, synthetic_mfa_user):
 
 @pytest.mark.django_db
 def test_login_flow_with_mfa_totp(api_client, auth_client_mfa_user, synthetic_mfa_user):
-    """Enrolled users must provide TOTP before obtaining auth tokens or session cookies."""
+    """Enrolled users authenticate via the independent Authenticator path with password + TOTP."""
+    synthetic_mfa_user.set_password('StrongPassword@2026')
+    synthetic_mfa_user.save()
+
     # 1. Enroll user
     start_resp = auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/start/')
     secret = start_resp.data['secret']
@@ -120,11 +123,10 @@ def test_login_flow_with_mfa_totp(api_client, auth_client_mfa_user, synthetic_mf
     # Clear authorization header to simulate new login session
     api_client.credentials()
 
-    # 2. Step 1: Email OTP verify
-    email_otp = EmailOTP.create_for_user(synthetic_mfa_user)
-    step1_resp = api_client.post('/api/v1/auth/otp/verify/', {
+    # 2. Step 1: Authenticator login start (email + password)
+    step1_resp = api_client.post('/api/v1/auth/authenticator/start/', {
         'email': synthetic_mfa_user.email,
-        'otp': email_otp
+        'password': 'StrongPassword@2026'
     })
     assert step1_resp.status_code == 200
     assert step1_resp.data['mfa_required'] is True
@@ -157,7 +159,10 @@ def test_login_flow_with_mfa_totp(api_client, auth_client_mfa_user, synthetic_mf
 
 @pytest.mark.django_db
 def test_login_flow_with_recovery_code(api_client, auth_client_mfa_user, synthetic_mfa_user):
-    """Enrolled users can authenticate using a single-use recovery code."""
+    """Enrolled users can authenticate using a single-use recovery code via Authenticator path."""
+    synthetic_mfa_user.set_password('StrongPassword@2026')
+    synthetic_mfa_user.save()
+
     start_resp = auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/start/')
     secret = start_resp.data['secret']
     code = pyotp.TOTP(secret).now()
@@ -167,11 +172,10 @@ def test_login_flow_with_recovery_code(api_client, auth_client_mfa_user, synthet
 
     api_client.credentials()
 
-    # Step 1
-    email_otp = EmailOTP.create_for_user(synthetic_mfa_user)
-    step1_resp = api_client.post('/api/v1/auth/otp/verify/', {
+    # Step 1: Start Authenticator login
+    step1_resp = api_client.post('/api/v1/auth/authenticator/start/', {
         'email': synthetic_mfa_user.email,
-        'otp': email_otp
+        'password': 'StrongPassword@2026'
     })
     ticket = step1_resp.data['mfa_ticket']
 
@@ -185,10 +189,9 @@ def test_login_flow_with_recovery_code(api_client, auth_client_mfa_user, synthet
     assert 'ams_token' in mfa_resp.cookies
 
     # Attempting to reuse the same recovery code must fail
-    email_otp2 = EmailOTP.create_for_user(synthetic_mfa_user)
-    step1_resp2 = api_client.post('/api/v1/auth/otp/verify/', {
+    step1_resp2 = api_client.post('/api/v1/auth/authenticator/start/', {
         'email': synthetic_mfa_user.email,
-        'otp': email_otp2
+        'password': 'StrongPassword@2026'
     })
     ticket2 = step1_resp2.data['mfa_ticket']
     reuse_resp = api_client.post('/api/v1/auth/mfa/verify/', {
@@ -201,6 +204,9 @@ def test_login_flow_with_recovery_code(api_client, auth_client_mfa_user, synthet
 @pytest.mark.django_db
 def test_mfa_replay_rejection(api_client, auth_client_mfa_user, synthetic_mfa_user):
     """Replay defense: the exact same TOTP time step cannot be used twice."""
+    synthetic_mfa_user.set_password('StrongPassword@2026')
+    synthetic_mfa_user.save()
+
     start_resp = auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/start/')
     secret = start_resp.data['secret']
     code = pyotp.TOTP(secret).now()
@@ -209,8 +215,10 @@ def test_mfa_replay_rejection(api_client, auth_client_mfa_user, synthetic_mfa_us
     api_client.credentials()
 
     # Login 1
-    email_otp1 = EmailOTP.create_for_user(synthetic_mfa_user)
-    step1_1 = api_client.post('/api/v1/auth/otp/verify/', {'email': synthetic_mfa_user.email, 'otp': email_otp1})
+    step1_1 = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': synthetic_mfa_user.email,
+        'password': 'StrongPassword@2026'
+    })
     ticket1 = step1_1.data['mfa_ticket']
     totp_code = pyotp.TOTP(secret).now()
 
@@ -218,8 +226,10 @@ def test_mfa_replay_rejection(api_client, auth_client_mfa_user, synthetic_mfa_us
     assert resp1.status_code == 200
 
     # Login 2 within the same 30s window using the exact same code
-    email_otp2 = EmailOTP.create_for_user(synthetic_mfa_user)
-    step1_2 = api_client.post('/api/v1/auth/otp/verify/', {'email': synthetic_mfa_user.email, 'otp': email_otp2})
+    step1_2 = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': synthetic_mfa_user.email,
+        'password': 'StrongPassword@2026'
+    })
     ticket2 = step1_2.data['mfa_ticket']
 
     replay_resp = api_client.post('/api/v1/auth/mfa/verify/', {'mfa_ticket': ticket2, 'code': totp_code})
@@ -229,6 +239,9 @@ def test_mfa_replay_rejection(api_client, auth_client_mfa_user, synthetic_mfa_us
 @pytest.mark.django_db
 def test_mfa_rate_limiting_and_account_lockout(api_client, auth_client_mfa_user, synthetic_mfa_user):
     """Account is temporarily locked out after 5 consecutive failed MFA attempts."""
+    synthetic_mfa_user.set_password('StrongPassword@2026')
+    synthetic_mfa_user.save()
+
     start_resp = auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/start/')
     secret = start_resp.data['secret']
     code = pyotp.TOTP(secret).now()
@@ -236,8 +249,10 @@ def test_mfa_rate_limiting_and_account_lockout(api_client, auth_client_mfa_user,
 
     api_client.credentials()
 
-    email_otp = EmailOTP.create_for_user(synthetic_mfa_user)
-    step1 = api_client.post('/api/v1/auth/otp/verify/', {'email': synthetic_mfa_user.email, 'otp': email_otp})
+    step1 = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': synthetic_mfa_user.email,
+        'password': 'StrongPassword@2026'
+    })
     ticket = step1.data['mfa_ticket']
 
     # 5 failed attempts
@@ -297,35 +312,32 @@ def test_dev_gateway_disabled_safeguards(settings, synthetic_mfa_user, api_clien
 
 @pytest.mark.django_db
 def test_enrolled_user_has_no_active_token_before_mfa(api_client, synthetic_mfa_user, settings):
-    """Enrolled users cannot obtain any valid UserToken or ams_token cookie before MFA is verified."""
-    settings.DEBUG = True
-    settings.DEV_STATIC_OTP = '654321'
+    """Enrolled users starting Authenticator login cannot obtain valid UserToken or ams_token before TOTP verification."""
+    synthetic_mfa_user.set_password('Password@AMS2026!')
+    synthetic_mfa_user.save()
 
     # Enable MFA
     profile = UserMFA.objects.create(user=synthetic_mfa_user, is_enabled=True)
     profile.set_secret('TESTSECRETKEYFORAUDIT32CHARSXX')
     profile.save()
 
-    # Step 1: Request email OTP
-    api_client.post('/api/v1/auth/otp/request/', {'email': synthetic_mfa_user.email})
-
-    # Step 2: Verify email OTP
-    verify_resp = api_client.post('/api/v1/auth/otp/verify/', {
+    # Step 1: Start Authenticator login with password
+    auth_start = api_client.post('/api/v1/auth/authenticator/start/', {
         'email': synthetic_mfa_user.email,
-        'otp': '654321'
+        'password': 'Password@AMS2026!'
     })
-    assert verify_resp.status_code == 200
-    assert verify_resp.data['mfa_required'] is True
-    assert 'mfa_ticket' in verify_resp.data
-    assert 'token' not in verify_resp.data
+    assert auth_start.status_code == 200
+    assert auth_start.data['mfa_required'] is True
+    assert 'mfa_ticket' in auth_start.data
+    assert 'token' not in auth_start.data
 
     # INVARIANT: Zero tokens exist for this user in the database
     assert UserToken.objects.filter(user=synthetic_mfa_user).count() == 0
 
     # INVARIANT: No ams_token cookie was set on response
-    assert 'ams_token' not in verify_resp.cookies
+    assert 'ams_token' not in auth_start.cookies
 
-    # Step 3: Attempting to call protected endpoint without token fails with 401
+    # Step 2: Attempting to call protected endpoint without token fails with 401
     me_resp = api_client.get('/api/v1/auth/me/')
     assert me_resp.status_code == 401
 
@@ -499,8 +511,8 @@ def test_authenticator_login_rate_limiting(api_client, synthetic_mfa_user):
 
 
 @pytest.mark.django_db
-def test_cross_path_enrolled_user_cannot_bypass_mfa_via_email_otp(api_client, auth_client_mfa_user, synthetic_mfa_user):
-    """An enrolled user who selects the Email OTP path is still required to provide TOTP."""
+def test_email_otp_sign_in_independent_for_mfa_enrolled_user(api_client, auth_client_mfa_user, synthetic_mfa_user):
+    """Email OTP path is completely independent: an MFA-enrolled user completes login with Email OTP alone."""
     start_resp = auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/start/')
     secret = start_resp.data['secret']
     code = pyotp.TOTP(secret).now()
@@ -508,16 +520,109 @@ def test_cross_path_enrolled_user_cannot_bypass_mfa_via_email_otp(api_client, au
 
     api_client.credentials()
 
-    # User attempts to use email OTP path
+    # User chooses Email OTP path
     email_otp = EmailOTP.create_for_user(synthetic_mfa_user)
     otp_resp = api_client.post('/api/v1/auth/otp/verify/', {
         'email': synthetic_mfa_user.email,
         'otp': email_otp
     })
     assert otp_resp.status_code == 200
-    # Must mandate MFA and refuse token
-    assert otp_resp.data['mfa_required'] is True
-    assert 'mfa_ticket' in otp_resp.data
-    assert 'token' not in otp_resp.data
-    assert 'ams_token' not in otp_resp.cookies
+    # Independent path: no MFA ticket requested, authentication completes immediately!
+    assert otp_resp.data['mfa_required'] is False
+    assert 'token' in otp_resp.data
+    assert 'ams_token' in otp_resp.cookies
+    assert otp_resp.data['user']['email'] == synthetic_mfa_user.email
+
+
+@pytest.mark.django_db
+def test_subsequent_authenticator_sign_ins_do_not_repeat_setup(api_client, auth_client_mfa_user, synthetic_mfa_user):
+    """After initial enrollment, subsequent Authenticator sign-ins do not repeat enrollment setup."""
+    synthetic_mfa_user.set_password('StrongPassword@2026')
+    synthetic_mfa_user.save()
+
+    start_resp = auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/start/')
+    secret = start_resp.data['secret']
+    code = pyotp.TOTP(secret).now()
+    auth_client_mfa_user.post('/api/v1/auth/mfa/enroll/confirm/', {'code': code})
+
+    api_client.credentials()
+
+    # Login #1 via Authenticator
+    start1 = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': synthetic_mfa_user.email,
+        'password': 'StrongPassword@2026'
+    })
+    assert start1.status_code == 200
+    ticket1 = start1.data['mfa_ticket']
+    v1 = api_client.post('/api/v1/auth/mfa/verify/', {'mfa_ticket': ticket1, 'code': pyotp.TOTP(secret).now()})
+    assert v1.status_code == 200
+
+    api_client.credentials()
+
+    # Login #2 via Authenticator: straight to challenge, NO setup re-prompt
+    start2 = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': synthetic_mfa_user.email,
+        'password': 'StrongPassword@2026'
+    })
+    assert start2.status_code == 200
+    assert 'mfa_ticket' in start2.data
+    # Authenticator status remains enabled
+    profile = UserMFA.objects.get(user=synthetic_mfa_user)
+    assert profile.is_enabled is True
+    assert profile.pending_secret is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("role", ["FACULTY", "HOD", "ADMIN", "PRINCIPAL", "INSTITUTE_OFFICE"])
+def test_dual_path_consistency_across_all_roles(api_client, role):
+    """Both Email OTP and Authenticator paths work consistently across all institutional roles."""
+    user = User.objects.create(
+        email=f"test.{role.lower()}@gcoek.ac.in",
+        full_name=f"Test {role}",
+        role=role
+    )
+    user.set_password('Password@2026')
+    user.save()
+
+    # Path A: Email OTP completes without Authenticator challenge
+    email_otp = EmailOTP.create_for_user(user)
+    res_email = api_client.post('/api/v1/auth/otp/verify/', {'email': user.email, 'otp': email_otp})
+    assert res_email.status_code == 200
+    assert res_email.data['mfa_required'] is False
+    assert 'token' in res_email.data
+    assert res_email.data['user']['role'] == role
+
+    # Path B: Unenrolled user cannot use Authenticator path
+    res_auth_unenrolled = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': user.email,
+        'password': 'Password@2026'
+    })
+    assert res_auth_unenrolled.status_code == 400
+    assert res_auth_unenrolled.data['error']['code'] == 'MFA_NOT_ENROLLED'
+
+    # Enroll Authenticator
+    mfa = UserMFA.objects.create(user=user, is_enabled=True)
+    secret = pyotp.random_base32()
+    mfa.set_secret(secret)
+    mfa.save()
+
+    # Path B: Enrolled user uses Authenticator path with zero Email OTPs
+    otp_count_before = EmailOTP.objects.filter(user=user).count()
+    res_auth = api_client.post('/api/v1/auth/authenticator/start/', {
+        'email': user.email,
+        'password': 'Password@2026'
+    })
+    assert res_auth.status_code == 200
+    assert res_auth.data['mfa_required'] is True
+    ticket = res_auth.data['mfa_ticket']
+
+    res_totp = api_client.post('/api/v1/auth/mfa/verify/', {
+        'mfa_ticket': ticket,
+        'code': pyotp.TOTP(secret).now()
+    })
+    assert res_totp.status_code == 200
+    assert res_totp.data['success'] is True
+    assert 'token' in res_totp.data
+    assert res_totp.data['user']['role'] == role
+    assert EmailOTP.objects.filter(user=user).count() == otp_count_before
 

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Send, CheckCircle2, Mail } from 'lucide-react';
 import { reportsApi } from '../../lib/api';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { Button, Banner } from '../../components/ui';
 import { cn } from '../../lib/format';
+import { useContextualBack } from '../../lib/navigation';
 
 export default function IncompleteFollowup() {
   useDocumentTitle('Incomplete Attendance Follow-Up');
-  const navigate = useNavigate();
+  const { goBack, fromTitle } = useContextualBack('/office');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export default function IncompleteFollowup() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => navigate('/office')} className="h-9 w-9 p-0 flex items-center justify-center">
+          <Button variant="secondary" onClick={() => goBack()} title={`Back to ${fromTitle}`} className="h-9 w-9 p-0 flex items-center justify-center">
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>

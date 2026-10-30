@@ -74,6 +74,7 @@ INSTALLED_APPS = [
 
     # AMS Domain Modules
     'apps.common.apps.CommonConfig',
+    'apps.institutions.apps.InstitutionsConfig',
     'apps.accounts.apps.AccountsConfig',
     'apps.academics.apps.AcademicsConfig',
     'apps.students.apps.StudentsConfig',
@@ -86,6 +87,8 @@ INSTALLED_APPS = [
     'apps.reports.apps.ReportsConfig',
     'apps.synchronization.apps.SynchronizationConfig',
     'apps.audit.apps.AuditConfig',
+    'apps.operations.apps.OperationsConfig',
+    'apps.escalations.apps.EscalationsConfig',
 ]
 
 MIDDLEWARE = [
@@ -96,6 +99,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.institutions.middleware.TenantContextMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

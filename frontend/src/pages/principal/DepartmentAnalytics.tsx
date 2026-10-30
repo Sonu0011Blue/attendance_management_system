@@ -3,12 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, FileText, CheckCircle, AlertTriangle } from 'lucide-react';
 import { reportsApi } from '../../lib/api';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { useInstitution } from '../../context/InstitutionContext';
 import { Button, Banner } from '../../components/ui';
 import { cn } from '../../lib/format';
+import { useContextualBack } from '../../lib/navigation';
 
 export default function DepartmentAnalytics() {
   useDocumentTitle('Department Attendance Analytics');
   const navigate = useNavigate();
+  const { goBack, fromTitle } = useContextualBack('/principal');
+  const { statutoryAttendanceThreshold } = useInstitution();
+  const threshold = statutoryAttendanceThreshold;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +54,7 @@ export default function DepartmentAnalytics() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => navigate('/principal')} className="h-9 w-9 p-0 flex items-center justify-center">
+          <Button variant="secondary" onClick={() => goBack()} title={`Back to ${fromTitle}`} aria-label={`Back to ${fromTitle}`} className="h-9 w-9 p-0 flex items-center justify-center">
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -87,7 +92,7 @@ export default function DepartmentAnalytics() {
           <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-slate-900">Academic Department Roster</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Evaluated against Maharashtra State statutory attendance requirements (75.0% threshold)</p>
+              <p className="text-xs text-slate-500 mt-0.5">Evaluated against statutory attendance requirements ({threshold.toFixed(1)}% threshold)</p>
             </div>
             <span className="text-xs text-slate-400 font-medium">{departments.length} departments tracked</span>
           </div>
@@ -100,14 +105,14 @@ export default function DepartmentAnalytics() {
                   <th className="px-6 py-3.5 text-center">Enrolled Students</th>
                   <th className="px-6 py-3.5 text-center">Faculty</th>
                   <th className="px-6 py-3.5 text-center">Sessions Held</th>
-                  <th className="px-6 py-3.5 text-center">Defaulters (&lt;75%)</th>
+                  <th className="px-6 py-3.5 text-center">Defaulters (&lt;{threshold.toFixed(0)}%)</th>
                   <th className="px-6 py-3.5 text-right">Avg Attendance</th>
                   <th className="px-6 py-3.5 text-center">Compliance Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {departments.map((dept) => {
-                  const isCompliant = dept.average_attendance >= 75.0;
+                  const isCompliant = dept.average_attendance >= threshold;
                   return (
                     <tr key={dept.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-6 py-4">

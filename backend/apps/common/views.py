@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import shutil
 from pathlib import Path
 from datetime import datetime, timezone
 from rest_framework.views import APIView
@@ -12,58 +13,90 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers
 
+from apps.common.circuit_breaker import get_all_circuit_breakers
+from apps.common.exceptions import generate_incident_id
+
+
 class HealthCheckView(APIView):
     """
-    Lightweight health and readiness check endpoint for load balancers,
+    Lightweight health and liveness check endpoint for load balancers,
     Nginx reverse proxy, Docker orchestrators, and uptime monitors.
-    Validates active web server response and operational database connectivity.
+    Returns 200 fast without executing heavyweight database introspection.
     """
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(
-        summary="Service Health Check",
-        description="Returns system health and active database connectivity status.",
-        responses={
-            200: inline_serializer(
-                name='HealthCheckSuccessResponse',
-                fields={
-                    'status': serializers.CharField(),
-                    'database': serializers.CharField(),
-                    'version': serializers.CharField(),
-                }
-            ),
-            503: inline_serializer(
-                name='HealthCheckFailureResponse',
-                fields={
-                    'status': serializers.CharField(),
-                    'database': serializers.CharField(),
-                    'error': serializers.CharField(),
-                }
-            )
-        }
+        summary="Service Liveness Check",
+        description="Returns process liveness status.",
+        responses={200: dict}
     )
     def get(self, request):
-        try:
-            connection.ensure_connection()
-            db_status = "connected"
-        except Exception as e:
-            return Response(
-                {
-                    "status": "unhealthy",
-                    "database": "disconnected",
-                    "error": str(e)
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE
-            )
-
         return Response(
             {
                 "status": "healthy",
-                "database": db_status,
+                "service": "ams-backend",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "version": "1.0.0"
             },
             status=status.HTTP_200_OK
         )
+
+
+class ReadinessProbeView(APIView):
+    """
+    Deep readiness probe validating active database connectivity,
+    external service circuit breaker states, and disk availability.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        summary="Service Readiness Probe",
+        description="Validates all critical internal dependencies (database, storage, circuit breakers).",
+        responses={200: dict, 503: dict}
+    )
+    def get(self, request):
+        db_connected = False
+        db_error = None
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+            db_connected = True
+        except Exception as e:
+            db_error = str(e)
+
+        circuit_breakers = get_all_circuit_breakers()
+        degraded = any(cb.get('state') == 'OPEN' for cb in circuit_breakers.values())
+
+        # Disk space check
+        disk_info = {}
+        try:
+            total, used, free = shutil.disk_usage(str(settings.BASE_DIR))
+            disk_info = {
+                'total_gb': round(total / (1024**3), 2),
+                'free_gb': round(free / (1024**3), 2),
+                'percent_free': round((free / total) * 100, 1)
+            }
+        except Exception:
+            pass
+
+        db_engine = settings.DATABASES.get('default', {}).get('ENGINE', '').split('.')[-1]
+
+        payload = {
+            "status": "ready" if (db_connected and not degraded) else ("degraded" if db_connected else "unhealthy"),
+            "database": {
+                "connected": db_connected,
+                "engine": db_engine,
+                "error": db_error
+            },
+            "circuit_breakers": circuit_breakers,
+            "disk": disk_info,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+        if not db_connected:
+            return Response(payload, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class IsAdminOrMetricsToken(permissions.BasePermission):
@@ -184,50 +217,91 @@ def custom_bad_request_view(request, exception=None):
     """Uniform JSON 400 Bad Request error envelope for root and non-DRF routes."""
     correlation_id = getattr(request, 'correlation_id', None)
     payload = {
-        "error": "Bad Request",
-        "detail": "The request could not be understood or was missing required parameters.",
-        "status_code": 400
+        "success": False,
+        "error": {
+            "code": "BAD_REQUEST",
+            "message": "The request could not be understood or was missing required parameters.",
+            "incident_id": None,
+            "retryable": False,
+            "details": None,
+        },
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
+    response = JsonResponse(payload, status=400)
     if correlation_id:
-        payload["correlation_id"] = correlation_id
-    return JsonResponse(payload, status=400)
+        response['X-Correlation-ID'] = correlation_id
+    return response
 
 
 def custom_permission_denied_view(request, exception=None):
     """Uniform JSON 403 Forbidden error envelope for root and non-DRF routes."""
     correlation_id = getattr(request, 'correlation_id', None)
     payload = {
-        "error": "Forbidden",
-        "detail": "You do not have permission to perform this action.",
-        "status_code": 403
+        "success": False,
+        "error": {
+            "code": "PERMISSION_DENIED",
+            "message": "You do not have permission to perform this action.",
+            "incident_id": None,
+            "retryable": False,
+            "details": None,
+        },
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
+    response = JsonResponse(payload, status=403)
     if correlation_id:
-        payload["correlation_id"] = correlation_id
-    return JsonResponse(payload, status=403)
+        response['X-Correlation-ID'] = correlation_id
+    return response
 
 
 def custom_not_found_view(request, exception=None):
     """Uniform JSON 404 Not Found error envelope for root and non-DRF routes."""
     correlation_id = getattr(request, 'correlation_id', None)
     payload = {
-        "error": "Not Found",
-        "detail": "The requested resource was not found on this server.",
-        "status_code": 404
+        "success": False,
+        "error": {
+            "code": "NOT_FOUND",
+            "message": "The requested resource was not found on this server.",
+            "incident_id": None,
+            "retryable": False,
+            "details": None,
+        },
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
+    response = JsonResponse(payload, status=404)
     if correlation_id:
-        payload["correlation_id"] = correlation_id
-    return JsonResponse(payload, status=404)
+        response['X-Correlation-ID'] = correlation_id
+    return response
 
 
 def custom_server_error_view(request):
-    """Uniform JSON 500 Internal Server Error envelope for root and unhandled exceptions."""
+    """Uniform JSON 500 Internal Server Error envelope with incident ID."""
     correlation_id = getattr(request, 'correlation_id', None)
+    incident_id = generate_incident_id()
+
+    from apps.operations.services.incidents import record_system_incident
+    record_system_incident(
+        incident_id=incident_id,
+        error_code='INTERNAL_SERVER_ERROR',
+        summary='Unhandled root server error (HTTP 500)',
+        correlation_id=correlation_id or '',
+        severity='HIGH',
+        component='CORE'
+    )
+
     payload = {
-        "error": "Internal Server Error",
-        "detail": "An unexpected error occurred. Please contact the administrator with the correlation ID.",
-        "status_code": 500
+        "success": False,
+        "error": {
+            "code": "INTERNAL_SERVER_ERROR",
+            "message": f"An internal server error occurred. Please quote incident ID {incident_id} to support.",
+            "incident_id": incident_id,
+            "retryable": False,
+            "details": None,
+        },
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
+    response = JsonResponse(payload, status=500)
     if correlation_id:
-        payload["correlation_id"] = correlation_id
-    return JsonResponse(payload, status=500)
+        response['X-Correlation-ID'] = correlation_id
+    response['X-Incident-ID'] = incident_id
+    return response
 

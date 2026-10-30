@@ -50,7 +50,7 @@ def test_faculty_correction_within_24h_is_auto_applied(sample_record, faculty_us
 @pytest.mark.django_db
 def test_faculty_correction_older_than_24h_requires_hod_approval(sample_record, faculty_user, hod_user):
     # Simulate record created 48 hours ago
-    sample_record.created_at = timezone.now() - timedelta(hours=48)
+    sample_record.created_at = timezone.now() - timedelta(days=7)
     sample_record.save(update_fields=['created_at'])
 
     req = submit_correction_request(
@@ -150,7 +150,7 @@ def test_correction_approval_touches_lecture_session_updated_at(sample_record, f
     session = sample_record.session
     initial_updated_at = session.updated_at
 
-    sample_record.created_at = timezone.now() - timedelta(hours=48)
+    sample_record.created_at = timezone.now() - timedelta(days=7)
     sample_record.save(update_fields=['created_at'])
 
     req = submit_correction_request(
@@ -222,3 +222,200 @@ def test_correction_request_serializer_includes_session_and_student_prn(sample_r
     assert data['student_prn'] == sample_record.student.prn
     assert data['student_roll'] == sample_record.student.roll_number
     assert data['requested_by_name'] == faculty_user.full_name
+
+@pytest.mark.django_db
+def test_correction_supporting_evidence_upload_and_validation(sample_record, auth_client_faculty, faculty_user):
+    """
+    Verifies that faculty can submit a correction request with valid supporting
+    evidence files (PDF/PNG) and that SHA-256 hashes and metadata are safely computed.
+    """
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from apps.corrections.models import CorrectionRequest
+
+    # Make record older than 24h so it goes to HOD review queue
+    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.save(update_fields=['created_at'])
+
+    # Valid PDF dummy content: starts with %PDF-1.4
+    pdf_content = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
+    pdf_file = SimpleUploadedFile("medical_certificate.pdf", pdf_content, content_type="application/pdf")
+
+    payload = {
+        'session_id': sample_record.session.id,
+        'student_id': sample_record.student.id,
+        'new_status': 'PRESENT',
+        'reason': 'Student attended physical remedial session with medical slip.',
+        'evidence_files': [pdf_file],
+        'evidence_descriptions': ['Hospital medical certificate dated yesterday']
+    }
+
+    resp = auth_client_faculty.post('/api/v1/corrections/request/', payload, format='multipart')
+    assert resp.status_code == 200
+    assert resp.data['success'] is True
+    corr_id = resp.data['correction']['id']
+
+    req = CorrectionRequest.objects.get(id=corr_id)
+    assert req.status == 'PENDING'
+    assert req.attachments.count() == 1
+
+    att = req.attachments.first()
+    assert att.original_filename == "medical_certificate.pdf"
+    assert att.content_type == "application/pdf"
+    assert att.description == "Hospital medical certificate dated yesterday"
+    assert len(att.sha256_hash) == 64
+    assert att.file_size == len(pdf_content)
+
+
+@pytest.mark.django_db
+def test_correction_rejects_invalid_evidence(sample_record, auth_client_faculty):
+    """
+    Verifies that malicious or disallowed file extensions / MIME mismatches are rejected.
+    """
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.save(update_fields=['created_at'])
+
+    # Executable pretending to be text/pdf
+    fake_exe = SimpleUploadedFile("malware.exe", b"MZ\x90\x00\x03\x00\x00\x00", content_type="application/octet-stream")
+
+    payload = {
+        'session_id': sample_record.session.id,
+        'student_id': sample_record.student.id,
+        'new_status': 'PRESENT',
+        'reason': 'Attached evidence with invalid extension.',
+        'evidence_files': [fake_exe]
+    }
+
+    resp = auth_client_faculty.post('/api/v1/corrections/request/', payload, format='multipart')
+    assert resp.status_code == 400
+    assert "Unsupported file format" in str(resp.data)
+
+
+@pytest.mark.django_db
+def test_hod_review_request_info_and_faculty_response_workflow(sample_record, auth_client_faculty, auth_client_hod, faculty_user, hod_user):
+    """
+    Verifies the complete Request-More-Information interactive loop:
+    1. Faculty submits correction
+    2. HOD requests more information (sets status to INFO_REQUESTED)
+    3. Faculty responds with explanatory notes and supplementary evidence (status returns to PENDING)
+    4. HOD approves the correction (status becomes APPROVED, attendance record updated)
+    """
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from apps.corrections.models import CorrectionRequest
+
+    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.save(update_fields=['created_at'])
+
+    initial_pdf = SimpleUploadedFile("initial_proof.pdf", b"%PDF-1.4 initial content %%EOF", content_type="application/pdf")
+    payload = {
+        'session_id': sample_record.session.id,
+        'student_id': sample_record.student.id,
+        'new_status': 'PRESENT',
+        'reason': 'Attended practical class in other batch.',
+        'evidence_files': [initial_pdf],
+        'evidence_descriptions': ['Initial batch swap note']
+    }
+    resp = auth_client_faculty.post('/api/v1/corrections/request/', payload, format='multipart')
+    assert resp.status_code == 200
+    corr_id = resp.data['correction']['id']
+
+    # Step 2: HOD requests more information
+    review_url = f'/api/v1/corrections/requests/{corr_id}/review/'
+    req_info_payload = {
+        'action': 'REQUEST_INFO',
+        'remarks': 'Please upload the counter-signature from the batch lab instructor.'
+    }
+    resp_review = auth_client_hod.post(review_url, req_info_payload, format='json')
+    assert resp_review.status_code == 200
+    assert resp_review.data['correction']['status'] == 'INFO_REQUESTED'
+
+    corr = CorrectionRequest.objects.get(id=corr_id)
+    assert corr.status == 'INFO_REQUESTED'
+    assert corr.info_request_note == 'Please upload the counter-signature from the batch lab instructor.'
+
+    # Step 3: Faculty responds with note and supplementary document
+    respond_url = f'/api/v1/corrections/requests/{corr_id}/respond/'
+    supp_png = SimpleUploadedFile("counter_sig.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01", content_type="image/png")
+    resp_faculty = auth_client_faculty.post(respond_url, {
+        'response_note': 'Attached the lab instructor signed token.',
+        'evidence_files': [supp_png],
+        'evidence_descriptions': ['Lab instructor physical signature']
+    }, format='multipart')
+    assert resp_faculty.status_code == 200
+    assert resp_faculty.data['correction']['status'] == 'PENDING'
+
+    corr.refresh_from_db()
+    assert corr.status == 'PENDING'
+    assert corr.faculty_response_note == 'Attached the lab instructor signed token.'
+    assert corr.attachments.count() == 2
+    assert corr.attachments.filter(is_supplementary=True).count() == 1
+
+    # Step 4: HOD approves the request
+    approve_payload = {
+        'action': 'APPROVE',
+        'remarks': 'Verified signature. Approved.'
+    }
+    resp_approve = auth_client_hod.post(review_url, approve_payload, format='json')
+    assert resp_approve.status_code == 200
+    assert resp_approve.data['correction']['status'] == 'APPROVED'
+
+    sample_record.refresh_from_db()
+    assert sample_record.status == 'PRESENT'
+
+
+@pytest.mark.django_db
+def test_evidence_attachment_preview_and_download_permissions(sample_record, auth_client_faculty, auth_client_hod, faculty_user, hod_user):
+    """
+    Verifies secure preview and download authorization:
+    - Requester faculty and department HOD have access.
+    - Other faculty members are rejected with 403 Forbidden.
+    """
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from apps.accounts.models import User
+    from rest_framework.test import APIClient
+
+    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.save(update_fields=['created_at'])
+
+    pdf_file = SimpleUploadedFile("proof.pdf", b"%PDF-1.4 sample content %%EOF", content_type="application/pdf")
+    resp = auth_client_faculty.post('/api/v1/corrections/request/', {
+        'session_id': sample_record.session.id,
+        'student_id': sample_record.student.id,
+        'new_status': 'PRESENT',
+        'reason': 'Medical evidence attached.',
+        'evidence_files': [pdf_file]
+    }, format='multipart')
+    corr_id = resp.data['correction']['id']
+    att_id = resp.data['correction']['attachments'][0]['id']
+
+    preview_url = f'/api/v1/corrections/attachments/{att_id}/preview/'
+    download_url = f'/api/v1/corrections/attachments/{att_id}/download/'
+
+    # Faculty requester can preview
+    resp_preview = auth_client_faculty.get(preview_url)
+    assert resp_preview.status_code == 200
+    assert resp_preview['Content-Type'] == 'application/pdf'
+    assert 'inline' in resp_preview['Content-Disposition']
+
+    # HOD can download
+    resp_download = auth_client_hod.get(download_url)
+    assert resp_download.status_code == 200
+    assert 'attachment' in resp_download['Content-Disposition']
+
+    # Another faculty from a different department / unauthorized user is denied
+    other_user = User.objects.create_user(
+        email='stranger@gcoek.ac.in',
+        full_name='Stranger Faculty',
+        role='Faculty',
+        is_active=True
+    )
+    client_stranger = APIClient()
+    client_stranger.force_authenticate(user=other_user)
+
+    resp_denied_preview = client_stranger.get(preview_url)
+    assert resp_denied_preview.status_code == 403
+
+    resp_denied_download = client_stranger.get(download_url)
+    assert resp_denied_download.status_code == 403
+

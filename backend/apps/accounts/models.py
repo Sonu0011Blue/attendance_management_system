@@ -30,13 +30,22 @@ class UserManager(BaseUserManager):
 
 class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
     ROLE_CHOICES = [
-        ('ADMIN', 'System Administrator'),
+        ('PLATFORM_ADMIN', 'Platform Administrator'),
+        ('ADMIN', 'Institution Administrator'),
         ('HOD', 'Head of Department'),
         ('FACULTY', 'Teaching Faculty'),
         ('PRINCIPAL', 'Principal'),
         ('INSTITUTE_OFFICE', 'Institute Office'),
     ]
 
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='users',
+        help_text="Institutional affiliation. Null for global Platform Administrators."
+    )
     email = models.EmailField(unique=True, db_index=True)
     full_name = models.CharField(max_length=255)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='FACULTY', db_index=True)
@@ -48,6 +57,7 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         related_name='staff_members'
     )
     phone_number = models.CharField(max_length=20, blank=True)
+    last_password_changed_at = models.DateTimeField(null=True, blank=True, help_text="Timestamp of last password change")
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
 
@@ -96,6 +106,7 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
 
 class EmailOTP(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='otps')
+    purpose = models.CharField(max_length=30, default='LOGIN', db_index=True)
     otp_hash = models.CharField(max_length=128)
     salt = models.CharField(max_length=32)
     attempts_remaining = models.PositiveSmallIntegerField(default=3)
@@ -107,9 +118,9 @@ class EmailOTP(models.Model):
         ordering = ['-created_at']
 
     @classmethod
-    def create_for_user(cls, user, lifespan_minutes=10):
-        # Invalidate any pending OTPs for this user
-        cls.objects.filter(user=user, is_used=False).update(is_used=True)
+    def create_for_user(cls, user, lifespan_minutes=10, purpose='LOGIN'):
+        # Invalidate any pending OTPs for this user and purpose
+        cls.objects.filter(user=user, purpose=purpose, is_used=False).update(is_used=True)
 
         # Generate cryptographically secure 6-digit number, or use DEV_STATIC_OTP in development
         static_otp = getattr(settings, 'DEV_STATIC_OTP', None)
@@ -127,6 +138,7 @@ class EmailOTP(models.Model):
 
         cls.objects.create(
             user=user,
+            purpose=purpose,
             otp_hash=otp_hash,
             salt=salt,
             attempts_remaining=3,
@@ -322,4 +334,46 @@ class MFALoginChallenge(models.Model):
             self.is_used = True
             return True
         return False
+
+
+class SecurityActionTicket(TimeStampedModel):
+    ticket = models.CharField(max_length=64, primary_key=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='security_action_tickets')
+    action = models.CharField(max_length=50, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    is_used = models.BooleanField(default=False)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Security Action Ticket'
+        verbose_name_plural = 'Security Action Tickets'
+
+    @classmethod
+    def create_for_user(cls, user, action: str, lifespan_minutes: int = 10, metadata: dict = None) -> str:
+        cls.objects.filter(user=user, action=action, is_used=False).update(is_used=True)
+        ticket = secrets.token_urlsafe(32)
+        expires_at = timezone.now() + timedelta(minutes=lifespan_minutes)
+        cls.objects.create(
+            ticket=ticket,
+            user=user,
+            action=action,
+            expires_at=expires_at,
+            metadata=metadata or {},
+            is_used=False
+        )
+        return ticket
+
+    def is_valid(self) -> bool:
+        if self.is_used:
+            return False
+        return timezone.now() < self.expires_at
+
+    def consume(self) -> bool:
+        updated = SecurityActionTicket.objects.filter(ticket=self.ticket, is_used=False).update(is_used=True)
+        if updated > 0:
+            self.is_used = True
+            return True
+        return False
+
 

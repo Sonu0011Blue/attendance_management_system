@@ -2,13 +2,21 @@ from django.db import models
 from apps.common.models import TimeStampedModel
 
 class Department(TimeStampedModel):
-    name = models.CharField(max_length=150, unique=True)
-    code = models.CharField(max_length=20, unique=True, db_index=True)
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='departments'
+    )
+    name = models.CharField(max_length=150)
+    code = models.CharField(max_length=20, db_index=True)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ['name']
+        unique_together = [('institution', 'code'), ('institution', 'name')]
 
     def __str__(self):
         return f"{self.name} ({self.code})"
@@ -27,19 +35,29 @@ class Program(TimeStampedModel):
         return f"{self.name} ({self.code})"
 
 class AcademicYear(TimeStampedModel):
-    name = models.CharField(max_length=50, unique=True, help_text="e.g. 2026-2027")
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='academic_years'
+    )
+    name = models.CharField(max_length=50, help_text="e.g. 2026-2027")
     start_date = models.DateField()
     end_date = models.DateField()
     is_current = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-start_date']
+        unique_together = [('institution', 'name')]
 
     def __str__(self):
         return self.name
 
     def save(self, *args, **kwargs):
-        if self.is_current:
+        if self.is_current and self.institution:
+            AcademicYear.objects.filter(institution=self.institution).exclude(pk=self.pk).update(is_current=False)
+        elif self.is_current:
             AcademicYear.objects.exclude(pk=self.pk).update(is_current=False)
         super().save(*args, **kwargs)
 
@@ -81,6 +99,13 @@ class Subject(TimeStampedModel):
         ('BOTH', 'Theory & Practical'),
     ]
 
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='subjects'
+    )
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='subjects')
     semester = models.ForeignKey(Semester, on_delete=models.PROTECT, related_name='subjects')
     name = models.CharField(max_length=200)
@@ -91,7 +116,7 @@ class Subject(TimeStampedModel):
     is_active = models.BooleanField(default=True)
 
     class Meta:
-        unique_together = ('semester', 'code')
+        unique_together = ('institution', 'semester', 'code')
         ordering = ['name']
 
     def __str__(self):

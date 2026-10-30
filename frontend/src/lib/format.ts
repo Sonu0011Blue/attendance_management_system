@@ -9,17 +9,19 @@ const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Parse a local YYYY-MM-DD (avoids the UTC shift of `new Date('2026-10-20')`). */
-export function parseDate(iso: string): Date {
+/** Parse a local YYYY-MM-DD or ISO string safely (avoids the UTC shift of `new Date('2026-10-20')`). */
+export function parseDate(iso?: string | null): Date {
+  if (!iso || typeof iso !== 'string') return new Date();
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  if (!y || isNaN(y)) return new Date();
   if (iso.length > 10) {
     const parts = iso.slice(11).split(':');
     const hh = parseInt(parts[0] || '0', 10) || 0;
     const mm = parseInt(parts[1] || '0', 10) || 0;
     const ss = Math.floor(parseFloat(parts[2] || '0')) || 0;
-    return new Date(y, m - 1, d, hh, mm, ss);
+    return new Date(y, m - 1, d || 1, hh, mm, ss);
   }
-  return new Date(y, m - 1, d);
+  return new Date(y, m - 1, d || 1);
 }
 
 export function toIsoDate(d: Date): string {
@@ -60,7 +62,7 @@ export const fmtTime = (isoDateTime: string) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 /** "20 Oct, 11:05" */
-export const fmtDayTime = (isoDateTime: string) => `${fmtDayMonth(isoDateTime)}, ${fmtTime(isoDateTime)}`;
+export const fmtDayTime = (isoDateTime?: string | null) => (isoDateTime ? `${fmtDayMonth(isoDateTime)}, ${fmtTime(isoDateTime)}` : '—');
 /** "20 Oct 2026, 11:24:08" */
 export const fmtStamp = (isoDateTime: string) => {
   const d = parseDate(isoDateTime);
@@ -84,7 +86,7 @@ export function hoursBetween(a: Date, b: Date) {
 export const nowIso = () => toIsoDateTime(NOW);
 
 /** Last four digits of a PRN — classroom screens never show the full PRN. */
-export const prn4 = (prn: string) => prn.slice(-4);
+export const prn4 = (prn?: string | null) => (prn && typeof prn === 'string' ? prn.slice(-4) : '••••');
 
 /** Small deterministic PRNG (mulberry32) so mock data is stable between reloads. */
 export function rng(seed: number) {

@@ -16,6 +16,17 @@ export interface WeekEntry {
   room: string;
   cancelledReason?: string;
   rescheduledNote?: string;
+  departmentId?: number;
+  departmentCode?: string;
+  departmentName?: string;
+  programName?: string;
+  programCode?: string;
+  academicYearLevel?: string;
+  academicYearName?: string;
+  semesterNumber?: number;
+  academicTerm?: string;
+  divisionName?: string;
+  assignmentId?: number;
 }
 
 export const span = (type: SlotType) => (type === 'lab' ? 2 : 1);
@@ -31,6 +42,17 @@ export function facultyWeek(slots: Slot[], sessions: LectureSession[], facultyId
       return {
         key: s.id, date, day: s.day, period: s.period, type: s.type, subject: s.subject, facultyId: s.facultyId,
         classKey: s.classKey, batch: s.batch, room: s.room, cancelledReason: ses?.cancelReason ?? ex?.reason,
+        departmentId: s.departmentId,
+        departmentCode: s.departmentCode,
+        departmentName: s.departmentName,
+        programName: s.programName,
+        programCode: s.programCode,
+        academicYearLevel: s.academicYearLevel,
+        academicYearName: s.academicYearName,
+        semesterNumber: s.semesterNumber,
+        academicTerm: s.academicTerm,
+        divisionName: s.divisionName,
+        assignmentId: s.assignmentId,
       };
     });
   WEEK_EXCEPTIONS.rescheduled

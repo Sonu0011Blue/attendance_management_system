@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { FileText, ArrowLeft, Download, CheckCircle2 } from 'lucide-react';
 import { academicsApi, reportsApi } from '../../lib/api';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { useInstitution } from '../../context/InstitutionContext';
 import { Button, Banner } from '../../components/ui';
+import { useContextualBack } from '../../lib/navigation';
 
 export default function AttendanceRegister() {
   useDocumentTitle('Official Attendance Register');
-  const navigate = useNavigate();
+  const { goBack, fromTitle } = useContextualBack('/office');
+  const { statutoryAttendanceThreshold } = useInstitution();
 
   const [divisions, setDivisions] = useState<any[]>([]);
   const [subjects, setSubjects] = useState<any[]>([]);
@@ -67,7 +69,7 @@ export default function AttendanceRegister() {
         url = reportsApi.getMonthlyDocxUrl({ division: divId, subject: subId });
         filename = `Attendance_Register_${divName}.docx`;
       } else if (format === 'deficiency_csv') {
-        url = reportsApi.getDeficiencyCsvUrl({ division: divId, subject: subId, threshold: 75.0 });
+        url = reportsApi.getDeficiencyCsvUrl({ division: divId, subject: subId, threshold: statutoryAttendanceThreshold });
         filename = `Deficiency_Warning_${divName}.csv`;
       }
 
@@ -84,7 +86,7 @@ export default function AttendanceRegister() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => navigate('/office')} className="h-9 w-9 p-0 flex items-center justify-center">
+          <Button variant="secondary" onClick={() => goBack()} title={`Back to ${fromTitle}`} className="h-9 w-9 p-0 flex items-center justify-center">
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -188,7 +190,7 @@ export default function AttendanceRegister() {
             className="flex items-center gap-2 text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
           >
             <FileText className="h-4 w-4 text-rose-600" />
-            {downloading === 'deficiency_csv' ? 'Streaming...' : 'Deficiency Report (<75%)'}
+            {downloading === 'deficiency_csv' ? 'Streaming...' : `Deficiency Report (<${statutoryAttendanceThreshold.toFixed(0)}%)`}
           </Button>
         </div>
       </div>

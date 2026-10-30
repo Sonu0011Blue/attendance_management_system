@@ -1,13 +1,109 @@
 from django.db import models
+from django.utils import timezone
 from rest_framework import viewsets, permissions, status, serializers
 from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, inline_serializer
 from apps.common.permissions import IsHODOrAdminRole, IsAdminRole
-from .models import NotificationOutbox, NotificationState
-from .serializers import NotificationOutboxSerializer, NotificationStateSerializer
+from .models import NotificationOutbox, NotificationState, AppNotification
+from .serializers import (
+    NotificationOutboxSerializer,
+    NotificationStateSerializer,
+    AppNotificationSerializer,
+)
 from .services import process_outbox_queue
+from .notification_service import NotificationService
+
+class UserNotificationListView(APIView):
+    """
+    Returns action-oriented, categorized in-app notifications for the authenticated user.
+    Automatically syncs and deduplicates notifications based on authoritative domain state.
+    Strictly isolated by recipient user and institution.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        # 1. Sync notifications idempotently based on current user role and DB state
+        NotificationService.sync_user_notifications(request.user)
+
+        # 2. Query notifications for this user
+        qs = AppNotification.objects.filter(recipient=request.user)
+        if getattr(request.user, 'institution', None):
+            qs = qs.filter(
+                models.Q(institution=request.user.institution) | models.Q(institution__isnull=True)
+            )
+
+        filter_type = request.query_params.get('filter', 'all').lower()
+        if filter_type == 'unread':
+            qs = qs.filter(is_read=False)
+
+        category = request.query_params.get('category')
+        if category:
+            qs = qs.filter(category=category.upper())
+
+        # Unread count across all categories for this user
+        total_qs = AppNotification.objects.filter(recipient=request.user)
+        if getattr(request.user, 'institution', None):
+            total_qs = total_qs.filter(
+                models.Q(institution=request.user.institution) | models.Q(institution__isnull=True)
+            )
+        unread_count = total_qs.filter(is_read=False).count()
+        action_required_count = total_qs.filter(is_read=False, category='ACTION_REQUIRED').count()
+
+        serializer = AppNotificationSerializer(qs[:50], many=True)
+        return Response({
+            'success': True,
+            'unread_count': unread_count,
+            'action_required_count': action_required_count,
+            'total_count': qs.count(),
+            'notifications': serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class NotificationMarkReadView(APIView):
+    """
+    Marks a single notification as read for the authenticated recipient.
+    Strictly prevents cross-user modification.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            notification = AppNotification.objects.get(id=pk, recipient=request.user)
+        except AppNotification.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': 'Notification not found or access denied.'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        notification.mark_as_read()
+        return Response({
+            'success': True,
+            'message': 'Notification marked as read.',
+            'notification_id': notification.id,
+        }, status=status.HTTP_200_OK)
+
+
+class NotificationMarkAllReadView(APIView):
+    """
+    Marks all notifications for the authenticated user as read.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        now = timezone.now()
+        updated_count = AppNotification.objects.filter(
+            recipient=request.user,
+            is_read=False
+        ).update(is_read=True, read_at=now)
+
+        return Response({
+            'success': True,
+            'message': f"Marked {updated_count} notification(s) as read.",
+            'marked_count': updated_count,
+        }, status=status.HTTP_200_OK)
+
 
 class NotificationOutboxViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = NotificationOutbox.objects.all().select_related('student')

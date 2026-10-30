@@ -45,7 +45,16 @@ class TokenAuthentication(BaseAuthentication):
         try:
             token = UserToken.objects.select_related('user').get(key=token_key)
         except UserToken.DoesNotExist:
-            raise exceptions.AuthenticationFailed('Invalid authentication token.')
+            # Fall back gracefully to HttpOnly session cookie if header token was stale or obsolete
+            if not is_cookie_auth and self.cookie_name in request.COOKIES:
+                cookie_key = request.COOKIES[self.cookie_name]
+                try:
+                    token = UserToken.objects.select_related('user').get(key=cookie_key)
+                    is_cookie_auth = True
+                except UserToken.DoesNotExist:
+                    raise exceptions.AuthenticationFailed('Invalid authentication token.')
+            else:
+                raise exceptions.AuthenticationFailed('Invalid authentication token.')
 
         if not token.is_valid():
             raise exceptions.AuthenticationFailed('Authentication token has expired.')

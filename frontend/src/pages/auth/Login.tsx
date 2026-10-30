@@ -9,6 +9,7 @@ import { ROLE_HOME } from '../../components/Shell';
 import { Banner, Button, Field, Input, Logo } from '../../components/ui';
 import { cn } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { useInstitution } from '../../context/InstitutionContext';
 
 type AuthMethod = 'email-otp' | 'authenticator';
 type Step = 'initial' | 'email-otp' | 'mfa-totp';
@@ -77,6 +78,14 @@ export const normalizeRole = (roleStr: string): Role => {
 
 export default function Login() {
   useDocumentTitle('Staff Sign In');
+  const {
+    institutionName,
+    shortName,
+    department,
+    termLabel,
+    footerText,
+    logoUrl,
+  } = useInstitution();
   const [authMethod, setAuthMethod] = useState<AuthMethod>('email-otp');
   const [step, setStep] = useState<Step>('initial');
 
@@ -134,7 +143,7 @@ export default function Login() {
     setEmailError('');
     setPasswordError('');
     setPasswordErrorCode('');
-    if (!isProduction) {
+    if (!isProduction && !email) {
       if (method === 'email-otp') {
         setEmail('demo.nomfa@example.test');
       } else {
@@ -196,18 +205,6 @@ export default function Login() {
       setIsSubmitting(false);
 
       if (res.ok) {
-        // Enforce mandatory MFA policy if account has MFA enrolled
-        if (res.data?.mfa_required && res.data?.mfa_ticket) {
-          setMfaTicket(res.data.mfa_ticket);
-          setMfaDigits(Array(6).fill(''));
-          setMfaError('');
-          setUseRecoveryCode(false);
-          setRecoveryCode('');
-          setStep('mfa-totp');
-          setTimeout(() => mfaBoxes.current[0]?.focus(), 50);
-          return;
-        }
-
         if (res.data?.user) {
           const serverRole = normalizeRole(res.data.user.role);
           signIn(serverRole);
@@ -504,19 +501,19 @@ export default function Login() {
           {/* Institutional Identification Header */}
           <div className="flex items-center gap-4 pb-6 mb-7 border-b border-slate-100">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-navy text-white shadow-xs">
-              <Logo size={40} light />
+              <Logo size={42} light src={logoUrl} shortName={shortName} />
             </div>
             <div className="min-w-0 flex-1">
               <h1 className="text-[15px] sm:text-[16px] font-bold tracking-tight text-slate-900 leading-snug">
-                {COLLEGE.name}
+                {institutionName}
               </h1>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                 <span className="text-[12px] font-medium text-slate-500">
-                  {COLLEGE.department}
+                  {department}
                 </span>
                 <span className="text-slate-300 hidden sm:inline">•</span>
                 <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200/60 tabular-nums">
-                  {COLLEGE.term}
+                  {termLabel}
                 </span>
               </div>
             </div>
@@ -793,12 +790,6 @@ export default function Login() {
                               setPassword(DEMO_ACCOUNTS[newEmail].defaultPass);
                               setPasswordError('');
                               setPasswordErrorCode('');
-                              // Auto-switch method to match account capabilities
-                              if (DEMO_ACCOUNTS[newEmail].mfaEnrolled && authMethod !== 'authenticator') {
-                                setAuthMethod('authenticator');
-                              } else if (!DEMO_ACCOUNTS[newEmail].mfaEnrolled && authMethod !== 'email-otp') {
-                                setAuthMethod('email-otp');
-                              }
                             }
                           }}
                           className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-navy focus:outline-none"
@@ -824,13 +815,18 @@ export default function Login() {
             {/* ---------------- STEP: ENTER EMAIL OTP ---------------- */}
             {step === 'email-otp' && (
               <form onSubmit={handleEmailOtpVerify} noValidate>
-                <button
-                  type="button"
-                  onClick={() => setStep('initial')}
-                  className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
-                </button>
+                <div className="flex items-center justify-between mb-4">
+                  <button
+                    type="button"
+                    onClick={() => setStep('initial')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-navy transition-colors"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" /> Back to sign-in methods
+                  </button>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                    <Mail className="h-3 w-3" /> Email OTP
+                  </span>
+                </div>
 
                 <div className="mb-5">
                   <h2 className="text-lg font-bold text-slate-900 tracking-tight">
@@ -920,16 +916,22 @@ export default function Login() {
             {/* ---------------- STEP: ENTER AUTHENTICATOR TOTP / RECOVERY ---------------- */}
             {step === 'mfa-totp' && (
               <form onSubmit={handleMfaVerify} noValidate>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep('initial');
-                    setMfaError('');
-                  }}
-                  className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
-                </button>
+                <div className="flex items-center justify-between mb-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep('initial');
+                      setMfaError('');
+                      setUseRecoveryCode(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-navy transition-colors"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" /> Back to sign-in methods
+                  </button>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <Smartphone className="h-3 w-3" /> Authenticator
+                  </span>
+                </div>
 
                 <div className="mb-5">
                   <div className="flex items-center gap-2">
@@ -1055,7 +1057,7 @@ export default function Login() {
                     (useRecoveryCode && recoveryCode.trim().length < 6)
                   }
                 >
-                  {isSubmitting ? 'Verifying authenticator…' : 'Verify and complete sign in'}
+                  {isSubmitting ? 'Verifying authenticator…' : 'Verify and sign in'}
                 </Button>
 
                 <div className="mt-4 text-center">
@@ -1081,11 +1083,10 @@ export default function Login() {
         {/* Minimalist Single-Line Institutional Footer */}
         <footer className="mt-6 text-center text-xs text-slate-400 leading-normal max-w-2xl px-4">
           <p className="hidden sm:block whitespace-nowrap">
-            {COLLEGE.name} &bull; {COLLEGE.affiliation}
+            {footerText}
           </p>
           <div className="sm:hidden space-y-0.5">
-            <p>{COLLEGE.name}</p>
-            <p className="text-[11px] text-slate-400/80">{COLLEGE.affiliation}</p>
+            <p>{footerText}</p>
           </div>
         </footer>
       </div>

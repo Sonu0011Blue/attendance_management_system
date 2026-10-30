@@ -1,6 +1,41 @@
 from rest_framework import serializers
 from .models import Student, StudentImportLog
 
+def compute_student_summary(obj):
+    try:
+        from apps.attendance.services import calculate_student_attendance
+        metrics = calculate_student_attendance(obj, use_cache=True)
+        pct = metrics.get('overall_percentage', 100.0)
+        cond = metrics.get('total_conducted', 0)
+        th = metrics.get('statutory_threshold', 75.0)
+        if cond == 0:
+            risk = 'NEUTRAL'
+        elif pct < th:
+            risk = 'DEFAULTER'
+        elif pct < 80.0:
+            risk = 'WARNING'
+        else:
+            risk = 'COMPLIANT'
+        return {
+            'overall_percentage': pct,
+            'total_conducted': cond,
+            'total_attended': metrics.get('total_attended', 0),
+            'total_absent': metrics.get('total_absent', 0),
+            'statutory_threshold': th,
+            'is_deficient': metrics.get('is_deficient', False),
+            'risk_category': risk,
+        }
+    except Exception:
+        return {
+            'overall_percentage': 100.0,
+            'total_conducted': 0,
+            'total_attended': 0,
+            'total_absent': 0,
+            'statutory_threshold': 75.0,
+            'is_deficient': False,
+            'risk_category': 'NEUTRAL',
+        }
+
 class ClassroomStudentSerializer(serializers.ModelSerializer):
     """
     Roster-optimized serializer protecting full PRN privacy in the classroom.
@@ -8,10 +43,18 @@ class ClassroomStudentSerializer(serializers.ModelSerializer):
     """
     classroom_display = serializers.CharField(read_only=True)
     last_4_prn = serializers.CharField(read_only=True)
+    division_name = serializers.CharField(source='division.name', read_only=True)
+    attendance_summary = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Student
-        fields = ['id', 'roll_number', 'classroom_display', 'last_4_prn', 'full_name', 'division', 'batch', 'status']
+        fields = [
+            'id', 'roll_number', 'classroom_display', 'last_4_prn', 'full_name',
+            'division', 'division_name', 'batch', 'status', 'attendance_summary'
+        ]
+
+    def get_attendance_summary(self, obj):
+        return compute_student_summary(obj)
 
 class AdminStudentSerializer(serializers.ModelSerializer):
     """
@@ -19,10 +62,23 @@ class AdminStudentSerializer(serializers.ModelSerializer):
     """
     classroom_display = serializers.CharField(read_only=True)
     division_name = serializers.CharField(source='division.name', read_only=True)
+    department_id = serializers.IntegerField(source='division.semester.program.department.id', read_only=True, default=None)
+    department_name = serializers.CharField(source='division.semester.program.department.name', read_only=True, default='')
+    department_code = serializers.CharField(source='division.semester.program.department.code', read_only=True, default='')
+    program_id = serializers.IntegerField(source='division.semester.program.id', read_only=True, default=None)
+    program_name = serializers.CharField(source='division.semester.program.name', read_only=True, default='')
+    semester_id = serializers.IntegerField(source='division.semester.id', read_only=True, default=None)
+    semester_number = serializers.IntegerField(source='division.semester.semester_number', read_only=True, default=None)
+    academic_year_id = serializers.IntegerField(source='division.semester.academic_year.id', read_only=True, default=None)
+    academic_year_name = serializers.CharField(source='division.semester.academic_year.name', read_only=True, default='')
+    attendance_summary = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Student
         fields = '__all__'
+
+    def get_attendance_summary(self, obj):
+        return compute_student_summary(obj)
 
 class StudentImportSerializer(serializers.Serializer):
     file = serializers.FileField()

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -28,9 +28,11 @@ import { useToast } from '../../components/Toast';
 import { cn, fmtLongDate } from '../../lib/format';
 import { getCurrentUser } from '../../lib/api';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { useInstitution } from '../../context/InstitutionContext';
 
 export default function Today() {
   useDocumentTitle("Today's Lectures");
+  const { statutoryAttendanceThreshold } = useInstitution();
   const { sessions, syncPending, refreshSessions } = useApp();
   const toast = useToast();
   const [syncing, setSyncing] = useState(false);
@@ -205,7 +207,7 @@ export default function Today() {
               <span className="text-xs text-slate-400 font-medium">incomplete record{incomplete === 1 ? '' : 's'}</span>
             </div>
             <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
-              <span>75.0% Statutory Threshold</span>
+              <span>{statutoryAttendanceThreshold.toFixed(1)}% Statutory Threshold</span>
             </div>
           </div>
         </div>
@@ -258,6 +260,7 @@ export default function Today() {
 // ---------------------------------------------------------------------------
 
 function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
+  const location = useLocation();
   const { students } = useApp();
   const roster = rosterFor(students, s.classKey, s.batch);
   const counts = markCounts(s, roster);
@@ -322,6 +325,7 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
           ) : (
             <ButtonLink
               to={`/faculty/session/${s.id}`}
+              state={{ from: `${location.pathname}${location.search}`, fromTitle: "Today's Schedule" }}
               variant={isFinal ? 'secondary' : 'primary'}
               size="lg"
               className={cn(
@@ -350,6 +354,7 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
 // ---------------------------------------------------------------------------
 
 function LectureRowCard({ session: s }: { session: LectureSession }) {
+  const location = useLocation();
   const { students, cancelSession } = useApp();
   const toast = useToast();
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -440,6 +445,7 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
             <>
               <ButtonLink
                 to={`/faculty/session/${s.id}`}
+                state={{ from: `${location.pathname}${location.search}`, fromTitle: "Today's Schedule" }}
                 variant={isFinal ? 'secondary' : 'primary'}
                 size="md"
                 className={cn(

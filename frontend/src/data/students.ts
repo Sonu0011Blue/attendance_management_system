@@ -127,7 +127,7 @@ const PINNED_PCTS: Record<string, number[]> = {
 };
 
 /** Per-division profile: how many chronic absentees and where everyone else sits. */
-const PROFILE: Record<ClassKey, { defaulters: number; low: [number, number]; ok: [number, number] }> = {
+const PROFILE: Record<string, { defaulters: number; low: [number, number]; ok: [number, number] }> = {
   'SY-A': { defaulters: 6, low: [62, 73], ok: [79, 96] },
   'SY-B': { defaulters: 7, low: [58, 73], ok: [77, 90] },
   'TY-A': { defaulters: 7, low: [63, 73], ok: [76.5, 86] },
@@ -141,11 +141,11 @@ export function computeStats(students: Student[]): Record<string, StudentStat> {
   const out: Record<string, StudentStat> = {};
   for (const k of CLASS_KEYS) {
     const info = CLASSES[k];
-    const subjects = REPORTED_SUBJECTS[info.year];
+    const subjects = (REPORTED_SUBJECTS as Record<string, { code: string; conducted: number }[]>)[info.year] || REPORTED_SUBJECTS.TY;
     const active = students.filter((s) => s.classKey === k && s.status === 'Active');
     const pinned = active.filter((s) => PINNED_PCTS[s.prn]);
     const free = active.filter((s) => !PINNED_PCTS[s.prn]);
-    const { defaulters, low, ok } = PROFILE[k];
+    const { defaulters, low, ok } = PROFILE[k] || { defaulters: 4, low: [60, 72] as [number, number], ok: [78, 92] as [number, number] };
     // Pick which unpinned students are the remaining defaulters, deterministically.
     const shuffled = [...free].sort(() => rand() - 0.5);
     const lowSet = new Set(shuffled.slice(0, Math.max(0, defaulters - pinned.length)).map((s) => s.prn));
@@ -159,12 +159,12 @@ export function computeStats(students: Student[]): Record<string, StudentStat> {
         const n2 = (rand() - 0.5) * 8;
         pcts = [target + n1, target + n2, target - n1 - n2].map((p) => Math.min(100, Math.max(20, p)));
       }
-      const subs = subjects.map((sub, i) => {
+      const subs = subjects.map((sub: { code: string; conducted: number }, i: number) => {
         const attended = Math.round((pcts[i] / 100) * sub.conducted);
         return { code: sub.code, attended, conducted: sub.conducted, pct: (attended / sub.conducted) * 100 };
       });
-      const attended = subs.reduce((a, b) => a + b.attended, 0);
-      const conducted = subs.reduce((a, b) => a + b.conducted, 0);
+      const attended = subs.reduce((a: number, b: { attended: number }) => a + b.attended, 0);
+      const conducted = subs.reduce((a: number, b: { conducted: number }) => a + b.conducted, 0);
       out[s.prn] = { prn: s.prn, subjects: subs, attended, conducted, pct: (attended / conducted) * 100 };
     }
   }

@@ -4,7 +4,7 @@ from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 
-def generate_attendance_pdf(report_title: str, subtitle: str, headers: list, rows: list, is_landscape: bool = False) -> io.BytesIO:
+def generate_attendance_pdf(report_title: str, subtitle: str, headers: list, rows: list, is_landscape: bool = False, institution_name: str = "COLLEGE ATTENDANCE MANAGEMENT SYSTEM") -> io.BytesIO:
     """
     Generates a standardized A4 PDF document using ReportLab with exact page geometry.
     """
@@ -55,7 +55,7 @@ def generate_attendance_pdf(report_title: str, subtitle: str, headers: list, row
     elements = []
 
     # Title Banner
-    elements.append(Paragraph("COLLEGE ATTENDANCE MANAGEMENT SYSTEM", sub_style))
+    elements.append(Paragraph(institution_name.upper(), sub_style))
     elements.append(Spacer(1, 4))
     elements.append(Paragraph(report_title, title_style))
     elements.append(Spacer(1, 4))

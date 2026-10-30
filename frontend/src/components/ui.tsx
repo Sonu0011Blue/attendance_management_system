@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, Check, CheckCircle2, Clock, FileQuestion, HelpCircle, Lock, Search, X } from 'lucide-react';
@@ -57,12 +57,13 @@ export const MarkPill = ({ mark, size }: { mark: Mark; size?: 'sm' | 'md' }) =>
 export const CorrectionPill = ({ status }: { status: CorrectionStatus }) =>
   status === 'auto' ? <Pill tone="green">Auto-applied</Pill>
     : status === 'pending' ? <Pill tone="amber">Pending</Pill>
+    : status === 'info_requested' ? <Pill tone="info">Info Requested</Pill>
       : status === 'approved' ? <Pill tone="green">Approved</Pill>
         : <Pill tone="red">Rejected</Pill>;
 
-/** Attendance percentage pill measured strictly against the 75% statutory line (RULE-ATT-001). */
-export const PctPill = ({ pct, label }: { pct: number; label?: string }) => (
-  <Pill tone={pct < 75 ? 'red' : 'green'} className="tabular-nums">
+/** Attendance percentage pill measured strictly against the institutional statutory line (RULE-ATT-001). */
+export const PctPill = ({ pct, label, threshold = 75 }: { pct: number; label?: string; threshold?: number }) => (
+  <Pill tone={pct < threshold ? 'red' : 'green'} className="tabular-nums">
     {label ? `${label} ` : ''}{pct.toFixed(1)}%
   </Pill>
 );
@@ -106,9 +107,9 @@ export function Button({
 }
 
 export function ButtonLink({
-  to, variant = 'secondary', size = 'md', block, className, children,
-}: { to: string; variant?: Variant; size?: Size; block?: boolean; className?: string; children: ReactNode }) {
-  return <Link to={to} className={btnClass(variant, size, block, className)}>{children}</Link>;
+  to, state, variant = 'secondary', size = 'md', block, className, children,
+}: { to: string; state?: any; variant?: Variant; size?: Size; block?: boolean; className?: string; children: ReactNode }) {
+  return <Link to={to} state={state} className={btnClass(variant, size, block, className)}>{children}</Link>;
 }
 
 // ---------------------------------------------------------------------------
@@ -168,7 +169,43 @@ export function KpiCard({
   );
 }
 
-export function Logo({ size = 40, light = false }: { size?: number; light?: boolean }) {
+export function Logo({
+  size = 40,
+  light = false,
+  src,
+  shortName = 'GCOE',
+}: {
+  size?: number;
+  light?: boolean;
+  src?: string | null;
+  shortName?: string;
+}) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  const abbr = (shortName || 'GCOE').trim().slice(0, 5).toUpperCase();
+
+  if (src && !imgError) {
+    return (
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-center rounded-xl overflow-hidden shadow-xs bg-white border border-slate-200/90',
+        )}
+        style={{ width: size, height: size }}
+      >
+        <img
+          src={src}
+          alt={abbr}
+          className="w-full h-full object-contain p-0.5"
+          onError={() => setImgError(true)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -176,9 +213,9 @@ export function Logo({ size = 40, light = false }: { size?: number; light?: bool
         light ? 'border-white/30 bg-white/10 text-white' : 'border-line-strong bg-navy text-white',
       )}
       style={{ width: size, height: size, fontSize: Math.max(9, size / 4.2) }}
-      aria-label="Government College of Engineering Kolhapur Seal"
+      aria-label={`${abbr} Seal`}
     >
-      GCOE
+      {abbr}
     </div>
   );
 }
@@ -201,6 +238,38 @@ export function Avatar({ initials, className }: { initials: string; className?: 
     >
       {initials}
     </div>
+  );
+}
+
+/** Accessible pulsating skeleton loader for async database queries & calculations. */
+export function Skeleton({
+  className,
+  rounded = 'rounded-md',
+  ...rest
+}: { className?: string; rounded?: string } & React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn('animate-pulse bg-slate-200/80 dark:bg-slate-700/60', rounded, className)}
+      aria-hidden="true"
+      {...rest}
+    />
+  );
+}
+
+/** Standard inline spinner for real in-progress background operations. */
+export function Spinner({
+  className,
+  size = 'md',
+  label = 'Loading...',
+}: { className?: string; size?: 'sm' | 'md' | 'lg'; label?: string }) {
+  const sizeCls = size === 'sm' ? 'h-3.5 w-3.5 border-2' : size === 'lg' ? 'h-6 w-6 border-3' : 'h-4 w-4 border-2';
+  return (
+    <span
+      className={cn('inline-block animate-spin rounded-full border-solid border-current border-r-transparent align-[-0.125em] motion-reduce:animate-[spin_1.5s_linear_infinite]', sizeCls, className)}
+      role="status"
+    >
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }
 

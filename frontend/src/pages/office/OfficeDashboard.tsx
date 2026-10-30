@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Users,
   CalendarDays,
@@ -19,6 +19,11 @@ import { cn } from '../../lib/format';
 export default function OfficeDashboard() {
   useDocumentTitle('Institute Office Dashboard');
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const navTo = (path: string) => {
+    navigate(path, { state: { from: `${location.pathname}${location.search}`, fromTitle: 'Office Dashboard' } });
+  };
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +109,7 @@ export default function OfficeDashboard() {
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh Operations
           </Button>
-          <Button variant="primary" onClick={() => navigate('/office/register')} className="flex items-center gap-2 text-xs">
+          <Button variant="primary" onClick={() => navTo('/office/register')} className="flex items-center gap-2 text-xs">
             <FileText className="h-3.5 w-3.5" />
             Attendance Register
           </Button>
@@ -120,7 +125,7 @@ export default function OfficeDashboard() {
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Students */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navigate('/office/students')}>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navTo('/office/students')}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Enrolled Students</span>
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
@@ -138,7 +143,7 @@ export default function OfficeDashboard() {
         </div>
 
         {/* Incomplete / Overdue Filings */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navigate('/office/incomplete')}>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navTo('/office/incomplete')}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Incomplete Filings</span>
             <div className={cn(
@@ -164,7 +169,7 @@ export default function OfficeDashboard() {
         </div>
 
         {/* Academic Departments & Programs */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navigate('/office/space')}>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navTo('/office/space')}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Space &amp; Timetable</span>
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
@@ -182,7 +187,7 @@ export default function OfficeDashboard() {
         </div>
 
         {/* Corrections Ledger */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navigate('/office/corrections')}>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md cursor-pointer" onClick={() => navTo('/office/corrections')}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Attendance Corrections</span>
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-purple-50 text-purple-600">
@@ -204,7 +209,7 @@ export default function OfficeDashboard() {
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs p-6">
         <h2 className="text-base font-bold text-slate-900 mb-4">Core Operational Workflows</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-blue-400 hover:shadow-xs transition group cursor-pointer" onClick={() => navigate('/office/register')}>
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-blue-400 hover:shadow-xs transition group cursor-pointer" onClick={() => navTo('/office/register')}>
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 text-blue-700 mb-3 group-hover:scale-105 transition-transform">
               <FileText className="h-5 w-5" />
             </div>
@@ -214,7 +219,7 @@ export default function OfficeDashboard() {
             </p>
           </div>
 
-          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-amber-400 hover:shadow-xs transition group cursor-pointer" onClick={() => navigate('/office/incomplete')}>
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-amber-400 hover:shadow-xs transition group cursor-pointer" onClick={() => navTo('/office/incomplete')}>
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-700 mb-3 group-hover:scale-105 transition-transform">
               <Send className="h-5 w-5" />
             </div>
@@ -224,7 +229,7 @@ export default function OfficeDashboard() {
             </p>
           </div>
 
-          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-indigo-400 hover:shadow-xs transition group cursor-pointer" onClick={() => navigate('/office/students')}>
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-indigo-400 hover:shadow-xs transition group cursor-pointer" onClick={() => navTo('/office/students')}>
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 mb-3 group-hover:scale-105 transition-transform">
               <Search className="h-5 w-5" />
             </div>

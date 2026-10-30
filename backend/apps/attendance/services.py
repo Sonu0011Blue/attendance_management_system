@@ -1,4 +1,5 @@
 from typing import Dict, Any, List, Optional
+from django.conf import settings
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Count, Q
@@ -194,10 +195,11 @@ def record_roster_attendance(
 def initialize_session_attendance(
     session: LectureSession,
     user,
-    mode: str = 'MODE_1_ALL_PRESENT'
+    mode: Optional[str] = None
 ) -> Dict[str, Any]:
     """
-    Idempotently initializes default PRESENT attendance records for a new lecture session.
+    Idempotently initializes default attendance records for a new lecture session
+    based on the institution's configured default attendance policy (RULE-ATT-001).
 
     Invariants & Safety Rules:
     1. If session is cancelled, rejects with ValueError.
@@ -205,7 +207,11 @@ def initialize_session_attendance(
     3. Uses transaction.atomic and select_for_update to guard against concurrent initialization.
     4. Idempotent: If records already exist for a student, they are strictly preserved (never overwriting an existing Absent or Present mark).
     5. Only enrolls active students in the session's division (scoped to batch if laboratory/practical).
-    6. Returns statistics: total_enrolled, initialized_count, existing_count.
+    6. Policy: Checks institution default_attendance_status ('PRESENT', 'ABSENT', 'UNMARKED').
+       - 'PRESENT': Enrolls all unrecorded students as PRESENT (Mode 1).
+       - 'ABSENT': Enrolls all unrecorded students as ABSENT (Mode 2).
+       - 'UNMARKED': Leaves unrecorded students without records so faculty must mark explicitly.
+    7. Returns statistics: total_enrolled, initialized_count, existing_count, policy.
     """
     if session.is_cancelled:
         raise ValueError("Cannot initialize attendance for a cancelled lecture session.")
@@ -219,6 +225,32 @@ def initialize_session_attendance(
         students_qs = students_qs.filter(batch=session.batch.strip())
     active_students = list(students_qs.order_by('roll_number'))
 
+    # Resolve institution default attendance policy
+    inst = None
+    if getattr(session, 'institution_id', None):
+        from apps.institutions.models import Institution
+        inst = Institution.objects.filter(id=session.institution_id).first()
+    if not inst and hasattr(session, 'division') and hasattr(session.division, 'department'):
+        dept = session.division.department
+        if getattr(dept, 'institution_id', None):
+            from apps.institutions.models import Institution
+            inst = Institution.objects.filter(id=dept.institution_id).first()
+    if not inst:
+        from apps.institutions.models import Institution
+        inst = Institution.objects.first()
+
+    default_policy = getattr(inst, 'default_attendance_status', 'PRESENT') if inst else 'PRESENT'
+
+    if mode == 'MODE_2_ALL_ABSENT' or (not mode and default_policy == 'ABSENT'):
+        initial_status = 'ABSENT'
+        mode = 'MODE_2_ALL_ABSENT'
+    elif (not mode and default_policy == 'UNMARKED') or mode == 'UNMARKED':
+        initial_status = None
+        mode = 'MODE_1_ALL_PRESENT'
+    else:
+        initial_status = 'PRESENT'
+        mode = 'MODE_1_ALL_PRESENT'
+
     with transaction.atomic():
         state = AttendanceSessionState.objects.select_for_update().get(id=state.id)
         if state.status == 'FINALIZED' and getattr(user, 'role', '') == 'FACULTY':
@@ -231,20 +263,21 @@ def initialize_session_attendance(
 
         created_count = 0
         new_records = []
-        for s in active_students:
-            if s.id not in existing_records:
-                new_records.append(
-                    AttendanceRecord(
-                        session=session,
-                        student=s,
-                        status='PRESENT',
-                        marked_by=user
+        if initial_status is not None:
+            for s in active_students:
+                if s.id not in existing_records:
+                    new_records.append(
+                        AttendanceRecord(
+                            session=session,
+                            student=s,
+                            status=initial_status,
+                            marked_by=user
+                        )
                     )
-                )
-                created_count += 1
+                    created_count += 1
 
-        if new_records:
-            AttendanceRecord.objects.bulk_create(new_records)
+            if new_records:
+                AttendanceRecord.objects.bulk_create(new_records)
 
         state.mode = mode
         state.save(update_fields=['mode', 'updated_at'])
@@ -256,12 +289,15 @@ def initialize_session_attendance(
             'initialized_count': created_count,
             'existing_count': len(existing_records),
             'is_new': len(existing_records) == 0,
+            'policy': default_policy,
+            'initial_status': initial_status,
         }
 
-def calculate_student_attendance(student: Student, subject_id: Optional[int] = None, use_cache: bool = True) -> Dict[str, Any]:
+def calculate_student_attendance(student: Student, subject_id: Optional[int] = None, use_cache: bool = True, threshold: Optional[float] = None) -> Dict[str, Any]:
     """
     Server-authoritative attendance percentage calculation.
-    Statutory rule: exactly 75.00% is compliant; < 75.00% is deficient.
+    Statutory rule: overall attendance >= statutory threshold is compliant; < threshold is deficient (RULE-ATT-001).
+    Threshold defaults dynamically to student's institution statutory_attendance_threshold or 75.00%.
     Cancelled sessions are excluded from both numerator and denominator.
 
     Zero-session convention:
@@ -270,6 +306,23 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     This neutral default prevents penalizing or flagging newly enrolled students before classes take place.
     Consumers should inspect total_conducted == 0 to distinguish 'no eligible sessions yet' from genuine 100% attendance.
     """
+    # Resolve statutory threshold: explicitly supplied -> student's institution -> division department institution -> settings/default 75.0
+    effective_threshold: float = 75.00
+    if threshold is not None:
+        effective_threshold = float(threshold)
+    elif getattr(student, 'institution', None) and getattr(student.institution, 'statutory_attendance_threshold', None) is not None:
+        effective_threshold = float(student.institution.statutory_attendance_threshold)
+    elif getattr(student, 'division', None):
+        dept = getattr(getattr(student.division, 'semester', None), 'program', None)
+        inst = getattr(dept, 'department', None)
+        inst_obj = getattr(inst, 'institution', None) if inst else None
+        if inst_obj and getattr(inst_obj, 'statutory_attendance_threshold', None) is not None:
+            effective_threshold = float(inst_obj.statutory_attendance_threshold)
+        else:
+            effective_threshold = float(getattr(settings, 'STATUTORY_ATTENDANCE_THRESHOLD', 75.00))
+    else:
+        effective_threshold = float(getattr(settings, 'STATUTORY_ATTENDANCE_THRESHOLD', 75.00))
+
     stu_ver = get_student_cache_version(student.id)
     div_ver = get_division_cache_version(student.division_id)
 
@@ -286,7 +339,12 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
         try:
             cached = cache.get(cache_key)
             if cached is not None:
-                return cached
+                res = dict(cached)
+                tot_conducted = res.get('total_conducted', 0)
+                overall_pct = res.get('overall_percentage', 100.00)
+                res['is_deficient'] = (overall_pct < effective_threshold) if tot_conducted > 0 else False
+                res['statutory_threshold'] = effective_threshold
+                return res
         except Exception:
             pass
     division = student.division
@@ -364,7 +422,7 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     theory_percentage = round((theory_attended / theory_conducted) * 100, 2) if theory_conducted > 0 else 100.00
     lab_percentage = round((lab_attended / lab_conducted) * 100, 2) if lab_conducted > 0 else 100.00
     overall_percentage = round((attended_count / total_conducted) * 100, 2) if total_conducted > 0 else 100.00
-    is_deficient = overall_percentage < 75.00
+    is_deficient = (overall_percentage < effective_threshold) if total_conducted > 0 else False
 
     result = {
         'student_id': student.id,
@@ -383,7 +441,7 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
         'lab_attended': lab_attended,
         'lab_percentage': lab_percentage,
         'is_deficient': is_deficient,
-        'statutory_threshold': 75.00
+        'statutory_threshold': effective_threshold
     }
 
     if use_cache:

@@ -18,6 +18,13 @@ class TimetableSlot(TimeStampedModel):
         ('LAB', 'Lab / Practical Session'),
     ]
 
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='slots'
+    )
     academic_year = models.ForeignKey('academics.AcademicYear', on_delete=models.PROTECT, related_name='slots')
     division = models.ForeignKey('academics.Division', on_delete=models.PROTECT, related_name='slots')
     subject = models.ForeignKey('academics.Subject', on_delete=models.PROTECT, related_name='slots')
@@ -33,6 +40,14 @@ class TimetableSlot(TimeStampedModel):
         default="",
         db_index=True,
         help_text="Practical / Lab batch designation (e.g. B1, B2)"
+    )
+    assignment = models.ForeignKey(
+        'faculty.FacultyAssignment',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='slots',
+        help_text="Underlying teaching assignment allocation"
     )
     is_active = models.BooleanField(default=True)
 
@@ -99,7 +114,22 @@ class LectureSession(TimeStampedModel):
         ('LAB', 'Lab / Practical Session'),
     ]
 
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='lecture_sessions'
+    )
     slot = models.ForeignKey(TimetableSlot, on_delete=models.SET_NULL, null=True, blank=True, related_name='sessions')
+    assignment = models.ForeignKey(
+        'faculty.FacultyAssignment',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='sessions',
+        help_text="Underlying teaching assignment allocation"
+    )
     division = models.ForeignKey('academics.Division', on_delete=models.PROTECT, related_name='sessions')
     subject = models.ForeignKey('academics.Subject', on_delete=models.PROTECT, related_name='sessions')
     faculty = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='sessions')
@@ -210,3 +240,420 @@ class LectureTopic(TimeStampedModel):
 
     def __str__(self):
         return f"Topics for Session #{self.session_id}: {self.structured_topic or 'General Notes'}"
+
+
+class TimetableChangeRequest(TimeStampedModel):
+    CHANGE_TYPES = [
+        ('TEMPORARY', 'Temporary Schedule Change'),
+        ('PERMANENT', 'Permanent Timetable Change'),
+    ]
+    RECURRENCE_PATTERNS = [
+        ('WEEKLY', 'Every Week'),
+        ('BIWEEKLY', 'Every Two Weeks'),
+        ('CUSTOM', 'Custom Recurrence Pattern'),
+    ]
+    REQUEST_TYPES = [
+        ('CHANGE_SLOT', 'Request a Change'),
+        ('SUGGEST_ALTERNATIVE', 'Suggest Alternative Slot'),
+    ]
+    CHANGE_TARGETS = [
+        ('TIME', 'Time Slot Only'),
+        ('DAY', 'Day / Date Change'),
+        ('ROOM', 'Room Allocation'),
+        ('FACULTY', 'Substitute Faculty Assignment'),
+        ('RESCHEDULE_SESSION', 'One-off Session Reschedule'),
+        ('RECURRING_SLOT', 'Recurring Weekly Slot Change'),
+        ('OTHER', 'Other Timetable Adjustment'),
+    ]
+    URGENCY_LEVELS = [
+        ('NORMAL', 'Normal Urgency'),
+        ('URGENT', 'Urgent Attention Required'),
+    ]
+    STATUS_CHOICES = [
+        ('DRAFT', 'Draft'),
+        ('SUBMITTED', 'Submitted'),
+        ('UNDER_REVIEW', 'Under Review'),
+        ('MORE_INFO_REQUIRED', 'More Information Required'),
+        ('APPROVED', 'Approved (Pending Implementation)'),
+        ('REJECTED', 'Rejected'),
+        ('WITHDRAWN', 'Withdrawn'),
+        ('IMPLEMENTED', 'Implemented in Timetable'),
+        ('FAILED', 'Implementation Failed'),
+    ]
+
+    change_type = models.CharField(max_length=20, choices=CHANGE_TYPES, default='TEMPORARY', db_index=True)
+    effective_date = models.DateField(null=True, blank=True, db_index=True, help_text="Date from which change applies")
+    end_date = models.DateField(null=True, blank=True, help_text="Optional end date for temporary ranges or finite recurring blocks")
+    recurrence_pattern = models.CharField(max_length=30, choices=RECURRENCE_PATTERNS, default='WEEKLY', blank=True)
+
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='timetable_change_requests'
+    )
+    department = models.ForeignKey(
+        'academics.Department',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='timetable_change_requests'
+    )
+    academic_year = models.ForeignKey(
+        'academics.AcademicYear',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='timetable_change_requests'
+    )
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='timetable_change_requests'
+    )
+
+    request_type = models.CharField(max_length=30, choices=REQUEST_TYPES, default='CHANGE_SLOT', db_index=True)
+    change_target = models.CharField(max_length=30, choices=CHANGE_TARGETS, default='TIME', db_index=True)
+    urgency = models.CharField(max_length=20, choices=URGENCY_LEVELS, default='NORMAL', db_index=True)
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='SUBMITTED', db_index=True)
+
+    # Contextual Entities
+    session = models.ForeignKey(
+        LectureSession,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='change_requests'
+    )
+    slot = models.ForeignKey(
+        TimetableSlot,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='change_requests'
+    )
+    division = models.ForeignKey(
+        'academics.Division',
+        on_delete=models.PROTECT,
+        related_name='timetable_change_requests'
+    )
+    subject = models.ForeignKey(
+        'academics.Subject',
+        on_delete=models.PROTECT,
+        related_name='timetable_change_requests'
+    )
+    batch = models.CharField(max_length=20, blank=True, default='')
+
+    # Current Slot Snapshot
+    current_day_of_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    current_date = models.DateField(null=True, blank=True)
+    current_start_time = models.TimeField()
+    current_end_time = models.TimeField()
+    current_room = models.ForeignKey(
+        'rooms.Room',
+        on_delete=models.PROTECT,
+        related_name='requests_as_current_room'
+    )
+    current_faculty = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='requests_as_current_faculty'
+    )
+
+    # Proposed / Suggested Slot
+    proposed_date = models.DateField(null=True, blank=True)
+    proposed_day_of_week = models.PositiveSmallIntegerField(null=True, blank=True)
+    proposed_start_time = models.TimeField(null=True, blank=True)
+    proposed_end_time = models.TimeField(null=True, blank=True)
+    proposed_room = models.ForeignKey(
+        'rooms.Room',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='requests_as_proposed_room'
+    )
+    proposed_faculty = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='requests_as_proposed_faculty'
+    )
+    alternative_slot_recommendation = models.JSONField(default=dict, blank=True)
+    conflict_audit_data = models.JSONField(default=list, blank=True)
+
+    # Justification & Explanations
+    reason = models.TextField(help_text="Detailed justification for timetable adjustment")
+    notes = models.TextField(blank=True)
+
+    # Review & Governance
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_timetable_requests'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='approved_timetable_requests'
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    reviewer_decision = models.CharField(max_length=30, blank=True)
+    reviewer_comments = models.TextField(blank=True)
+    clarification_response = models.TextField(blank=True)
+    supporting_document = models.FileField(upload_to='timetable_change_evidence/%Y/%m/', null=True, blank=True)
+    failure_reason = models.TextField(blank=True, default='')
+    affected_future_sessions_count = models.PositiveIntegerField(default=0)
+
+    # Implementation
+    implemented_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='implemented_timetable_requests'
+    )
+    implemented_at = models.DateTimeField(null=True, blank=True)
+    implemented_session = models.ForeignKey(
+        LectureSession,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='requests_implemented'
+    )
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['institution', 'status']),
+            models.Index(fields=['department', 'status']),
+            models.Index(fields=['requester', 'status']),
+            models.Index(fields=['session', 'status']),
+        ]
+
+    def __str__(self):
+        return f"ChangeRequest #{self.id} [{self.status}] {self.subject.code} ({self.requester.full_name})"
+
+
+class TimetableChangeRequestComment(TimeStampedModel):
+    request = models.ForeignKey(
+        TimetableChangeRequest,
+        on_delete=models.CASCADE,
+        related_name='comments'
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='timetable_request_comments'
+    )
+    comment = models.TextField()
+    is_internal = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"Comment on Request #{self.request_id} by {self.author.full_name}"
+
+
+# ==============================================================================
+# Collaborative Department Timetable Planning & Faculty Scheduling Preferences
+# ==============================================================================
+
+class FacultySchedulingPreference(TimeStampedModel):
+    """
+    Faculty-specified availability, hard constraints, and preferred teaching blocks.
+    Informs HOD during departmental timetable proposal creation.
+    """
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='faculty_scheduling_preferences'
+    )
+    faculty = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='scheduling_preferences'
+    )
+    academic_year = models.ForeignKey(
+        'academics.AcademicYear',
+        on_delete=models.CASCADE,
+        related_name='faculty_preferences'
+    )
+    preferred_days = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of preferred weekdays (0=Mon, 1=Tue, ... 5=Sat)"
+    )
+    preferred_time_blocks = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of preferred period labels or intervals (e.g. MORNING, MIDDAY, AFTERNOON)"
+    )
+    unavailable_slots = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of unavailable slot blocks: [{day_of_week: int, start_time: str, end_time: str, reason: str, is_hard_constraint: bool}]"
+    )
+    lab_preferences = models.TextField(
+        blank=True,
+        help_text="Preferences for laboratory sessions or longer practical blocks"
+    )
+    max_hours_per_day = models.PositiveSmallIntegerField(
+        default=4,
+        help_text="Maximum desirable teaching hours per day"
+    )
+    notes = models.TextField(blank=True, help_text="Additional constraints or comments")
+
+    class Meta:
+        unique_together = ('faculty', 'academic_year')
+        ordering = ['faculty__full_name']
+
+    def __str__(self):
+        return f"Preferences: {self.faculty.full_name} ({self.academic_year.name})"
+
+
+class DepartmentTimetableProposal(TimeStampedModel):
+    """
+    Departmental Timetable Proposal coordinated by the HOD.
+    Follows a multi-party collaborative workflow:
+    DEPARTMENT_DRAFT -> ROOM_VALIDATION -> FACULTY_COORDINATION -> DEPARTMENT_FINALIZATION -> INSTITUTIONAL_REVIEW -> PUBLISHED
+    """
+    STATUS_CHOICES = [
+        ('DEPARTMENT_DRAFT', 'Department Draft'),
+        ('ROOM_VALIDATION', 'Awaiting Room Validation (Institute Office)'),
+        ('FACULTY_COORDINATION', 'Faculty Coordination In Progress'),
+        ('DEPARTMENT_FINALIZATION', 'Department Finalization'),
+        ('INSTITUTIONAL_REVIEW', 'Institutional Review'),
+        ('PUBLISHED', 'Published Authoritative Timetable'),
+        ('NEEDS_REVISION', 'Revision Required'),
+        ('CONFLICT_DETECTED', 'Conflict Detected'),
+        ('REJECTED', 'Rejected'),
+        ('WITHDRAWN', 'Withdrawn'),
+    ]
+
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='timetable_proposals'
+    )
+    department = models.ForeignKey(
+        'academics.Department',
+        on_delete=models.CASCADE,
+        related_name='timetable_proposals'
+    )
+    academic_year = models.ForeignKey(
+        'academics.AcademicYear',
+        on_delete=models.PROTECT,
+        related_name='timetable_proposals'
+    )
+    semester = models.ForeignKey(
+        'academics.Semester',
+        on_delete=models.PROTECT,
+        related_name='timetable_proposals'
+    )
+    division = models.ForeignKey(
+        'academics.Division',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='timetable_proposals'
+    )
+    title = models.CharField(max_length=200)
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='DEPARTMENT_DRAFT', db_index=True)
+    version = models.PositiveIntegerField(default=1)
+
+    proposed_slots = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Candidate slot definitions: [{id, day_of_week, start_time, end_time, subject_id, subject_code, faculty_id, faculty_name, room_id, room_name, session_type, batch}]"
+    )
+    faculty_responses = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Faculty coordination feedback: {slot_id_or_key: {status: 'ACCEPTED'|'PREFER_ALTERNATIVE'|'CONFLICT_REPORTED', comment: str, timestamp: str}}"
+    )
+    room_validation_results = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Institute Office room validation results: {is_feasible: bool, evaluated_at: str, issues: list, summary: str}"
+    )
+    history = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Audit log of state transitions, comments, and revisions"
+    )
+    revision_notes = models.TextField(blank=True)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='created_timetable_proposals'
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_proposals'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    published_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='published_proposals'
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        indexes = [
+            models.Index(fields=['department', 'status']),
+            models.Index(fields=['academic_year', 'semester', 'status']),
+        ]
+
+    def __str__(self):
+        return f"Proposal #{self.id} [{self.status}] {self.title} (v{self.version})"
+
+
+class TimetableProposalComment(TimeStampedModel):
+    """
+    Collaborative discussion message on a Department Timetable Proposal.
+    Supports comments between HOD, Faculty, Institute Office, and Principal.
+    """
+    proposal = models.ForeignKey(
+        DepartmentTimetableProposal,
+        on_delete=models.CASCADE,
+        related_name='comments'
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='proposal_discussion_comments'
+    )
+    comment = models.TextField()
+    action_type = models.CharField(
+        max_length=50,
+        blank=True,
+        default='COMMENT',
+        help_text="e.g. COMMENT, SUBMIT_ROOM_VALIDATION, ROOM_VALIDATED, FACULTY_ACCEPTED, PUBLISHED"
+    )
+    is_internal = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"Comment #{self.id} on Proposal #{self.proposal_id} by {self.author.full_name}"

@@ -11,11 +11,25 @@ class AuditEntry(models.Model):
         ('CORRECT', 'Direct Attendance Correction'),
         ('APPROVE_CORRECTION', 'Approve Correction Request'),
         ('REJECT_CORRECTION', 'Reject Correction Request'),
+        ('REQUEST_INFO_CORRECTION', 'Request More Info on Correction'),
+        ('RESPOND_CORRECTION', 'Faculty Responded to Correction'),
         ('CANCEL_SESSION', 'Cancel Lecture Session'),
         ('RESCHEDULE_SESSION', 'Reschedule Lecture Session'),
         ('SYNC_ATTENDANCE', 'Offline Ingestion Sync'),
+        ('REQUEST_TIMETABLE_CHANGE', 'Request Timetable Change'),
+        ('APPROVE_TIMETABLE_CHANGE', 'Approve Timetable Change'),
+        ('REJECT_TIMETABLE_CHANGE', 'Reject Timetable Change'),
+        ('IMPLEMENT_TIMETABLE_CHANGE', 'Implement Timetable Change'),
+        ('WITHDRAW_TIMETABLE_CHANGE', 'Withdraw Timetable Change'),
     ]
 
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='audit_entries'
+    )
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

@@ -60,15 +60,16 @@ def format_statutory_75_sms_template(
     student_name: str,
     subject_code: str,
     percentage: float,
-    conducted: int
+    conducted: int,
+    threshold: float = 75.0
 ) -> str:
     """
     Formats institutional DLT-registered SMS notification strictly under 160 characters:
-    'GCOEK Alert: Student {Name} attendance in {Code} is {Pct}% ({Conducted} lectures). Below statutory 75% limit. Attendance Cell'
+    'GCOEK Alert: Student {Name} attendance in {Code} is {Pct}% ({Conducted} lectures). Below statutory {threshold}% limit. Attendance Cell'
     """
     # Truncate student name if necessary to guarantee single-SMS GSM boundary (160 chars)
     short_name = student_name[:20].strip()
     return (
         f"GCOEK Alert: Student {short_name} attendance in {subject_code} is {percentage:.1f}% "
-        f"({conducted} lectures). Below statutory 75% limit. GCOE Kolhapur Attendance Cell"
+        f"({conducted} lectures). Below statutory {threshold:.0f}% limit. Attendance Cell"
     )

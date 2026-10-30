@@ -4,7 +4,7 @@ from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
 
-def generate_attendance_docx(report_title: str, subtitle: str, headers: list, rows: list) -> io.BytesIO:
+def generate_attendance_docx(report_title: str, subtitle: str, headers: list, rows: list, institution_name: str = "COLLEGE ATTENDANCE MANAGEMENT SYSTEM") -> io.BytesIO:
     """
     Generates an official Microsoft Word (.docx) document with formatted tables and signatures.
     """
@@ -22,7 +22,7 @@ def generate_attendance_docx(report_title: str, subtitle: str, headers: list, ro
     # Document Header
     p_header = doc.add_paragraph()
     p_header.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r_sub = p_header.add_run("COLLEGE ATTENDANCE MANAGEMENT SYSTEM\n")
+    r_sub = p_header.add_run(f"{institution_name.upper()}\n")
     r_sub.font.size = Pt(9)
     r_sub.font.color.rgb = RGBColor(100, 116, 139)
 

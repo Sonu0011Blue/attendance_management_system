@@ -1,13 +1,20 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, re_path, include
+from django.conf import settings
+from django.views.static import serve
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView
-from apps.common.views import HealthCheckView, MetricsView
+from apps.common.views import HealthCheckView, ReadinessProbeView, MetricsView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
 
-    # Health and Readiness Probe
+    # Media files (logos, attachments)
+    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+
+    # Health and Readiness Probes (RELIAB-PROBE-01)
     path('api/v1/health/', HealthCheckView.as_view(), name='health-check'),
+    path('api/v1/health/live/', HealthCheckView.as_view(), name='health-liveness'),
+    path('api/v1/health/ready/', ReadinessProbeView.as_view(), name='health-readiness'),
 
     # Operational Metrics & Observability (PERF-METRICS-01)
     path('api/v1/metrics/', MetricsView.as_view(), name='metrics'),
@@ -19,6 +26,7 @@ urlpatterns = [
 
     # Modular Domain APIs (v1)
     path('api/v1/auth/', include('apps.accounts.urls')),
+    path('api/v1/accounts/', include('apps.accounts.urls')),
     path('api/v1/academics/', include('apps.academics.urls')),
     path('api/v1/students/', include('apps.students.urls')),
     path('api/v1/faculty/', include('apps.faculty.urls')),
@@ -30,6 +38,9 @@ urlpatterns = [
     path('api/v1/reports/', include('apps.reports.urls')),
     path('api/v1/notifications/', include('apps.notifications.urls')),
     path('api/v1/audit/', include('apps.audit.urls')),
+    path('api/v1/operations/', include('apps.operations.urls')),
+    path('api/v1/institutions/', include('apps.institutions.urls')),
+    path('api/v1/escalations/', include('apps.escalations.urls')),
 ]
 
 # Standard Uniform JSON Error Handlers for API Clients & External Proxies

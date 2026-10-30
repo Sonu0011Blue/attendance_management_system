@@ -80,10 +80,7 @@ class EmailOTPAuthProvider(BaseAuthProvider):
         if latest_otp.verify(plain_otp) or is_dev_synthetic:
             latest_otp.is_used = True
             latest_otp.save(update_fields=['is_used'])
-            # If user has active MFA, do not issue token here; token will be issued upon MFA completion
-            mfa_profile = getattr(user, 'mfa_profile', None)
-            if mfa_profile and mfa_profile.is_enabled:
-                return True, user, None
+            # Independent sign-in path: Email OTP verification issues the session token immediately
             token = UserToken.generate(user, lifespan_days=30)
             return True, user, token.key
         else:

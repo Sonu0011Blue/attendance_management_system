@@ -15,7 +15,7 @@ import {
   withSyncLock,
   type PendingAttendanceOperation,
 } from '../lib/offlineStorage';
-import { useAuthSlice, AUDIT_ROLE } from './slices/authSlice';
+import { useAuthSlice, AUDIT_ROLE, normalizeRole } from './slices/authSlice';
 import { executeSyncOperation } from './slices/syncSlice';
 
 /**
@@ -40,7 +40,7 @@ function stamp(): string {
 }
 
 export const sessionLabel = (s: Pick<LectureSession, 'subject' | 'classKey' | 'date' | 'period'> & { batch?: string }) =>
-  `${s.subject} · ${CLASSES[s.classKey].label}${s.batch ? ` · ${s.batch}` : ''} · ${fmtDayMonth(s.date)} ${PERIODS[s.period].start}`;
+  `${s.subject} · ${CLASSES[s.classKey]?.label || s.classKey}${s.batch ? ` · ${s.batch}` : ''} · ${fmtDayMonth(s.date)} ${PERIODS[s.period].start}`;
 
 export function markCounts(session: LectureSession, roster: Student[]) {
   let present = 0, absent = 0, unmarked = 0;
@@ -99,6 +99,8 @@ function toStudentStatus(s?: string): StudentStatus {
 function toClassKey(name?: string): ClassKey {
   if (!name) return 'TY-A';
   const upper = name.toUpperCase();
+  if (upper.includes('AIDS') || upper.includes('DIV-AIDS')) return upper.includes('B') ? 'AIDS-B' : 'AIDS-A';
+  if (upper.includes('DIV-FE') || upper.includes('FE-ENG') || upper.includes('FE-1') || upper.includes('FY')) return upper.includes('2') ? 'FE-2' : 'FE-1';
   if (upper.includes('TY')) return upper.includes('B') ? 'TY-B' : 'TY-A';
   if (upper.includes('SY')) return upper.includes('B') ? 'SY-B' : 'SY-A';
   if (upper.includes('BT')) return upper.includes('B') ? 'BT-B' : 'BT-A';
@@ -120,8 +122,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const stats = useMemo(() => computeStats(students), [students]);
 
-  const actor = role ? ROLE_USER[role].name : 'unknown';
-  const actorRole: AuditRole = role ? AUDIT_ROLE[role] : 'Faculty';
+  const actor = (role && ROLE_USER[role]?.name) || (role ? String(role) : 'unknown');
+  const actorRole: AuditRole = (role && AUDIT_ROLE[role]) || 'Faculty';
 
   const log = useCallback(
     (action: string, entity: string, old: string, next: string) =>
@@ -151,6 +153,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const rawState = (item.session_state || 'DRAFT').toUpperCase();
           const recordState = (
             rawState === 'FINALIZED' ? 'finalized' :
+            rawState === 'REVIEWED' ? 'reviewed' :
             rawState === 'INCOMPLETE_RECORDS' ? 'incomplete' :
             'draft'
           ) as any;
@@ -163,12 +166,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
             subject: item.subject_code,
             facultyId: item.faculty ? `f-${item.faculty}` : 'f-patil',
             classKey: toClassKey(item.division_name),
+            batch: item.batch,
             room: item.room_name,
             status: item.status.toLowerCase() as any,
             record: recordState,
             mode: 'mode1',
             marks: {},
             topic: item.topic_log?.structured_topic || '',
+            departmentId: item.department_id,
+            departmentCode: item.department_code,
+            departmentName: item.department_name,
+            programName: item.program_name,
+            programCode: item.program_code,
+            academicYearLevel: item.academic_year_level,
+            academicYearName: item.academic_year_name,
+            semesterNumber: item.semester_number,
+            academicTerm: item.academic_term,
+            divisionName: item.division_name,
+            assignmentId: item.assignment,
           };
         });
 
@@ -227,17 +242,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return Array.from(map.values());
         });
 
-        const isGenuinelyNew = Boolean(
-          serverSession.is_new ?? (roster.every((r) => !r.is_recorded) && (serverSession.state === 'DRAFT' || !serverSession.state))
-        );
+        const policy = (serverSession as any).default_attendance_policy || 'PRESENT';
         const initialMarks: Record<string, Mark> = {};
         roster.forEach((r) => {
           const prn = r.prn || `STU${r.student_id}`;
           if (r.is_recorded) {
             initialMarks[prn] = r.status === 'PRESENT' ? 'present' : 'absent';
-          } else if (isGenuinelyNew) {
-            // Present by default for a genuinely new session
-            initialMarks[prn] = 'present';
+          } else {
+            // Institutional policy: Present by default, Absent by default, or Unmarked
+            if (policy === 'ABSENT' || serverSession.mode === 'MODE_2_ALL_ABSENT') {
+              initialMarks[prn] = 'absent';
+            } else if (policy === 'UNMARKED') {
+              initialMarks[prn] = 'unmarked';
+            } else {
+              initialMarks[prn] = 'present';
+            }
           }
         });
 
@@ -257,7 +276,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     marks: mergedMarks,
                     mode: serverSession.mode === 'MODE_2_ALL_ABSENT' ? 'mode2' : 'mode1',
                     topic: serverSession.topic?.structured_topic || s.topic,
-                    record: (serverSession.state === 'FINALIZED' ? 'finalized' : serverSession.state === 'INCOMPLETE_RECORDS' ? 'incomplete' : 'draft') as any,
+                    record: (serverSession.state === 'FINALIZED' ? 'finalized' : serverSession.state === 'REVIEWED' ? 'reviewed' : serverSession.state === 'INCOMPLETE_RECORDS' ? 'incomplete' : 'draft') as any,
                   }
                 : s
             );
@@ -352,6 +371,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
             period,
             type: item.session_type === 'LAB' ? 'lab' : 'theory',
             batch: item.batch,
+            departmentId: item.department_id,
+            departmentCode: item.department_code,
+            departmentName: item.department_name,
+            programName: item.program_name,
+            programCode: item.program_code,
+            academicYearLevel: item.academic_year_level,
+            academicYearName: item.academic_year_name,
+            semesterNumber: item.semester_number,
+            academicTerm: item.academic_term,
+            divisionName: item.division_name,
+            assignmentId: item.assignment,
           };
         });
         setSlots(liveSlots);
@@ -378,8 +408,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     authApi.getCurrentUser().then((res) => {
       if (res.ok && res.data) {
         setStoredUser(res.data);
-        const serverRole = res.data.role.toLowerCase() as Role;
-        if (serverRole !== role) {
+        const serverRole = normalizeRole(res.data.role);
+        if (serverRole && serverRole !== role) {
           signIn(serverRole);
         }
       } else if (res.error?.code === 'HTTP_401' || res.error?.code === 'HTTP_403') {
@@ -677,7 +707,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSlots((prev) => [...prev, { ...slot, id: localId }]);
     const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][slot.day];
     log(overrideReason ? 'Slot saved with override' : 'Slot saved',
-      `${slot.subject} · ${CLASSES[slot.classKey].label} · ${day} ${PERIODS[slot.period].start}`,
+      `${slot.subject} · ${CLASSES[slot.classKey]?.label || slot.classKey} · ${day} ${PERIODS[slot.period].start}`,
       '—', overrideReason ? `Clash overridden — ${overrideReason}` : `${slot.room} · ${PEOPLE[slot.facultyId]?.name || 'Faculty'}`);
 
     try {

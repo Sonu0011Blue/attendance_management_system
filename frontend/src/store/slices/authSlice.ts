@@ -10,15 +10,23 @@ export const AUDIT_ROLE: Record<Role, AuditRole> = {
   admin: 'Admin',
   principal: 'Principal',
   office: 'Institute Office',
+  platform: 'Platform Admin',
+};
+
+export const normalizeRole = (roleStr?: string | null): Role | null => {
+  if (!roleStr) return null;
+  const r = roleStr.toLowerCase().trim();
+  if (r === 'faculty' || r === 'hod' || r === 'admin' || r === 'principal') return r as Role;
+  if (r === 'office' || r === 'institute_office') return 'office';
+  if (r === 'platform' || r === 'platform_admin') return 'platform';
+  return null;
 };
 
 export const readRole = (_allowDemoSeed: boolean = false): Role | null => {
   try {
     const user = getCurrentUser();
     if (user && user.role) {
-      const r = user.role.toLowerCase();
-      if (r === 'faculty' || r === 'hod' || r === 'admin' || r === 'principal') return r as Role;
-      if (r === 'office' || r === 'institute_office') return 'office';
+      return normalizeRole(user.role);
     }
     return null;
   } catch {
@@ -29,10 +37,11 @@ export const readRole = (_allowDemoSeed: boolean = false): Role | null => {
 export function useAuthSlice(allowDemoSeed: boolean = false) {
   const [role, setRole] = useState<Role | null>(() => readRole(allowDemoSeed));
 
-  const signIn = useCallback((r: Role) => {
-    setRole(r);
+  const signIn = useCallback((r: Role | string) => {
+    const normalized = normalizeRole(r) || (r as Role);
+    setRole(normalized);
     try {
-      localStorage.setItem(ROLE_KEY, r);
+      localStorage.setItem(ROLE_KEY, normalized);
     } catch {
       /* storage unavailable */
     }

@@ -1,11 +1,11 @@
 // Domain types. Names mirror the Django models (see backend/apps/*/models.py)
 // so the mock data layer can later be swapped for the DRF API.
 
-export type Role = 'faculty' | 'hod' | 'admin' | 'principal' | 'office';
+export type Role = 'faculty' | 'hod' | 'admin' | 'principal' | 'office' | 'platform';
 
 export type Tone = 'green' | 'red' | 'amber' | 'gray' | 'info';
 
-export type ClassKey = 'SY-A' | 'SY-B' | 'TY-A' | 'TY-B' | 'BT-A' | 'BT-B';
+export type ClassKey = string;
 
 export type StudentStatus = 'Active' | 'Inactive' | 'Archived';
 
@@ -53,6 +53,17 @@ export interface Slot {
   classKey: ClassKey;
   batch?: string;
   room: string;
+  departmentId?: number;
+  departmentCode?: string;
+  departmentName?: string;
+  programName?: string;
+  programCode?: string;
+  academicYearLevel?: string;
+  academicYearName?: string;
+  semesterNumber?: number;
+  academicTerm?: string;
+  divisionName?: string;
+  assignmentId?: number;
 }
 
 /** timetable.LectureSession.status */
@@ -80,6 +91,17 @@ export interface LectureSession {
   topic?: string;
   cancelReason?: string;
   rescheduledNote?: string;
+  departmentId?: number;
+  departmentCode?: string;
+  departmentName?: string;
+  programName?: string;
+  programCode?: string;
+  academicYearLevel?: string;
+  academicYearName?: string;
+  semesterNumber?: number;
+  academicTerm?: string;
+  divisionName?: string;
+  assignmentId?: number;
   /** Local draft not yet acknowledged by the server. */
   pendingSync?: boolean;
   draftSavedAt?: string;
@@ -89,7 +111,20 @@ export interface LectureSession {
   conflictDetails?: Record<string, any>;
 }
 
-export type CorrectionStatus = 'auto' | 'pending' | 'approved' | 'rejected';
+export type CorrectionStatus = 'auto' | 'pending' | 'info_requested' | 'approved' | 'rejected';
+
+export interface CorrectionAttachment {
+  id: number;
+  original_filename: string;
+  file_size: number;
+  content_type: string;
+  description: string;
+  sha256_hash: string;
+  is_supplementary: boolean;
+  uploaded_at: string;
+  preview_url: string;
+  download_url: string;
+}
 
 export interface Correction {
   id: string;
@@ -103,9 +138,17 @@ export interface Correction {
   requestedAt: string; // ISO datetime
   decidedAt?: string;
   decisionNote?: string;
+  attachments?: CorrectionAttachment[];
+  attachmentsCount?: number;
+  infoRequestNote?: string;
+  infoRequestedAt?: string;
+  facultyResponseNote?: string;
+  facultyRespondedAt?: string;
+  departmentName?: string;
+  subjectName?: string;
 }
 
-export type AuditRole = 'Faculty' | 'HOD' | 'Admin' | 'Principal' | 'Institute Office' | 'System';
+export type AuditRole = 'Faculty' | 'HOD' | 'Admin' | 'Principal' | 'Institute Office' | 'Platform Admin' | 'System';
 
 export interface AuditEntry {
   id: string;

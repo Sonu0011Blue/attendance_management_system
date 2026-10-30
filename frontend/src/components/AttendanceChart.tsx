@@ -8,7 +8,17 @@ export interface Bar { key: string; label: string; pct: number; detail?: string 
  * Bar chart measured against the 75% statutory line. Bars below the line turn
  * red and carry a red label, so the breach is never signalled by colour alone.
  */
-export function AttendanceChart({ bars, selected, onSelect }: { bars: Bar[]; selected?: string | null; onSelect?: (key: string) => void }) {
+export function AttendanceChart({
+  bars,
+  selected,
+  onSelect,
+  threshold = THRESHOLD
+}: {
+  bars: Bar[];
+  selected?: string | null;
+  onSelect?: (key: string) => void;
+  threshold?: number;
+}) {
   const [hover, setHover] = useState<string | null>(null);
   const W = 640, H = 300, L = 40, R = 12, T = 28, B = 36;
   const plotW = W - L - R, plotH = H - T - B;
@@ -19,7 +29,7 @@ export function AttendanceChart({ bars, selected, onSelect }: { bars: Bar[]; sel
 
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Attendance by class and division against the 75% minimum">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Attendance by class and division against the ${threshold}% minimum`}>
         {[0, 25, 50, 75, 100].map((t) => (
           <g key={t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#E2E8F0" strokeWidth={1} />
@@ -28,7 +38,7 @@ export function AttendanceChart({ bars, selected, onSelect }: { bars: Bar[]; sel
         ))}
         {bars.map((b, i) => {
           const x = L + slot * i + (slot - bw) / 2;
-          const low = b.pct < THRESHOLD;
+          const low = b.pct < threshold;
           const dim = selected && selected !== b.key;
           const top = y(b.pct), r = 4;
           const h = y(0) - top;
@@ -51,10 +61,10 @@ export function AttendanceChart({ bars, selected, onSelect }: { bars: Bar[]; sel
             </g>
           );
         })}
-        <line x1={L} x2={W - R} y1={y(THRESHOLD)} y2={y(THRESHOLD)} stroke="#DC2626" strokeWidth={1.5} strokeDasharray="5 4" pointerEvents="none" />
+        <line x1={L} x2={W - R} y1={y(threshold)} y2={y(threshold)} stroke="#DC2626" strokeWidth={1.5} strokeDasharray="5 4" pointerEvents="none" />
         <g pointerEvents="none">
-          <rect x={L + 2} y={y(THRESHOLD) - 18} width={124} height={15} rx={2} fill="#FFFFFF" fillOpacity={0.9} />
-          <text x={L + 6} y={y(THRESHOLD) - 7} className="fill-bad-text text-[11px] font-semibold">75% statutory minimum</text>
+          <rect x={L + 2} y={y(threshold) - 18} width={130} height={15} rx={2} fill="#FFFFFF" fillOpacity={0.9} />
+          <text x={L + 6} y={y(threshold) - 7} className="fill-bad-text text-[11px] font-semibold">{threshold}% statutory minimum</text>
         </g>
       </svg>
       {hovered && (
@@ -64,7 +74,7 @@ export function AttendanceChart({ bars, selected, onSelect }: { bars: Bar[]; sel
         >
           <div className="font-semibold">{hovered.label} · {hovered.pct.toFixed(1)}%</div>
           {hovered.detail && <div className="text-white/80">{hovered.detail}</div>}
-          <div className="text-white/80">{hovered.pct < THRESHOLD ? 'Below 75% minimum' : 'Compliant'}</div>
+          <div className="text-white/80">{hovered.pct < threshold ? `Below ${threshold}% minimum` : 'Compliant'}</div>
         </div>
       )}
       <table className="sr-only">

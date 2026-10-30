@@ -61,6 +61,7 @@ export const PEOPLE: Record<string, Person> = {
   'admin-sys': { id: 'admin-sys', name: 'System Administrator', initials: 'SA', email: 'admin@gcoek.ac.in', role: 'admin' },
   principal: { id: 'principal', name: 'Dr. D. S. More', initials: 'DM', email: 'principal@gcoek.ac.in', role: 'principal' },
   office: { id: 'office', name: 'Mr. S. K. Shinde', initials: 'SS', email: 'office.academic@gcoek.ac.in', role: 'office' },
+  platform: { id: 'platform', name: 'Platform Administrator', initials: 'PA', email: 'platform.admin@ams.platform.test', role: 'platform' },
 };
 
 /** The signed-in person for each preview role. */
@@ -70,6 +71,7 @@ export const ROLE_USER: Record<Role, Person> = {
   admin: PEOPLE.admin,
   principal: PEOPLE.principal,
   office: PEOPLE.office,
+  platform: PEOPLE.platform,
 };
 
 export const FACULTY_IDS = Object.values(PEOPLE).filter((p) => p.role === 'faculty').map((p) => p.id);
@@ -88,10 +90,17 @@ export const SUBJECTS: Record<string, Subject> = {
   CS701: { code: 'CS701', name: 'Cloud Computing', classYear: 'BT' },
   CS702: { code: 'CS702', name: 'Information Security', classYear: 'BT' },
   CS703: { code: 'CS703', name: 'Big Data Analytics', classYear: 'BT' },
+  AI501: { code: 'AI501', name: 'Machine Learning & Neural Systems', classYear: 'TY' },
+  AI551: { code: 'AI551', name: 'Machine Learning Lab', classYear: 'TY' },
+  MA101: { code: 'MA101', name: 'Engineering Mathematics I', classYear: 'SY' },
+  MA151: { code: 'MA151', name: 'Computational Mathematics Tutorial', classYear: 'SY' },
 };
 
 /** Theory subjects that count toward the reported attendance percentage, with lectures conducted so far. */
-export const REPORTED_SUBJECTS: Record<'SY' | 'TY' | 'BT', { code: string; conducted: number }[]> = {
+export const REPORTED_SUBJECTS: Record<'FY' | 'SY' | 'TY' | 'BT', { code: string; conducted: number }[]> = {
+  FY: [
+    { code: 'MA101', conducted: 36 },
+  ],
   SY: [
     { code: 'CS301', conducted: 44 },
     { code: 'CS302', conducted: 40 },
@@ -118,24 +127,24 @@ export const SUBJECT_TEACHER: Record<string, string> = {
 
 export interface ClassInfo {
   key: ClassKey;
-  year: 'SY' | 'TY' | 'BT';
-  div: 'A' | 'B';
+  year: 'FY' | 'SY' | 'TY' | 'BT';
+  div: string;
   label: string; // "TY CSE — Div A"
   short: string; // "TY A"
-  sem: 'III' | 'V' | 'VII';
+  sem: string;
   semLabel: string; // "V (TY)"
   prnYear: string;
 }
 
-const mk = (key: ClassKey, year: 'SY' | 'TY' | 'BT', div: 'A' | 'B'): ClassInfo => {
-  const sem = year === 'SY' ? 'III' : year === 'TY' ? 'V' : 'VII';
+const mk = (key: ClassKey, year: 'FY' | 'SY' | 'TY' | 'BT', div: string): ClassInfo => {
+  const sem = year === 'FY' ? 'I' : year === 'SY' ? 'III' : year === 'TY' ? 'V' : 'VII';
   const yl = year === 'BT' ? 'BTech' : year;
   return {
     key, year, div, sem,
     label: `${yl} CSE — Div ${div}`,
     short: `${yl} ${div}`,
     semLabel: `${sem} (${yl})`,
-    prnYear: year === 'SY' ? '2025' : year === 'TY' ? '2024' : '2023',
+    prnYear: year === 'FY' ? '2026' : year === 'SY' ? '2025' : year === 'TY' ? '2024' : '2023',
   };
 };
 
@@ -146,6 +155,10 @@ export const CLASSES: Record<ClassKey, ClassInfo> = {
   'TY-B': mk('TY-B', 'TY', 'B'),
   'BT-A': mk('BT-A', 'BT', 'A'),
   'BT-B': mk('BT-B', 'BT', 'B'),
+  'AIDS-A': { key: 'AIDS-A', year: 'TY', div: 'A', sem: 'V', label: 'Third Year AIDS — Div A', short: 'TY AIDS A', semLabel: 'V (TY)', prnYear: '2024' },
+  'AIDS-B': { key: 'AIDS-B', year: 'TY', div: 'B', sem: 'V', label: 'Third Year AIDS — Div B', short: 'TY AIDS B', semLabel: 'V (TY)', prnYear: '2024' },
+  'FE-1': { key: 'FE-1', year: 'FY', div: '1', sem: 'I', label: 'First Year Engineering — Div 1', short: 'FE Div 1', semLabel: 'I (FY)', prnYear: '2026' },
+  'FE-2': { key: 'FE-2', year: 'FY', div: '2', sem: 'I', label: 'First Year Engineering — Div 2', short: 'FE Div 2', semLabel: 'I (FY)', prnYear: '2026' },
 };
 export const CLASS_KEYS = Object.keys(CLASSES) as ClassKey[];
 

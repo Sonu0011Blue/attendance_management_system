@@ -2,9 +2,103 @@ from django.utils import timezone
 from django.db import transaction
 from django.conf import settings
 import datetime
+import hashlib
+import os
 from apps.attendance.models import AttendanceRecord
 from apps.audit.services import log_audit_entry
-from .models import CorrectionRequest
+from .models import CorrectionRequest, CorrectionAttachment
+
+ALLOWED_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png', '.webp'}
+ALLOWED_MIME_TYPES = {'application/pdf', 'image/jpeg', 'image/png', 'image/webp'}
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB per file
+MAX_FILES_COUNT = 5
+
+
+def validate_uploaded_evidence(file_obj):
+    """
+    Validates uploaded file against size limits, allowed extensions, and magic byte signatures.
+    Computes SHA-256 integrity checksum.
+    Returns (content_type, sha256_hash).
+    """
+    if file_obj.size > MAX_FILE_SIZE:
+        raise ValueError(f"File '{file_obj.name}' exceeds the maximum allowed size of 10MB.")
+    if file_obj.size == 0:
+        raise ValueError(f"File '{file_obj.name}' is empty (0 bytes).")
+
+    ext = os.path.splitext(file_obj.name)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ValueError(f"Unsupported file format '{ext}'. Allowed formats: PDF, JPG, JPEG, PNG, WEBP.")
+
+    initial_pos = file_obj.tell() if hasattr(file_obj, 'tell') else 0
+    header = file_obj.read(32)
+    if hasattr(file_obj, 'seek'):
+        file_obj.seek(initial_pos)
+
+    if ext == '.pdf':
+        if not header.startswith(b'%PDF-'):
+            raise ValueError(f"File '{file_obj.name}' is not a valid PDF document.")
+        content_type = 'application/pdf'
+    elif ext in ('.jpg', '.jpeg'):
+        if not header.startswith(b'\xff\xd8\xff'):
+            raise ValueError(f"File '{file_obj.name}' is not a valid JPEG image.")
+        content_type = 'image/jpeg'
+    elif ext == '.png':
+        if not header.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError(f"File '{file_obj.name}' is not a valid PNG image.")
+        content_type = 'image/png'
+    elif ext == '.webp':
+        if not (header.startswith(b'RIFF') and b'WEBP' in header):
+            raise ValueError(f"File '{file_obj.name}' is not a valid WEBP image.")
+        content_type = 'image/webp'
+    else:
+        content_type = 'application/octet-stream'
+
+    hasher = hashlib.sha256()
+    for chunk in file_obj.chunks():
+        hasher.update(chunk)
+    sha256 = hasher.hexdigest()
+    if hasattr(file_obj, 'seek'):
+        file_obj.seek(0)
+
+    return content_type, sha256
+
+
+def add_attachments_to_correction(correction: CorrectionRequest, user, files, descriptions=None, is_supplementary=False):
+    """
+    Validates and persists uploaded evidence files associated with a correction request.
+    """
+    if not files:
+        return []
+
+    if len(files) > MAX_FILES_COUNT:
+        raise ValueError(f"Maximum of {MAX_FILES_COUNT} files allowed per submission.")
+
+    created_attachments = []
+    for idx, f in enumerate(files):
+        content_type, sha256 = validate_uploaded_evidence(f)
+        desc = ""
+        if isinstance(descriptions, dict):
+            desc = descriptions.get(f.name, "") or descriptions.get(str(idx), "")
+        elif isinstance(descriptions, (list, tuple)) and idx < len(descriptions):
+            desc = descriptions[idx] or ""
+        elif isinstance(descriptions, str):
+            desc = descriptions
+
+        attachment = CorrectionAttachment.objects.create(
+            correction_request=correction,
+            uploaded_by=user,
+            file=f,
+            original_filename=f.name,
+            file_size=f.size,
+            content_type=content_type,
+            description=str(desc).strip()[:255],
+            sha256_hash=sha256,
+            is_supplementary=is_supplementary
+        )
+        created_attachments.append(attachment)
+
+    return created_attachments
+
 
 def calculate_working_hours_elapsed(start_dt, end_dt) -> float:
     """
@@ -21,7 +115,7 @@ def calculate_working_hours_elapsed(start_dt, end_dt) -> float:
     weekend_seconds = 0.0
 
     while cur_date <= end_date:
-        if cur_date.weekday() in (5, 6): # Saturday=5, Sunday=6
+        if cur_date.weekday() in (5, 6):  # Saturday=5, Sunday=6
             day_min = datetime.datetime.combine(cur_date, datetime.time.min)
             day_max = datetime.datetime.combine(cur_date, datetime.time.max)
             if timezone.is_aware(start_dt):
@@ -41,16 +135,20 @@ def calculate_working_hours_elapsed(start_dt, end_dt) -> float:
     working_seconds = max(0.0, total_seconds - weekend_seconds)
     return round(working_seconds / 3600.0, 2)
 
+
 def submit_correction_request(
     record: AttendanceRecord,
     new_status: str,
     reason: str,
-    user
+    user,
+    files=None,
+    descriptions=None
 ) -> CorrectionRequest:
     """
-    Implements the Hybrid Correction Model:
-    1. Faculty may directly correct attendance within 24 hours of creation.
+    Implements the Hybrid Correction Model with optional supporting evidence:
+    1. Faculty may directly correct attendance within 24 hours of creation (AUTO_APPLIED).
     2. Older or restricted corrections create a formal PENDING request requiring HOD approval.
+    Supporting evidence files are validated and permanently linked to the correction request.
     """
     if not reason.strip():
         raise ValueError("A justification reason is mandatory for attendance corrections.")
@@ -87,6 +185,10 @@ def submit_correction_request(
                 review_remarks="Auto-applied under 24-hour faculty correction grace policy."
             )
 
+            # Persist evidence attachments if provided
+            if files:
+                add_attachments_to_correction(req, user, files, descriptions)
+
             # Record in immutable audit log
             log_audit_entry(
                 actor=user,
@@ -98,11 +200,6 @@ def submit_correction_request(
                 reason=reason.strip()
             )
 
-            # Invalidate calculation cache
-            from apps.attendance.services import invalidate_student_attendance_cache
-            invalidate_student_attendance_cache(record.student_id)
-
-            # Re-evaluate threshold warnings
             # Invalidate calculation cache
             from apps.attendance.services import invalidate_student_attendance_cache
             invalidate_student_attendance_cache(record.student_id)
@@ -121,27 +218,51 @@ def submit_correction_request(
                 reason=reason.strip(),
                 status='PENDING'
             )
+
+            # Persist evidence attachments if provided
+            if files:
+                add_attachments_to_correction(req, user, files, descriptions)
+
             return req
+
 
 def review_correction_request(
     correction: CorrectionRequest,
-    approved: bool,
-    reviewer,
-    remarks: str = ""
+    approved=None,
+    reviewer=None,
+    remarks: str = "",
+    action=None
 ) -> CorrectionRequest:
     """
     HOD/Admin review of a pending attendance correction request.
+    Supports APPROVE, REJECT, and REQUEST_INFO (asking faculty for additional documentation).
+    Backward-compatible with `approved=True/False` keyword or positional arguments.
     """
-    if correction.status != 'PENDING':
+    if correction.status not in ['PENDING', 'INFO_REQUESTED']:
         raise ValueError(f"Correction request is already {correction.status}.")
 
-    with transaction.atomic():
-        correction.reviewed_by = reviewer
-        correction.reviewed_at = timezone.now()
-        correction.review_remarks = remarks.strip()
+    # Resolve action from action or approved argument
+    if action is None:
+        if approved is not None:
+            if isinstance(approved, bool):
+                action = 'APPROVE' if approved else 'REJECT'
+            else:
+                action = str(approved)
+        else:
+            action = 'APPROVE'
 
-        if approved:
+    action = str(action).upper()
+
+    if action not in ['APPROVE', 'REJECT', 'REQUEST_INFO']:
+        raise ValueError(f"Invalid review action '{action}'. Must be APPROVE, REJECT, or REQUEST_INFO.")
+
+    with transaction.atomic():
+        if action == 'APPROVE':
             correction.status = 'APPROVED'
+            correction.reviewed_by = reviewer
+            correction.reviewed_at = timezone.now()
+            correction.review_remarks = remarks.strip()
+
             record = correction.attendance_record
             orig_status = record.status
             record.status = correction.new_status
@@ -155,7 +276,7 @@ def review_correction_request(
                 entity_id=record.id,
                 old_values={'status': orig_status},
                 new_values={'status': correction.new_status},
-                reason=f"Approved by {reviewer.full_name}. Remarks: {remarks}"
+                reason=f"Approved by {reviewer.full_name}. Remarks: {remarks.strip()}"
             )
 
             # Invalidate calculation cache
@@ -164,8 +285,16 @@ def review_correction_request(
 
             from apps.notifications.services import evaluate_threshold_for_division
             evaluate_threshold_for_division(record.session.division, record.session.subject)
-        else:
+
+        elif action == 'REJECT':
+            if len(remarks.strip()) < 5:
+                raise ValueError("A mandatory statutory justification reason (at least 5 characters) is required to reject a correction.")
+
             correction.status = 'REJECTED'
+            correction.reviewed_by = reviewer
+            correction.reviewed_at = timezone.now()
+            correction.review_remarks = remarks.strip()
+
             log_audit_entry(
                 actor=reviewer,
                 action_type='REJECT_CORRECTION',
@@ -173,8 +302,76 @@ def review_correction_request(
                 entity_id=correction.attendance_record_id,
                 old_values={'status': correction.original_status},
                 new_values={'status': correction.original_status},
-                reason=f"Rejected by {reviewer.full_name}. Remarks: {remarks}"
+                reason=f"Rejected by {reviewer.full_name}. Remarks: {remarks.strip()}"
+            )
+
+        elif action == 'REQUEST_INFO':
+            if len(remarks.strip()) < 5:
+                raise ValueError("A mandatory explanation message (at least 5 characters) is required when requesting more information.")
+
+            correction.status = 'INFO_REQUESTED'
+            correction.info_request_note = remarks.strip()
+            correction.info_requested_at = timezone.now()
+            correction.reviewed_by = reviewer
+
+            log_audit_entry(
+                actor=reviewer,
+                action_type='REQUEST_INFO_CORRECTION',
+                entity_name='CorrectionRequest',
+                entity_id=correction.id,
+                old_values={'status': 'PENDING'},
+                new_values={'status': 'INFO_REQUESTED'},
+                reason=f"Information requested by {reviewer.full_name}: {remarks.strip()}"
             )
 
         correction.save()
+        return correction
+
+
+def respond_to_info_request(
+    correction: CorrectionRequest,
+    user,
+    response_note: str,
+    files=None,
+    descriptions=None
+) -> CorrectionRequest:
+    """
+    Enables faculty member to respond to an HOD information request with explanation and/or supplementary attachments.
+    Returns request to PENDING state for HOD re-evaluation.
+    """
+    if correction.requested_by_id != user.id and not (user.role in ['ADMIN'] or user.is_superuser):
+        raise ValueError("Only the requesting faculty member can respond to this inquiry.")
+
+    if correction.status != 'INFO_REQUESTED':
+        raise ValueError(f"Cannot respond: Request is in '{correction.status}' state (must be INFO_REQUESTED).")
+
+    if len(response_note.strip()) < 5:
+        raise ValueError("A complete response explanation (at least 5 characters) is mandatory.")
+
+    with transaction.atomic():
+        correction.status = 'PENDING'
+        correction.faculty_response_note = response_note.strip()
+        correction.faculty_responded_at = timezone.now()
+
+        if files:
+            add_attachments_to_correction(
+                correction,
+                user,
+                files,
+                descriptions,
+                is_supplementary=True
+            )
+
+        correction.save()
+
+        log_audit_entry(
+            actor=user,
+            action_type='RESPOND_CORRECTION',
+            entity_name='CorrectionRequest',
+            entity_id=correction.id,
+            old_values={'status': 'INFO_REQUESTED'},
+            new_values={'status': 'PENDING'},
+            reason=f"Faculty response: {response_note.strip()}"
+        )
+
         return correction

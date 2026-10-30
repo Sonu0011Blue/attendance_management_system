@@ -146,11 +146,19 @@ cd attendance_management_system/backend
 python manage.py setup_disposable_db --seed
 ```
 
-This single command:
-1. Verifies that the target database resolves away from `backend/db.sqlite3` and does not match the baseline SHA-256 fingerprint.
+Alternatively, you can run migrations and execute the dedicated demo seeder directly:
+```powershell
+cd attendance_management_system/backend
+python manage.py migrate
+python manage.py seed_demo_data --confirm-disposable-db
+```
+
+This single workflow:
+1. Verifies that the target database resolves away from `backend/db.sqlite3` and does not match the baseline SHA-256 fingerprint (`2F5E417DB92A408412F1B08652501DDA2FE19D191A7B694B67228D5065802293`).
 2. Applies all Django migrations cleanly across all subsystem apps.
-3. Seeds a realistic, multi-department academic hierarchy (CSE, MECH, CIVIL, ENTC), 100 students, 15 subjects, 24 timetable slots, 81 lecture sessions, 1,756 attendance marks, and synthetic accounts across all 5 institutional roles.
-4. Outputs the development-only credentials and Base32 TOTP secret keys directly to the terminal stdout.
+3. Seeds realistic demo data across departments (CSE, MECH, CIVIL, ENTC), 100 students, subjects, rooms, 100 lecture sessions, and 2,100+ attendance marks across all operational states (`FINALIZED`, `REVIEWED`, `INCOMPLETE_RECORDS`, `DRAFT`, `CANCELLED`).
+4. Generates rich history data for both email OTP faculty (`demo.nomfa@example.test`) and authenticator faculty (`demo.faculty@example.test`) so the dynamic Attendance History page (`/#/faculty/history`) displays live gross turnout metrics, compliance rates, badges, and filters.
+5. Outputs the development-only credentials and Base32 TOTP secret keys directly to the terminal stdout.
 
 ### 5.3 Launch the Application Services
 
@@ -297,6 +305,7 @@ Follow this step-by-step walkthrough to experience the entire institutional work
 4. Disconnect network or toggle browser DevTools Offline mode.
 5. Click **"Save Draft"**. Notice the green **Draft Saved to IndexedDB** indicator.
 6. Reconnect network and click **"Submit Attendance"**. Attendance is finalized with an immutable audit entry.
+7. Navigate to `/#/faculty/history` (Lectures Archive / Attendance History). Observe dynamic server-calculated statistics (Gross Turnout with exact denominator, Submission Compliance rate, Concluded Slots), status filter tabs with live server counts (`All Sessions`, `Incomplete`, `Draft`, `Reviewed`, `Finalized`), debounced search, syllabus topic badges, and session multi-mark progress bars.
 
 ### Minute 3: HOD Approvals & Statutory Reports
 1. Switch account to HOD (`demo.hod@example.test`).

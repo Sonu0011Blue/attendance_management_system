@@ -8,15 +8,39 @@ class Student(TimeStampedModel):
         ('ARCHIVED', 'Archived / Graduated'),
     ]
 
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='students'
+    )
     prn = models.CharField(
         max_length=64,
-        unique=True,
         db_index=True,
         help_text="Full University Permanent Registration Number (e.g. 23060361241234)"
     )
     roll_number = models.CharField(max_length=30, db_index=True, help_text="Class Roll No (e.g. IT-01)")
     full_name = models.CharField(max_length=200)
-    official_email = models.EmailField(unique=True, db_index=True)
+    official_email = models.EmailField(db_index=True)
+    parent_name = models.CharField(
+        max_length=200,
+        blank=True,
+        default="",
+        help_text="Verified name of parent or legal guardian"
+    )
+    parent_email = models.EmailField(
+        blank=True,
+        null=True,
+        db_index=True,
+        help_text="Verified email address of parent or legal guardian"
+    )
+    parent_phone = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Emergency contact phone of parent or legal guardian"
+    )
     division = models.ForeignKey(
         'academics.Division',
         on_delete=models.PROTECT,
@@ -33,7 +57,11 @@ class Student(TimeStampedModel):
 
     class Meta:
         ordering = ['roll_number', 'full_name']
-        unique_together = ('division', 'roll_number')
+        unique_together = [
+            ('institution', 'prn'),
+            ('institution', 'official_email'),
+            ('division', 'roll_number'),
+        ]
 
     def __str__(self):
         return f"{self.classroom_display} ({self.division.name})"

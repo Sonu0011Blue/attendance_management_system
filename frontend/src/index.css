@@ -60,6 +60,10 @@
   size: A4 portrait;
   margin: 12mm;
 }
+@page timetable-landscape {
+  size: A4 landscape;
+  margin: 6mm 8mm;
+}
 @media print {
   body {
     background: #fff !important;
@@ -90,6 +94,58 @@
   }
   .a4-page:last-child {
     break-after: auto;
+  }
+
+  /* Dedicated Weekly Timetable Landscape Sheet */
+  .timetable-screen-view {
+    display: none !important;
+  }
+  .timetable-print-sheet {
+    page: timetable-landscape;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+  }
+
+  /* Dedicated HOD Attendance Summary Report Sheet (A4 Portrait) */
+  .hod-screen-view {
+    display: none !important;
+  }
+  .hod-print-report {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+  }
+  .hod-print-report table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto !important;
+  }
+  .hod-print-report thead {
+    display: table-header-group !important;
+  }
+  .hod-print-report tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .hod-print-report .report-section {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .hod-print-report .report-header,
+  .hod-print-report .signatures-block {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 }
 

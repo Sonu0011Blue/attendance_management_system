@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.mail import EmailMessage, send_mail
 from apps.academics.models import Division, Subject
 from apps.students.models import Student
+from apps.common.circuit_breaker import get_circuit_breaker, CircuitOpenException
 from .models import NotificationState, NotificationOutbox
 
 logger = logging.getLogger(__name__)
@@ -25,9 +26,14 @@ class ConsoleEmailProvider(BaseEmailProvider):
 
 class SMTPEmailProvider(BaseEmailProvider):
     def send_email(self, to_email: str, subject: str, body: str) -> bool:
+        cb = get_circuit_breaker('smtp_email', failure_threshold=3, recovery_timeout=60.0)
+        if not cb.can_execute():
+            raise CircuitOpenException('smtp_email', cb.get_status().get('cooldown_remaining_seconds', 60.0))
+
         host = getattr(settings, 'EMAIL_HOST', '')
         password = getattr(settings, 'EMAIL_HOST_PASSWORD', '')
         if not host or not password:
+            cb.record_failure(ValueError("Missing EMAIL_HOST or EMAIL_HOST_PASSWORD"))
             logger.error("SMTP delivery aborted: Missing EMAIL_HOST or EMAIL_HOST_PASSWORD configuration.")
             raise ValueError("Email delivery error: SMTP host or credentials not configured.")
 
@@ -40,6 +46,7 @@ class SMTPEmailProvider(BaseEmailProvider):
 
         # Fail-closed in staging: if staging environment is active, STAGING_EMAIL_OVERRIDE MUST be set
         if is_staging and not staging_override:
+            cb.record_failure(ValueError("STAGING_EMAIL_OVERRIDE is absent in staging environment"))
             logger.error("Staging delivery aborted: STAGING_EMAIL_OVERRIDE is absent in staging environment.")
             raise ValueError("Staging Configuration Error: STAGING_EMAIL_OVERRIDE must be configured in staging environment to prevent sending to real recipients.")
 
@@ -57,8 +64,10 @@ class SMTPEmailProvider(BaseEmailProvider):
                     }
                 )
                 msg.send(fail_silently=False)
+                cb.record_success()
                 return True
             except Exception as e:
+                cb.record_failure(e)
                 logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
                 raise e
         else:
@@ -70,8 +79,10 @@ class SMTPEmailProvider(BaseEmailProvider):
                     recipient_list=[to_email],
                     fail_silently=False,
                 )
+                cb.record_success()
                 return True
             except Exception as e:
+                cb.record_failure(e)
                 logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
                 raise e
 
@@ -91,14 +102,22 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
     from apps.attendance.services import calculate_student_attendance
 
     students = Student.objects.filter(division=division, status='ACTIVE')
-    threshold = getattr(settings, 'STATUTORY_ATTENDANCE_THRESHOLD', 75.00)
+    dept = getattr(getattr(division, 'semester', None), 'program', None)
+    inst = getattr(dept, 'department', None)
+    inst_obj = getattr(inst, 'institution', None) if inst else None
+    if inst_obj and getattr(inst_obj, 'statutory_attendance_threshold', None) is not None:
+        threshold = float(inst_obj.statutory_attendance_threshold)
+    else:
+        threshold = float(getattr(settings, 'STATUTORY_ATTENDANCE_THRESHOLD', 75.00))
+
+    inst_name = getattr(inst_obj, 'name', None) or "College Attendance Cell"
     cooldown_days = getattr(settings, 'NOTIFICATION_COOLDOWN_DAYS', 7)
 
     subjects = [subject] if subject else Subject.objects.filter(semester=division.semester, is_active=True)
 
     for sub in subjects:
         for st in students:
-            metrics = calculate_student_attendance(st, subject_id=sub.id)
+            metrics = calculate_student_attendance(st, subject_id=sub.id, threshold=threshold)
             if metrics['total_conducted'] == 0:
                 continue
 
@@ -115,12 +134,12 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
 
             if is_deficient:
                 should_alert = False
-                subject_line = f"ATTENDANCE WARNING: {sub.code} Attendance Below 75% ({overall_pct}%)"
+                subject_line = f"ATTENDANCE WARNING: {sub.code} Attendance Below {threshold:.1f}% ({overall_pct}%)"
                 body = (
                     f"Dear {st.full_name} ({st.classroom_display}),\n\n"
-                    f"This is an official institutional notice from the College Attendance Cell.\n"
+                    f"This is an official institutional notice from {inst_name}.\n"
                     f"Your current attendance in '{sub.name} ({sub.code})' is {overall_pct}%, "
-                    f"which has fallen below the statutory minimum requirement of 75.00%.\n\n"
+                    f"which has fallen below the statutory minimum requirement of {threshold:.2f}%.\n\n"
                     f"Details:\n"
                     f"  - Lectures Conducted: {metrics['total_conducted']}\n"
                     f"  - Lectures Attended:  {metrics['total_attended']}\n"
@@ -217,6 +236,14 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
                 outbox_item.error_message = ""
                 outbox_item.save(update_fields=['status', 'sent_at', 'error_message', 'updated_at'])
                 dispatched_count += 1
+        except CircuitOpenException as coe:
+            logger.warning("[CIRCUIT_BREAKER_ACTIVE] Halting outbox sweep: %s", str(coe))
+            # Return current candidate to PENDING state without incrementing retry count
+            outbox_item.status = 'PENDING'
+            outbox_item.error_message = f"Deferred: Circuit breaker open ({coe.cooldown_remaining:.1f}s cooldown remaining)"
+            outbox_item.save(update_fields=['status', 'error_message', 'updated_at'])
+            # Fast-break the batch since circuit is open
+            break
         except Exception as e:
             raw_err = str(e)
             smtp_pw = getattr(settings, 'EMAIL_HOST_PASSWORD', '')
