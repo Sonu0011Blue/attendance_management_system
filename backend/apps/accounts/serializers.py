@@ -21,7 +21,7 @@ class UserSerializer(serializers.ModelSerializer):
             'created_at', 'mfa_enabled', 'has_usable_password',
             'last_password_changed_at', 'last_login', 'email_verified'
         ]
-        read_only_fields = ['id', 'email', 'role', 'department', 'institution', 'created_at', 'last_login']
+        read_only_fields = ['id', 'institution', 'created_at', 'last_login']
 
     def get_mfa_enabled(self, obj) -> bool:
         profile = getattr(obj, 'mfa_profile', None)

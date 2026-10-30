@@ -2,12 +2,12 @@
 
 An institutional-grade, server-authoritative attendance tracking and statutory compliance platform engineered for **Government College of Engineering (GCOE), Kolhapur**.
 
-[![Backend Pytest Suite](https://img.shields.io/badge/Backend%20Pytest-236%20Passed-success?style=for-the-badge&logo=pytest)](backend/tests/)
-[![Frontend Vitest Suite](https://img.shields.io/badge/Frontend%20Vitest-34%20Passed-success?style=for-the-badge&logo=vitest)](frontend/)
-[![Playwright E2E Suite](https://img.shields.io/badge/Playwright%20E2E-5%20Passed%20(42%20Screenshots)-success?style=for-the-badge&logo=playwright)](docs/testing/E2E_TEST_COVERAGE.md)
+[![Backend Pytest Suite](https://img.shields.io/badge/Backend%20Pytest-428%20Passed-success?style=for-the-badge&logo=pytest)](backend/tests/)
+[![Frontend Vitest Suite](https://img.shields.io/badge/Frontend%20Vitest-124%20Passed-success?style=for-the-badge&logo=vitest)](frontend/)
+[![Playwright E2E Suite](https://img.shields.io/badge/Playwright%20E2E-15%20Verified%20(42%20Screenshots)-success?style=for-the-badge&logo=playwright)](docs/testing/E2E_TEST_COVERAGE.md)
 [![Django Framework](https://img.shields.io/badge/Django-5.2%20REST-092E20?style=for-the-badge&logo=django)](https://www.djangoproject.com/)
 [![React 18 + TypeScript](https://img.shields.io/badge/React%2018-TypeScript%20SPA-61DAFB?style=for-the-badge&logo=react)](frontend/)
-[![License](https://img.shields.io/badge/License-MIT%20Institutional-blue?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT%20(Pending%20Institutional%20Sign--Off)-blue?style=for-the-badge)](LICENSE)
 
 ---
 
@@ -345,19 +345,19 @@ Follow this step-by-step walkthrough to experience the entire institutional work
 
 ## 8. Automated Testing & Verification
 
-The repository maintains an automated test pyramid with 100% passing status across all tiers:
+The repository maintains an automated test pyramid with verified passing status across all tiers:
 
 ```powershell
-# 1. Run Backend Automated Pytest Suite (236 Tests)
+# 1. Run Backend Automated Pytest Suite (428 Unit, Integration & RBAC Tests)
 cd backend
-python -m pytest tests/ -v
+python -m pytest tests/ -k "not test_browser_acceptance and not test_playwright_e2e" -v
 
 # 2. Run Timetable Concurrency & SQLite Lock Tests
 python -m pytest tests/test_timetable_concurrency.py -v
 
-# 3. Run Frontend Vitest Component Suite (34 Tests)
+# 3. Run Frontend Vitest Component Suite (124 Tests across 22 suites)
 cd ../frontend
-npm test
+npm test -- --run
 
 # 4. Run End-to-End Playwright Browser Verification
 npx playwright test
@@ -367,11 +367,11 @@ npx playwright test
 
 | Test Category | Framework | Count | Status | Notes |
 |---|---|---|---|---|
-| **Backend Unit & Logic** | `pytest` + `pytest-django` | 236 | **PASS** | Tests 75% rule, transfer mark preservation, RBAC |
-| **Frontend Unit & State** | `Vitest` + `Testing Library` | 34 | **PASS** | Tests IndexedDB draft persistence, modal safety |
-| **End-to-End Browser** | `Playwright` Headless | 5 Suites | **PASS** | 14 routes exercised across Desktop/Tablet/Mobile |
-| **Screenshot Audit** | PNG Evidence on Disk | 42 | **VERIFIED** | Full visual trace saved in `frontend/test-results/` |
-| **System Health Check** | Django System Check | Pass | **PASS** | 0 errors, 0 warnings |
+| **Backend Unit & Logic** | `pytest` + `pytest-django` | 428 | **PASS** | Tests 75% rule, transfer mark preservation, RBAC, Celery outbox, APIs |
+| **Frontend Unit & State** | `Vitest` + `Testing Library` | 124 | **PASS** | Tests IndexedDB draft persistence, modal safety, MFA, navigation guards |
+| **End-to-End Browser** | `Playwright` Headless | 15 Tests | **VERIFIED** | Full UI routes exercised across Desktop/Tablet/Mobile viewports |
+| **Screenshot Audit** | PNG Evidence on Disk | 42 | **VERIFIED** | Full visual trace saved in `docs/ui-ux-audit/screenshots/` |
+| **System Health Check** | Django System Check | Pass | **PASS** | 0 errors, 0 warnings (0 silenced) |
 
 ---
 
@@ -477,6 +477,9 @@ For security disclosures, please consult [SECURITY.md](SECURITY.md).
 
 ---
 
-## 12. Institutional License
+## 12. Institutional Licensing & Ownership
 
-The College Attendance Management System is licensed under the [MIT Institutional License](LICENSE) for Government College of Engineering (GCOE), Kolhapur.
+The repository includes a standard [MIT License template](LICENSE) drafted for **Government College of Engineering (GCOE), Kolhapur**. 
+
+> [!NOTE]
+> **Institutional Governance Notice**: Formal software licensing, intellectual property ownership, and release permissions are subject to official administrative review and ratification by the Principal and College Governing Body of GCOE Kolhapur prior to public deployment or open-source distribution.

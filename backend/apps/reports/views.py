@@ -307,12 +307,12 @@ class InstitutionSummaryView(APIView):
 
         dept_qs = Department.objects.filter(is_active=True)
         if institution:
-            dept_qs = dept_qs.filter(institution=institution)
+            dept_qs = dept_qs.filter(Q(institution=institution) | Q(institution__isnull=True))
         departments = dept_qs.order_by('name')
 
         student_qs = Student.objects.filter(status='ACTIVE')
         if institution:
-            student_qs = student_qs.filter(institution=institution)
+            student_qs = student_qs.filter(Q(institution=institution) | Q(institution__isnull=True))
         active_students = student_qs.select_related(
             'division__semester__program__department'
         )

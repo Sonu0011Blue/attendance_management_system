@@ -19,27 +19,42 @@ from apps.common.exceptions import generate_incident_id
 
 class HealthCheckView(APIView):
     """
-    Lightweight health and liveness check endpoint for load balancers,
-    Nginx reverse proxy, Docker orchestrators, and uptime monitors.
-    Returns 200 fast without executing heavyweight database introspection.
+    Public health check endpoint (/api/v1/health/) validating service liveness
+    and database connectivity. Returns HTTP 200 when healthy, or HTTP 503
+    when the database is unreachable.
     """
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(
-        summary="Service Liveness Check",
-        description="Returns process liveness status.",
-        responses={200: dict}
+        summary="Service Health Check",
+        description="Returns system liveness and database connectivity status.",
+        responses={200: dict, 503: dict}
     )
     def get(self, request):
-        return Response(
-            {
-                "status": "healthy",
-                "service": "ams-backend",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "version": "1.0.0"
-            },
-            status=status.HTTP_200_OK
-        )
+        try:
+            connection.ensure_connection()
+            return Response(
+                {
+                    "status": "healthy",
+                    "database": "connected",
+                    "service": "ams-backend",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "version": "1.0.0"
+                },
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {
+                    "status": "unhealthy",
+                    "database": "disconnected",
+                    "service": "ams-backend",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "version": "1.0.0",
+                    "error": str(e)
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
 
 
 class ReadinessProbeView(APIView):
@@ -258,6 +273,7 @@ def custom_not_found_view(request, exception=None):
     correlation_id = getattr(request, 'correlation_id', None)
     payload = {
         "success": False,
+        "status_code": 404,
         "error": {
             "code": "NOT_FOUND",
             "message": "The requested resource was not found on this server.",
