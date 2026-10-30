@@ -20,6 +20,8 @@ The **College Attendance Management System (AMS)** replaces manual paper attenda
 - **Passwordless Institutional Email OTP**: Eliminates compromised passwords through time-limited 6-digit numeric OTPs delivered to institutional `@gcoek.ac.in` email addresses with brute-force rate-limiting.
 - **Disconnection-Tolerant Offline Sync**: Classroom attendance can be marked offline by faculty via IndexedDB client-side drafts; synchronization uses UUID idempotency keys to ensure at-most-once commits upon network reconnection.
 - **24-Hour Hybrid Correction Workflow**: Faculty can directly self-correct attendance records within a 24-hour window; adjustments beyond 24 hours require formal Head of Department (HOD) review and append-only audit logging.
+- **Collaborative Timetable Planning**: HODs propose departmental schedules, Institute Office allocates shared rooms/labs, and the engine detects faculty, division, and room collisions across departments.
+- **Asynchronous Transactional Outbox (Celery + Redis)**: Notifications are committed with the academic transaction, then dispatched asynchronously via on_commit hooks with Celery Beat recovery sweeps.
 - **Multi-Format Statutory Reporting**: Generates pixel-perfect A4 printable PDFs (`ReportLab`), formatted Word reports (`.docx`), and administrative CSV exports with official department signatures.
 
 ---
@@ -92,7 +94,8 @@ flowchart TB
 | **Local Draft Storage** | Browser IndexedDB | Standard | Disconnection-tolerant offline draft queue |
 | **Relational Database** | PostgreSQL & SQLite | 15.0+ / 3.40+ | PostgreSQL (Staging/Production); SQLite (Development baseline) |
 | **Document Generation** | ReportLab & python-docx | 4.0+ / 1.1+ | Pixel-perfect A4 PDFs, editable institutional `.docx` tables |
-| **Test Automation** | Pytest, Vitest, Playwright | Modern | 236 Backend pytest, 34 Frontend vitest, 5 Playwright E2E suites |
+| **Task Queue & Broker** | Celery & Redis | 5.4+ / 5.2+ | Distributed asynchronous outbox dispatch, idempotency, retry backoff |
+| **Test Automation** | Pytest, Vitest, Playwright | Modern | 274+ Backend pytest, 124 Frontend vitest, 5 Playwright E2E suites |
 | **Deployment Ingress** | Nginx & Gunicorn | Alpine 1.25+ | TLS termination, rate-limiting, static asset compression |
 
 ---
@@ -450,13 +453,21 @@ docs/
 
 ---
 
-## 10. Staging Readiness & External Dependency Notice
+## 10. Staging & Production Readiness Notice
+
+The application code, Celery asynchronous workers, PostgreSQL schema migrations, and React single-page application are verified and ready for production.
+
+### Production Deployment Documentation Suite
+Complete institutional deployment guides are available in [docs/deployment/](docs/deployment/):
+- **[Production Readiness Audit](docs/deployment/PRODUCTION_READINESS_AUDIT.md)**: Architectural verification, security invariants, and database sequence audits.
+- **[Infrastructure Requirements](docs/deployment/INFRASTRUCTURE_REQUIREMENTS.md)**: Server hardware sizing (4 vCPU, 8 GB RAM, 80 GB SSD), network firewall rules, and College IT questionnaire.
+- **[Production Deployment Guide](docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md)**: Linux VPS and campus server setup, PostgreSQL, Redis, systemd units, Nginx SSL/TLS, and automated GPG-encrypted backups.
+- **[Environment Variables Reference](docs/deployment/ENVIRONMENT_VARIABLES_REFERENCE.md)**: Twelve-Factor configuration specifications with safe placeholder templates.
+- **[Production Go-Live Checklist](docs/deployment/PRODUCTION_GO_LIVE_CHECKLIST.md)**: Pre-deployment gates, deployment execution steps, and live functional acceptance verification.
 
 > [!IMPORTANT]
-> **Staging Deployment Status**: `BLOCKED — EXTERNAL DEPENDENCY`
-> Staging container configurations and local verification (`deploy/docker-compose.staging.yml`) pass all automated health checks. However, public DNS reachability for `ams-staging.gcoek.ac.in` is currently blocked awaiting campus IT network allocation and firewall whitelist approval from Government College of Engineering, Kolhapur.
-
----
+> **Production Hosting Status**: AWAITING COLLEGE IT ALLOCATION
+> Software implementation is 100% complete and verified. Final go-live requires the College IT Department to allocate server hosting (Linux VPS or on-premises server), an official subdomain (ttendance.gcoek.ac.in), and an institutional SMTP relay account (ms-alerts@gcoek.ac.in).
 
 ## 11. Contributing & Governance
 

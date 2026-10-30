@@ -1,0 +1,4 @@
+prn,roll_number,full_name,official_email,division,batch
+,171,Synthetic Missing PRN,missing.prn@gcoek.ac.in,TY-A,A1
+2024BCS0972,172,,nameless.student@gcoek.ac.in,TY-A,A1
+2024BCS0973,173,Synthetic Malformed Email,not-a-valid-email-string,TY-A,A2

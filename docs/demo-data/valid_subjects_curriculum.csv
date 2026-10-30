@@ -1,0 +1,5 @@
+code,name,department,semester,credits,type
+CS608,Distributed Systems Engineering,CSE,6,4,THEORY
+CS658,Distributed Systems Laboratory,CSE,6,2,LAB
+CS702,Advanced Computer Networks,CSE,7,4,THEORY
+CS752,Advanced Networks Laboratory,CSE,7,2,LAB

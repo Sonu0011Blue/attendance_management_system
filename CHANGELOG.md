@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [2.3.0] - 2026-10-30
+### Added
+- **Collaborative Institutional Timetable Planning & Room Coordination**:
+  - Departmental timetable proposal and coordination workflows for HODs.
+  - Institute Office shared room inventory, availability tracking, and allocation engine.
+  - Real-time multi-department collision detection across faculty, divisions, laboratory batches, and physical rooms.
+  - Faculty scheduling preference submission, slot acceptance, and structured rejection with reasons.
+  - Reversible temporary schedule changes vs. authoritative permanent schedule allocations.
+  - Conflict escalation protocol and final schedule publication workflows.
+- **Asynchronous Transactional Outbox (Celery + Redis)**:
+  - Distributed asynchronous notification dispatch using transactional `on_commit` hooks.
+  - Configurable exponential retry backoff (`[30s, 120s, 480s, 1920s, 7680s]`).
+  - Periodic Celery Beat recovery sweeps for missed and abandoned processing leases.
+  - Role-gated notification queue health monitoring endpoint at `GET /api/v1/notifications/health/`.
+  - Pinned `celery==5.4.0` and `redis==5.2.1` in `requirements.txt` and `requirements.lock`.
+- **Production Deployment Readiness Documentation Suite**:
+  - `docs/deployment/PRODUCTION_READINESS_AUDIT.md`: Complete framework, database sequence, and invariant audit.
+  - `docs/deployment/INFRASTRUCTURE_REQUIREMENTS.md`: Sizing matrix, network topology, and College IT questionnaire.
+  - `docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md`: Comprehensive step-by-step Linux VPS and on-premise server deployment runbook.
+  - `docs/deployment/ENVIRONMENT_VARIABLES_REFERENCE.md`: Complete Twelve-Factor configuration specifications.
+  - `docs/deployment/PRODUCTION_GO_LIVE_CHECKLIST.md`: Pre-flight, execution, and post-deployment acceptance checklist.
+- **Repository Organization & Cleanup**:
+  - Consolidated loose historical audit reports from repository root to `docs/10-audits/`.
+  - Relocated contextual verification script to `scripts/maintenance/`.
+  - Updated root `.env.example` with comprehensive Celery, Redis, MFA, and backup templates.
+  - Synchronized `requirements.lock` with production dependencies.
+
+### Changed
+- Expanded automated backend test suite to **274 passed tests** (including 22 notification reliability tests, 18 collaborative timetable tests, and 12 change request tests).
+- Expanded automated frontend test suite to **124 passed tests** across 22 test files.
+
+---
+
 ## [2.2.0] - 2026-10-23
 ### Added
 - **Comprehensive E2E Playwright Browser Verification Suite**:

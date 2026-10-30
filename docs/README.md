@@ -13,7 +13,7 @@ Welcome to the central, authoritative engineering and operational documentation 
 | **HODs & Academic Deans** | [HOD User Guide](user-guides/HOD_GUIDE.md) | [Statutory 75% Rules](requirements/SRS.md#32-statutory-attendance-tracking--reporting), [Audit Logs](architecture/ERROR_HANDLING_AND_AUDIT.md) |
 | **System Administrators** | [Admin User Guide](user-guides/ADMIN_GUIDE.md) | [Operations Runbook](operations/RUNBOOK.md), [Backup & Restore](operations/BACKUP_AND_RESTORE.md) |
 | **Software Developers** | [Developer Codebase Guide](developer-guide/CODEBASE_GUIDE.md) | [Local Setup](deployment/LOCAL_SETUP.md), [Testing Guide](developer-guide/TESTING_GUIDE.md), [Feature Protocol](developer-guide/ADDING_A_FEATURE.md) |
-| **DevOps & IT Cell** | [Production Deployment](deployment/PRODUCTION_DEPLOYMENT.md) | [Staging Guide](deployment/STAGING_DEPLOYMENT.md), [Config Reference](deployment/CONFIGURATION_REFERENCE.md) |
+| **DevOps & IT Cell** | [Production Deployment Guide](deployment/PRODUCTION_DEPLOYMENT_GUIDE.md) | [Readiness Audit](deployment/PRODUCTION_READINESS_AUDIT.md), [Go-Live Checklist](deployment/PRODUCTION_GO_LIVE_CHECKLIST.md), [Infra Requirements](deployment/INFRASTRUCTURE_REQUIREMENTS.md) |
 
 ---
 
@@ -67,9 +67,14 @@ docs/
 │   └── QUALITY_GATES.md                   # 5 automated pre-release validation gates
 │
 ├── deployment/                            # Deployment Runbooks & Infrastructure
+│   ├── PRODUCTION_READINESS_AUDIT.md      # Comprehensive production readiness verification
+│   ├── INFRASTRUCTURE_REQUIREMENTS.md     # Server hardware sizing, networking, and IT checklist
+│   ├── PRODUCTION_DEPLOYMENT_GUIDE.md     # Step-by-step VPS & Linux server deployment runbook
+│   ├── ENVIRONMENT_VARIABLES_REFERENCE.md # Complete Twelve-Factor configuration reference
+│   ├── PRODUCTION_GO_LIVE_CHECKLIST.md    # Pre-flight, execution, and acceptance checklist
 │   ├── LOCAL_SETUP.md                     # Quickstart local dev environment instructions
 │   ├── CONFIGURATION_REFERENCE.md         # Comprehensive environment variable reference
-│   ├── STAGING_DEPLOYMENT.md              # Docker compose staging topology (Blocked status noted)
+│   ├── STAGING_DEPLOYMENT.md              # Staging deployment topology and scripts
 │   ├── PRODUCTION_DEPLOYMENT.md           # Production Nginx, Gunicorn, and PostgreSQL guide
 │   └── RELEASE_CHECKLIST.md               # Pre-flight release verification checklist
 │
