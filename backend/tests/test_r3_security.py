@@ -92,6 +92,17 @@ def test_r3_3_escalation_upload_validation_and_uuid_storage():
     att = EscalationAttachment.objects.get(case=case)
     assert att.file.name.startswith("private/escalation_evidence/")
     assert "real_name" not in att.file.name
+    assert att.mime_type == "application/pdf"
+    assert r_ok.data["file_url"] == f"/api/v1/escalations/attachments/{att.id}/download/"
+
+    # SEC-V-06: Authorized download succeeds and audits; anonymous and unrelated faculty rejected
+    r_anon = APIClient().get(r_ok.data["file_url"])
+    assert r_anon.status_code == 401
+    other_fac = User.objects.create_user(email="other_fac@gcoek.edu", full_name="Other", role="FACULTY", institution=inst, department=dept)
+    r_other = _client(other_fac).get(r_ok.data["file_url"])
+    assert r_other.status_code == 403
+    r_dl = c_fac.get(r_ok.data["file_url"])
+    assert r_dl.status_code == 200
 
 
 @pytest.mark.django_db
@@ -105,3 +116,50 @@ def test_r3_5_atomic_otp_single_success_and_attempt_decrement():
     assert otp_obj.attempts_remaining == 2
     assert otp_obj.verify(plain) is True
     assert otp_obj.verify(plain) is False
+
+
+@pytest.mark.django_db
+def test_sec_v05_institution_logo_saved_under_public_logos():
+    import io
+    from PIL import Image
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    admin = User.objects.create_user(email="admin_logo@gcoek.edu", full_name="Admin Logo", role="ADMIN", institution=inst)
+    c_admin = _client(admin)
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (15, 23, 42)).save(buf, format="PNG")
+    logo = SimpleUploadedFile("crest.png", buf.getvalue(), content_type="image/png")
+    resp = c_admin.post("/api/v1/institutions/logo/", {"logo": logo}, format="multipart")
+    assert resp.status_code == 200, resp.content
+    assert resp.data["logo_url"].startswith("/media/public/logos/")
+
+
+def test_requirements_lock_includes_all_runtime_packages():
+    from pathlib import Path
+    import re
+    root = Path(__file__).resolve().parents[2]
+    req_lines = (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    lock_text = (root / "requirements.lock").read_text(encoding="utf-8").lower()
+    for line in req_lines:
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        pkg = re.split(r"[<>=!~;\[]", line, maxsplit=1)[0].strip().lower()
+        assert f"{pkg}==" in lock_text, f"Missing '{pkg}' in requirements.lock"
+
+
+def test_production_debug_defaults_false_and_fails_closed():
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    backend_dir = Path(__file__).resolve().parents[1]
+    env = {k: v for k, v in os.environ.items() if k not in ("DEBUG", "SECRET_KEY", "PYTEST_CURRENT_TEST")}
+    proc = subprocess.run(
+        [sys.executable, "-c", "import config.settings"],
+        cwd=str(backend_dir),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    assert "PROD-ENV-01" in proc.stderr

@@ -487,7 +487,7 @@ class InstitutionLogoUploadView(views.APIView):
         # 5. Safe server-side filename generation
         safe_ext = '.jpg' if ext == '.jpeg' else ext
         safe_filename = f"logo_{inst.slug}_{inst.id}_{uuid.uuid4().hex[:12]}{safe_ext}"
-        logos_dir = os.path.join(settings.MEDIA_ROOT, 'logos')
+        logos_dir = os.path.join(settings.MEDIA_ROOT, 'public', 'logos')
         os.makedirs(logos_dir, exist_ok=True)
         dest_path = os.path.join(logos_dir, safe_filename)
 
@@ -500,7 +500,7 @@ class InstitutionLogoUploadView(views.APIView):
                     dest.write(chunk)
 
             with transaction.atomic():
-                inst.logo_url = f"/media/logos/{safe_filename}"
+                inst.logo_url = f"/media/public/logos/{safe_filename}"
                 inst.save()
 
                 AuditEntry.objects.create(

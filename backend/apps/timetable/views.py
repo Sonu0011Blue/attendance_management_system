@@ -1037,6 +1037,7 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         """
         HOD submits proposal to Institute Office for room feasibility validation.
         """
+        from .proposal_services import IllegalProposalTransitionError
         proposal = self.get_object()
         user = request.user
         try:
@@ -1046,6 +1047,10 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
                 'message': 'Proposal submitted to Institute Office for room feasibility validation.',
                 'data': DepartmentTimetableProposalSerializer(updated).data
             })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1054,9 +1059,10 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         """
         Institute Office reviews room feasibility: approve or request revision.
         """
+        from .proposal_services import IllegalProposalTransitionError
         user = request.user
         role = getattr(user, 'role', '')
-        if role not in ['INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL']:
+        if role not in ['INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'PLATFORM_ADMIN']:
             raise PermissionDenied("Only Institute Office and Administrators can validate room allocations.")
 
         proposal = self.get_object()
@@ -1074,6 +1080,10 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
                 'message': 'Room validation review recorded successfully.',
                 'data': DepartmentTimetableProposalSerializer(updated).data
             })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1082,6 +1092,7 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         """
         HOD sends proposed slots to assigned faculty members for feedback.
         """
+        from .proposal_services import IllegalProposalTransitionError
         proposal = self.get_object()
         user = request.user
         try:
@@ -1091,6 +1102,10 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
                 'message': 'Proposal slots sent to subject teachers for coordination.',
                 'data': DepartmentTimetableProposalSerializer(updated).data
             })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1099,6 +1114,7 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         """
         Subject teacher responds with ACCEPTED, PREFER_ALTERNATIVE, or CONFLICT_REPORTED.
         """
+        from .proposal_services import IllegalProposalTransitionError
         proposal = self.get_object()
         user = request.user
         ser = FacultyResponseSerializer(data=request.data)
@@ -1123,6 +1139,10 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
                 'message': f"Response '{resp_status}' recorded for slot #{slot_id}.",
                 'data': DepartmentTimetableProposalSerializer(updated).data
             })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1131,6 +1151,7 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         """
         HOD finalizes proposal after coordinating rooms and faculty feedback.
         """
+        from .proposal_services import IllegalProposalTransitionError
         proposal = self.get_object()
         user = request.user
         try:
@@ -1140,6 +1161,10 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
                 'message': 'Departmental timetable proposal finalized successfully.',
                 'data': DepartmentTimetableProposalSerializer(updated).data
             })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

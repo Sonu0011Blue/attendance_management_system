@@ -6,16 +6,23 @@ from apps.timetable.models import LectureSession
 from apps.faculty.models import FacultyAssignment
 from apps.notifications.models import AttendanceIntervention
 from apps.academics.models import Department, Program, Semester, AcademicYear, Division, Subject
-from apps.students.models import Student
+from apps.students.models import GuardianContact, Student
 from apps.accounts.models import User
 
 @pytest.mark.django_db
 def test_student_intervention_context_success(auth_client_principal, academic_setup, faculty_user):
     student = academic_setup['students'][0]
-    student.parent_name = "Mr. Suresh Sharma"
-    student.parent_email = "suresh.sharma@example.com"
-    student.parent_phone = "+91 98765 43210"
-    student.save()
+    GuardianContact.objects.create(
+        institution=student.institution,
+        student=student,
+        relationship='FATHER',
+        full_name="Mr. Suresh Sharma",
+        email="suresh.sharma@example.com",
+        phone="+91 98765 43210",
+        is_verified=True,
+        consent_given=True,
+        is_primary=True,
+    )
 
     # Assign faculty to subject
     FacultyAssignment.objects.create(
@@ -108,9 +115,16 @@ def test_student_intervention_context_missing_parent_contact(auth_client_princip
 @pytest.mark.django_db
 def test_send_single_intervention_success(auth_client_principal, academic_setup):
     student = academic_setup['students'][0]
-    student.parent_email = "guardian@example.com"
-    student.parent_name = "Mr. Guardian"
-    student.save()
+    GuardianContact.objects.create(
+        institution=student.institution,
+        student=student,
+        relationship='GUARDIAN',
+        full_name="Mr. Guardian",
+        email="guardian@example.com",
+        is_verified=True,
+        consent_given=True,
+        is_primary=True,
+    )
 
     payload = {
         'student_id': student.id,
@@ -140,9 +154,16 @@ def test_send_single_intervention_success(auth_client_principal, academic_setup)
 @pytest.mark.django_db
 def test_bulk_send_intervention_with_missing_contacts(auth_client_principal, academic_setup):
     s1 = academic_setup['students'][0]
-    s1.parent_email = "parent1@example.com"
-    s1.parent_name = "Parent One"
-    s1.save()
+    GuardianContact.objects.create(
+        institution=s1.institution,
+        student=s1,
+        relationship='GUARDIAN',
+        full_name="Parent One",
+        email="parent1@example.com",
+        is_verified=True,
+        consent_given=True,
+        is_primary=True,
+    )
 
     s2 = academic_setup['students'][1]
     s2.parent_email = None

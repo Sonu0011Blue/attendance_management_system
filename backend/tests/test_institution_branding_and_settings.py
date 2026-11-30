@@ -253,7 +253,7 @@ def test_logo_upload_replacement_and_removal(api_client, branding_setup):
     assert upload_res.status_code == 200
     assert upload_res.data['success'] is True
     logo_url_1 = upload_res.data['logo_url']
-    assert logo_url_1.startswith('/media/logos/')
+    assert logo_url_1.startswith('/media/public/logos/')
     assert logo_url_1.endswith('.png')
 
     # Verify public endpoint returns new logo

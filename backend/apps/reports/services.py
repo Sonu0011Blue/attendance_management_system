@@ -31,6 +31,63 @@ def sanitize_csv_cell(val):
     return s
 
 
+def _compute_bulk_student_metrics(students_iterable, conducted_sessions_qs, target_threshold: float):
+    """
+    GAP-ATT-01 / R4.4: Authoritative O(1)-query bulk calculation matching
+    `calculate_student_attendance` semantics:
+    - Denominator = conducted eligible sessions (respecting LAB batch isolation RULE-ATT-003).
+    - Numerator = PRESENT records in those conducted eligible sessions.
+    - Threshold comparison on unrounded ratio (< target_threshold).
+    - Display rounding to 2 decimal places; 0 eligible sessions => 100.0%, non-deficient.
+    """
+    students_list = list(students_iterable)
+    if not students_list:
+        return {}
+
+    student_ids = [s.id for s in students_list]
+    present_records = list(
+        AttendanceRecord.objects.filter(
+            session__in=conducted_sessions_qs,
+            student_id__in=student_ids,
+            status='PRESENT',
+        ).values_list('student_id', 'session_id')
+    )
+    present_by_student = {}
+    for sid, sess_id in present_records:
+        present_by_student.setdefault(sid, set()).add(sess_id)
+
+    sessions_meta = list(
+        conducted_sessions_qs.values('id', 'division_id', 'session_type', 'batch')
+    )
+
+    results = {}
+    for s in students_list:
+        eligible_ids = {
+            cs['id']
+            for cs in sessions_meta
+            if cs['division_id'] == s.division_id
+            and (cs['session_type'] != 'LAB' or not cs['batch'] or cs['batch'] == s.batch)
+        }
+        cond = len(eligible_ids)
+        att = len(present_by_student.get(s.id, set()) & eligible_ids)
+        if cond == 0:
+            unrounded = 100.0
+            pct = 100.0
+            is_deficient = False
+        else:
+            unrounded = (att / cond) * 100.0
+            pct = round(unrounded, 2)
+            is_deficient = unrounded < target_threshold
+        results[s.id] = {
+            'attended': att,
+            'conducted': cond,
+            'unrounded': unrounded,
+            'percentage': pct,
+            'is_deficient': is_deficient,
+        }
+    return results
+
+
 def build_executive_analytics(institution, filters=None):
     """
     Computes institutional performance metrics, comparative department data,
@@ -135,27 +192,14 @@ def build_executive_analytics(institution, filters=None):
     total_students_count = students_qs.count()
 
     # Bulk fetch marks
-    records_qs = AttendanceRecord.objects.filter(
-        session__in=conducted_sessions,
-        student__in=students_qs
-    )
-    total_marks = records_qs.count()
-    present_marks = records_qs.filter(status='PRESENT').count()
-    overall_avg_pct = round((present_marks / total_marks * 100.0), 2) if total_marks > 0 else 100.0
+    student_metrics = _compute_bulk_student_metrics(students_qs, conducted_sessions, target_threshold)
+    total_eligible_marks = sum(m['conducted'] for m in student_metrics.values())
+    total_present_marks = sum(m['attended'] for m in student_metrics.values())
+    overall_avg_pct = round((total_present_marks / total_eligible_marks * 100.0), 2) if total_eligible_marks > 0 else 100.0
 
-    # Defaulter Aggregation per student
-    student_stats = records_qs.values('student_id').annotate(
-        total=Count('id'),
-        present=Count('id', filter=Q(status='PRESENT'))
-    )
-    defaulter_ids = set()
-    for row in student_stats:
-        pct = (row['present'] / row['total'] * 100.0) if row['total'] > 0 else 100.0
-        if pct < target_threshold:
-            defaulter_ids.add(row['student_id'])
-    
+    defaulter_ids = {sid for sid, m in student_metrics.items() if m['is_deficient']}
     total_defaulters_count = len(defaulter_ids)
-    defaulter_rate = round((total_defaulters_count / len(student_stats) * 100.0), 1) if student_stats else 0.0
+    defaulter_rate = round((total_defaulters_count / len(student_metrics) * 100.0), 2) if student_metrics else 0.0
 
     total_faculty_count = User.objects.filter(
         role='FACULTY',
@@ -171,22 +215,18 @@ def build_executive_analytics(institution, filters=None):
     dept_comparison = []
     at_risk_overview = []
     for d in dept_qs:
-        d_students = students_qs.filter(division__semester__program__department=d)
-        d_student_count = d_students.count()
+        d_students = list(students_qs.filter(division__semester__program__department=d))
+        d_student_count = len(d_students)
         d_sessions = conducted_sessions.filter(division__semester__program__department=d)
         d_sessions_count = d_sessions.count()
 
-        d_records = records_qs.filter(session__in=d_sessions)
-        d_total_marks = d_records.count()
-        d_present_marks = d_records.filter(status='PRESENT').count()
-        d_avg_pct = round((d_present_marks / d_total_marks * 100.0), 1) if d_total_marks > 0 else 100.0
+        d_metrics = _compute_bulk_student_metrics(d_students, d_sessions, target_threshold)
+        d_total_marks = sum(m['conducted'] for m in d_metrics.values())
+        d_present_marks = sum(m['attended'] for m in d_metrics.values())
+        d_avg_pct = round((d_present_marks / d_total_marks * 100.0), 2) if d_total_marks > 0 else 100.0
 
-        d_student_stats = d_records.values('student_id').annotate(
-            total=Count('id'),
-            present=Count('id', filter=Q(status='PRESENT'))
-        )
-        d_defaulters = sum(1 for row in d_student_stats if (row['present'] / row['total'] * 100.0) < target_threshold)
-        d_def_rate = round((d_defaulters / len(d_student_stats) * 100.0), 1) if d_student_stats else 0.0
+        d_defaulters = sum(1 for m in d_metrics.values() if m['is_deficient'])
+        d_def_rate = round((d_defaulters / d_student_count * 100.0), 2) if d_student_count > 0 else 0.0
 
         item = {
             'id': d.id,
@@ -215,10 +255,10 @@ def build_executive_analytics(institution, filters=None):
     for s in distinct_subjs:
         s_sessions = conducted_sessions.filter(subject=s)
         s_count = s_sessions.count()
-        s_records = records_qs.filter(session__in=s_sessions)
-        s_total = s_records.count()
-        s_present = s_records.filter(status='PRESENT').count()
-        s_pct = round((s_present / s_total * 100.0), 1) if s_total > 0 else 100.0
+        s_metrics = _compute_bulk_student_metrics(students_qs, s_sessions, target_threshold)
+        s_total = sum(m['conducted'] for m in s_metrics.values())
+        s_present = sum(m['attended'] for m in s_metrics.values())
+        s_pct = round((s_present / s_total * 100.0), 2) if s_total > 0 else 100.0
 
         faculty_names = list(s_sessions.values_list('faculty__full_name', flat=True).distinct()[:2])
         lead_faculty = ", ".join(filter(None, faculty_names)) or "Assigned Faculty"
@@ -231,7 +271,7 @@ def build_executive_analytics(institution, filters=None):
             'average_attendance': s_pct,
             'sessions_conducted': s_count,
             'faculty_name': lead_faculty,
-            'student_count': s_records.values('student_id').distinct().count() or 60,
+            'student_count': sum(1 for m in s_metrics.values() if m['conducted'] > 0),
         })
     subject_comparison.sort(key=lambda x: x['average_attendance'], reverse=True)
 
@@ -248,9 +288,9 @@ def build_executive_analytics(institution, filters=None):
         if not yr or not mo:
             continue
         m_sessions = conducted_sessions.filter(session_date__year=yr, session_date__month=mo)
-        m_recs = records_qs.filter(session__in=m_sessions)
-        m_tot = m_recs.count()
-        m_pres = m_recs.filter(status='PRESENT').count()
+        m_metrics = _compute_bulk_student_metrics(students_qs, m_sessions, target_threshold)
+        m_tot = sum(mm['conducted'] for mm in m_metrics.values())
+        m_pres = sum(mm['attended'] for mm in m_metrics.values())
         m_pct = round((m_pres / m_tot * 100.0), 2) if m_tot > 0 else None
 
         period_key = f"{yr:04d}-{mo:02d}"
@@ -1508,31 +1548,24 @@ def build_statutory_report_data(institution, params=None, user=None):
         if not students.exists():
             students = Student.objects.filter(division=division).order_by('prn')
 
-        # Bulk query attendance records
-        records = AttendanceRecord.objects.filter(session__in=subj_sessions)
-        stats_map = {
-            r['student_id']: r
-            for r in records.values('student_id').annotate(
-                total=Count('id'),
-                present=Count('id', filter=Q(status='PRESENT'))
-            )
-        }
+        # Bulk query using authoritative conducted-session denominator
+        student_metrics = _compute_bulk_student_metrics(students, subj_sessions, target_threshold)
 
         pct_list = []
         rows = []
         for idx, s in enumerate(students):
-            st = stats_map.get(s.id, {'total': conducted_count, 'present': 0})
-            att = st['present']
-            cond = st['total'] if st['total'] > 0 else conducted_count
+            st = student_metrics.get(s.id, {'attended': 0, 'conducted': 0, 'percentage': 100.0, 'is_deficient': False})
+            att = st['attended']
+            cond = st['conducted']
 
             if cond == 0:
                 pct = 100.0
                 pct_str = "—"
                 low = False
             else:
-                pct = round((att / cond) * 100.0, 1)
-                low = pct < target_threshold
-                pct_str = f"{pct:.1f}%{' *' if low else ''}"
+                pct = st['percentage']
+                low = st['is_deficient']
+                pct_str = f"{pct:.2f}%{' *' if low else ''}"
                 pct_list.append(pct)
 
             rows.append({
@@ -1541,9 +1574,9 @@ def build_statutory_report_data(institution, params=None, user=None):
             })
 
         total_students = len(students)
-        avg_pct = round(sum(pct_list) / len(pct_list), 1) if pct_list else (100.0 if conducted_count == 0 else 0.0)
-        below_count = sum(1 for p in pct_list if p < target_threshold)
-        lowest_pct_str = f"{min(pct_list):.1f}%" if pct_list else "—"
+        avg_pct = round(sum(pct_list) / len(pct_list), 2) if pct_list else (100.0 if conducted_count == 0 else 0.0)
+        below_count = sum(1 for r in rows if r['low'])
+        lowest_pct_str = f"{min(pct_list):.2f}%" if pct_list else "—"
 
         class_label = f"{division.semester.program.code if division.semester and division.semester.program else 'CSE'} Sem {division.semester.semester_number if division.semester else ''} — {division.name}".strip()
         file_base = f"Subject-wise_{subject.code}_{division.name.replace(' ', '_')}"
@@ -1623,30 +1656,24 @@ def build_statutory_report_data(institution, params=None, user=None):
             )
         }
 
-        # Map: student_id -> total across all subjects
-        overall_stats_map = {
-            r['student_id']: r
-            for r in records.values('student_id').annotate(
-                total=Count('id'),
-                present=Count('id', filter=Q(status='PRESENT'))
-            )
-        }
+        # Authoritative conducted-session metrics across all subjects
+        overall_metrics = _compute_bulk_student_metrics(students, div_sessions, target_threshold)
 
         rows = []
         overall_pct_list = []
         for idx, s in enumerate(students):
-            st_overall = overall_stats_map.get(s.id, {'total': 0, 'present': 0})
-            tot_att = st_overall['present']
-            tot_cond = st_overall['total']
+            st_overall = overall_metrics.get(s.id, {'attended': 0, 'conducted': 0, 'percentage': 100.0, 'is_deficient': False})
+            tot_att = st_overall['attended']
+            tot_cond = st_overall['conducted']
 
             if tot_cond == 0:
-                overall_pct = 100.0 if div_sessions.count() == 0 else 0.0
-                overall_pct_str = "—" if div_sessions.count() == 0 else "0.0%"
+                overall_pct = 100.0
+                overall_pct_str = "—"
                 low = False
             else:
-                overall_pct = round((tot_att / tot_cond) * 100.0, 1)
-                low = overall_pct < target_threshold
-                overall_pct_str = f"{overall_pct:.1f}%{' *' if low else ''}"
+                overall_pct = st_overall['percentage']
+                low = st_overall['is_deficient']
+                overall_pct_str = f"{overall_pct:.2f}%{' *' if low else ''}"
                 overall_pct_list.append(overall_pct)
 
             sub_cells = []
@@ -1729,28 +1756,20 @@ def build_statutory_report_data(institution, params=None, user=None):
             scope_label = f"{selected_dept.name} (All Cohorts)"
 
         total_students_count = scope_students.count()
-        records = AttendanceRecord.objects.filter(session__in=scope_sessions)
-
-        stud_stats_map = {
-            r['student_id']: r
-            for r in records.values('student_id').annotate(
-                total=Count('id'),
-                present=Count('id', filter=Q(status='PRESENT'))
-            )
-        }
+        scope_metrics = _compute_bulk_student_metrics(scope_students, scope_sessions, target_threshold)
 
         all_pcts = []
         defaulters = []
         for s in scope_students:
-            st = stud_stats_map.get(s.id, {'total': 0, 'present': 0})
-            att = st['present']
-            cond = st['total']
+            st = scope_metrics.get(s.id, {'attended': 0, 'conducted': 0, 'percentage': 100.0, 'is_deficient': False})
+            att = st['attended']
+            cond = st['conducted']
 
             if cond > 0:
-                pct = round((att / cond) * 100.0, 1)
+                pct = st['percentage']
                 all_pcts.append(pct)
-                if pct < target_threshold:
-                    gap = round(target_threshold - pct, 1)
+                if st['is_deficient']:
+                    gap = round(target_threshold - st['unrounded'], 2)
                     div_label = s.division.name if s.division else "Unassigned"
                     if s.division and s.division.semester:
                         div_label = f"Sem {s.division.semester.semester_number} {s.division.name}"
@@ -1775,8 +1794,8 @@ def build_statutory_report_data(institution, params=None, user=None):
                     d['student'].full_name,
                     d['div_label'],
                     f"{d['att']} / {d['cond']}",
-                    f"{d['pct']:.1f}% *",
-                    f"-{d['gap']:.1f}%",
+                    f"{d['pct']:.2f}% *",
+                    f"-{d['gap']:.2f}%",
                 ],
                 'low': True
             })

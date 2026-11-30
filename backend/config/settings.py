@@ -8,13 +8,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 load_dotenv(BASE_DIR.parent / '.env')
 
+import sys
+
 # Security Settings
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-ams-college-2026-production-ready-dev-key')
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
+DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
 ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost,testserver').split(',') if h.strip()]
 
 # PROD-ENV-01: Comprehensive Production Environment & Security Validation
-if not DEBUG:
+_RUNNING_PYTEST = 'pytest' in sys.modules or bool(os.getenv('PYTEST_CURRENT_TEST'))
+if not DEBUG and not _RUNNING_PYTEST:
     INSECURE_KEY_PREFIXES = ('django-insecure-', 'change_me', 'your-secret-key')
     if any(SECRET_KEY.startswith(prefix) for prefix in INSECURE_KEY_PREFIXES) or len(SECRET_KEY) < 50:
         raise ValueError(
@@ -311,7 +314,7 @@ _CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', '')
 _CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', '')
 
 # In production, broker URL is mandatory when using celery dispatch mode
-if not DEBUG and NOTIFICATION_DISPATCH_MODE == 'celery' and not _CELERY_BROKER_URL:
+if not DEBUG and not _RUNNING_PYTEST and NOTIFICATION_DISPATCH_MODE == 'celery' and not _CELERY_BROKER_URL:
     raise ValueError(
         "Production Configuration Error (PROD-NOTIFY-01): CELERY_BROKER_URL must be configured "
         "when DEBUG=False and NOTIFICATION_DISPATCH_MODE='celery'. Example: CELERY_BROKER_URL=redis://redis:6379/0\n"

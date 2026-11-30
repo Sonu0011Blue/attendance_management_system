@@ -302,16 +302,19 @@ class StudentInterventionContextView(APIView):
             'description': 'Official institutional student inbox',
         }
 
-        # Contact 2: Parent / Legal Guardian (Strictly verified, never hallucinated)
+        # Contact 2: Parent / Legal Guardian (Strictly verified + consented GuardianContact only, SEC-V-02)
+        verified_guardian = student.guardian_contacts.filter(
+            is_verified=True, consent_given=True
+        ).exclude(email='').first()
         parent_contact = {
             'type': 'PARENT',
-            'name': student.parent_name or f"Parent / Guardian of {student.full_name}",
-            'email': student.parent_email,
-            'phone': student.parent_phone or '',
-            'available': bool(student.parent_email),
+            'name': (verified_guardian.full_name if verified_guardian else '') or f"Parent / Guardian of {student.full_name}",
+            'email': verified_guardian.email.strip() if verified_guardian else None,
+            'phone': verified_guardian.phone if verified_guardian else '',
+            'available': bool(verified_guardian),
             'label': 'Parent / Legal Guardian',
-            'description': 'Verified emergency and statutory guardian contact from student registry',
-            'missing_reason': 'No parent/guardian email registered in student record' if not student.parent_email else None,
+            'description': 'Verified emergency and statutory guardian contact with consent',
+            'missing_reason': 'No verified parent/guardian contact with consent registered' if not verified_guardian else None,
         }
 
         # Contact 3: Subject Teachers
@@ -505,23 +508,40 @@ class SendInterventionView(APIView):
         if not check_user_student_access(request.user, student):
             return Response({'error': 'Access denied for this student.'}, status=status.HTTP_403_FORBIDDEN)
 
-        # GAP-SEC-08 / R8.2: Server-side verified recipient allowlist (no arbitrary external addresses)
+        # SEC-V-02 / R8.2: Server-side verified recipient allowlist scoped strictly by recipient_type
+        rtype = (recipient_type or 'STUDENT').upper()
         allowed_emails = set()
-        if student.official_email:
-            allowed_emails.add(student.official_email.strip().lower())
-        if getattr(student, 'parent_email', ''):
-            allowed_emails.add(student.parent_email.strip().lower())
-        staff_emails = User.objects.filter(
-            institution_id=student.institution_id,
-            is_active=True,
-        ).values_list('email', flat=True)
-        for em in staff_emails:
-            if em:
-                allowed_emails.add(em.strip().lower())
+        if rtype == 'STUDENT':
+            if student.official_email:
+                allowed_emails.add(student.official_email.strip().lower())
+        elif rtype in ('PARENT', 'GUARDIAN'):
+            for gc_email in student.guardian_contacts.filter(
+                is_verified=True, consent_given=True
+            ).exclude(email='').values_list('email', flat=True):
+                if gc_email:
+                    allowed_emails.add(gc_email.strip().lower())
+        elif rtype in ('FACULTY', 'FACULTY_SUBJECT', 'FACULTY_ADVISER', 'ADVISER', 'HOD', 'PRINCIPAL', 'COUNSELOR'):
+            from apps.academics.models import FacultyAdviserAssignment
+            assigned_faculty_emails = FacultyAssignment.objects.filter(
+                division=student.division, is_active=True
+            ).values_list('faculty__email', flat=True)
+            adviser_emails = FacultyAdviserAssignment.objects.filter(
+                division=student.division, is_active=True
+            ).values_list('faculty__email', flat=True)
+            dept_id = student.division.semester.program.department_id if student.division_id else None
+            hod_emails = User.objects.filter(
+                institution_id=student.institution_id, role='HOD', department_id=dept_id, is_active=True
+            ).values_list('email', flat=True) if dept_id else []
+            principal_emails = User.objects.filter(
+                institution_id=student.institution_id, role='PRINCIPAL', is_active=True
+            ).values_list('email', flat=True)
+            for em in list(assigned_faculty_emails) + list(adviser_emails) + list(hod_emails) + list(principal_emails):
+                if em:
+                    allowed_emails.add(em.strip().lower())
 
         if recipient_email.lower() not in allowed_emails:
             return Response({
-                'error': 'Recipient email is not a verified student, guardian, or institutional staff contact.'
+                'error': 'Recipient email is not an authorized, verified contact for the selected recipient type.'
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Snapshot current attendance metrics
@@ -653,7 +673,7 @@ class BulkSendInterventionView(APIView):
             if not check_user_student_access(request.user, student):
                 continue
 
-            # Determine target email and name (prefer verified GuardianContact with consent)
+            # Determine target email and name (SEC-V-02: strictly verified + consented GuardianContact only)
             if recipient_category == 'PARENT':
                 verified_guardian = student.guardian_contacts.filter(
                     is_verified=True, consent_given=True
@@ -662,8 +682,8 @@ class BulkSendInterventionView(APIView):
                     target_email = verified_guardian.email.strip()
                     target_name = verified_guardian.full_name or f"Parent / Guardian of {student.full_name}"
                 else:
-                    target_email = (student.parent_email or '').strip()
-                    target_name = student.parent_name or f"Parent / Guardian of {student.full_name}"
+                    target_email = ''
+                    target_name = f"Parent / Guardian of {student.full_name}"
             else:
                 target_email = (student.official_email or '').strip()
                 target_name = student.full_name

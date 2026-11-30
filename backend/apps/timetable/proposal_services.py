@@ -301,6 +301,71 @@ def detect_proposal_conflicts(
     }
 
 
+class IllegalProposalTransitionError(Exception):
+    """Raised when a timetable proposal action violates the workflow state machine (R7.1)."""
+    pass
+
+
+ALLOWED_PROPOSAL_TRANSITIONS = {
+    'submit_room_validation': {
+        'from_states': ('DEPARTMENT_DRAFT', 'NEEDS_REVISION'),
+        'roles': ('HOD', 'ADMIN', 'PLATFORM_ADMIN'),
+    },
+    'validate_rooms': {
+        'from_states': ('ROOM_VALIDATION',),
+        'roles': ('INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'PLATFORM_ADMIN'),
+    },
+    'send_faculty_coordination': {
+        'from_states': ('ROOM_VALIDATION', 'FACULTY_COORDINATION'),
+        'roles': ('HOD', 'ADMIN', 'PLATFORM_ADMIN'),
+    },
+    'faculty_respond': {
+        'from_states': ('FACULTY_COORDINATION',),
+        'roles': ('FACULTY', 'HOD', 'ADMIN', 'PLATFORM_ADMIN'),
+    },
+    'finalize_department': {
+        'from_states': ('FACULTY_COORDINATION',),
+        'roles': ('HOD', 'ADMIN', 'PLATFORM_ADMIN'),
+    },
+    'publish': {
+        'from_states': ('DEPARTMENT_FINALIZATION', 'INSTITUTIONAL_REVIEW'),
+        'roles': ('INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'HOD', 'PLATFORM_ADMIN'),
+    },
+}
+
+
+def _assert_proposal_transition(proposal: DepartmentTimetableProposal, user, action_name: str):
+    """
+    SEC-V-01 / R7.1: Enforces role authorization, institution/department isolation,
+    and the formal workflow state machine for every proposal transition.
+    """
+    from rest_framework.exceptions import PermissionDenied
+
+    rule = ALLOWED_PROPOSAL_TRANSITIONS[action_name]
+    role = getattr(user, 'role', '')
+    if not user or not getattr(user, 'is_authenticated', False) or role not in rule['roles']:
+        raise PermissionDenied(f"Role '{role}' is not authorized to perform '{action_name}'.")
+
+    if role != 'PLATFORM_ADMIN':
+        if getattr(user, 'institution_id', None) != proposal.institution_id:
+            raise PermissionDenied("Cross-institution timetable proposal access is denied.")
+        if role == 'HOD' and getattr(user, 'department_id', None) != proposal.department_id:
+            raise PermissionDenied("HOD cannot mutate another department's timetable proposal.")
+        if role == 'FACULTY' and action_name == 'faculty_respond':
+            assigned = any(
+                isinstance(s, dict) and s.get('faculty_id') == user.id
+                for s in (proposal.proposed_slots or [])
+            )
+            if not assigned:
+                raise PermissionDenied("Faculty is not assigned to any slot in this proposal.")
+
+    if proposal.status not in rule['from_states']:
+        raise IllegalProposalTransitionError(
+            f"Cannot perform '{action_name}' while proposal is in status '{proposal.status}'. "
+            f"Allowed states: {', '.join(rule['from_states'])}."
+        )
+
+
 def submit_proposal_for_room_validation(
     proposal: DepartmentTimetableProposal,
     user
@@ -308,8 +373,7 @@ def submit_proposal_for_room_validation(
     """
     Submits draft proposal to Institute Office for authoritative room feasibility validation.
     """
-    if proposal.status not in ['DEPARTMENT_DRAFT', 'NEEDS_REVISION']:
-        raise ValidationError(f"Cannot submit proposal in status '{proposal.get_status_display()}' for room validation.")
+    _assert_proposal_transition(proposal, user, 'submit_room_validation')
 
     # Run automated preliminary room feasibility
     room_report = validate_proposed_rooms(
@@ -351,8 +415,7 @@ def review_room_validation(
     """
     Institute Office reviews and confirms room feasibility.
     """
-    if proposal.status != 'ROOM_VALIDATION':
-        raise ValidationError("Proposal is not currently awaiting room validation.")
+    _assert_proposal_transition(proposal, user, 'validate_rooms')
 
     stamp = timezone.now().isoformat()
     if is_approved:
@@ -395,6 +458,7 @@ def send_proposal_to_faculty(
     """
     HOD distributes proposed slots to subject teachers for scheduling feedback.
     """
+    _assert_proposal_transition(proposal, user, 'send_faculty_coordination')
     proposal.status = 'FACULTY_COORDINATION'
     stamp = timezone.now().isoformat()
 
@@ -429,6 +493,7 @@ def record_faculty_response(
     Records a subject teacher's response to a proposed slot:
     ACCEPTED, PREFER_ALTERNATIVE, or CONFLICT_REPORTED.
     """
+    _assert_proposal_transition(proposal, faculty_user, 'faculty_respond')
     valid_statuses = ['ACCEPTED', 'PREFER_ALTERNATIVE', 'CONFLICT_REPORTED']
     if status.upper() not in valid_statuses:
         raise ValidationError(f"Invalid status '{status}'. Must be one of {valid_statuses}")
@@ -472,6 +537,7 @@ def finalize_department_proposal(
     """
     HOD finalizes the proposal after coordinating with faculty and Institute Office.
     """
+    _assert_proposal_transition(proposal, user, 'finalize_department')
     # Detect hard conflicts before allowing finalization
     conflict_report = detect_proposal_conflicts(proposal)
     if conflict_report['has_hard_conflicts']:
@@ -504,18 +570,13 @@ def finalize_department_proposal(
     return proposal
 
 
-class IllegalProposalTransitionError(Exception):
-    """Raised when a timetable proposal action violates the workflow state machine (R7.1)."""
-    pass
-
-
 def publish_timetable_proposal(
     proposal: DepartmentTimetableProposal,
     user
 ) -> DepartmentTimetableProposal:
     """
     Atomic Publication of Approved Timetable Proposal:
-    0. Enforce RBAC (can('publish_proposal')) and state machine (DEPARTMENT_FINALIZATION or INSTITUTIONAL_REVIEW).
+    0. Enforce RBAC (_assert_proposal_transition) and state machine (DEPARTMENT_FINALIZATION or INSTITUTIONAL_REVIEW).
     1. Pre-flight revalidation immediately before committing.
     2. Atomic database transaction:
        - Deactivates previous active slots for division & academic year.
@@ -525,17 +586,7 @@ def publish_timetable_proposal(
     3. Updates proposal state to PUBLISHED.
     4. Writes AuditEntry for full accountability.
     """
-    from rest_framework.exceptions import PermissionDenied
-    from apps.common.policy import can
-
-    if not can(user, 'publish_proposal', proposal):
-        raise PermissionDenied("You are not authorized to publish this timetable proposal.")
-
-    if proposal.status not in ('DEPARTMENT_FINALIZATION', 'INSTITUTIONAL_REVIEW'):
-        raise IllegalProposalTransitionError(
-            f"Cannot publish timetable proposal from status '{proposal.status}'. "
-            "Proposal must complete room validation, faculty coordination, and finalization first."
-        )
+    _assert_proposal_transition(proposal, user, 'publish')
     # 1. Pre-flight revalidation
     conflict_report = detect_proposal_conflicts(proposal)
     if conflict_report['has_hard_conflicts']:

@@ -60,3 +60,17 @@ def test_r4_unrounded_threshold_and_cross_surface_parity():
     hist = get_student_detailed_profile(stud)
     sub_row = next(r for r in hist["subject_breakdown"] if r["subject_code"] == "CS201")
     assert sub_row["attendance_percentage"] == calc["overall_percentage"]
+
+    # V13 cross-surface parity: executive analytics and statutory reports must agree (50.0%, 1 defaulter)
+    from apps.reports.services import build_executive_analytics, build_statutory_report_data
+    exec_data = build_executive_analytics(inst, filters={})
+    assert exec_data["metrics"]["overall_attendance_percentage"] == 50.0
+    assert exec_data["metrics"]["total_defaulters"] == 1
+
+    def_report = build_statutory_report_data(inst, params={"report_type": "defaulter"})
+    assert len(def_report["rows"]) == 1
+    assert "50.00%" in def_report["rows"][0]["cells"][5]
+
+    stud_report = build_statutory_report_data(inst, params={"report_type": "student", "division_id": div.id})
+    assert len(stud_report["rows"]) == 1
+    assert "50.00%" in stud_report["rows"][0]["cells"][-1]

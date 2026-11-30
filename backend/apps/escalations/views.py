@@ -344,7 +344,7 @@ class UploadAttachmentView(APIView):
             return Response({'error': 'No file attachment provided.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            detected_mime = validate_uploaded_evidence(file_obj)
+            detected_mime, _sha256 = validate_uploaded_evidence(file_obj)
         except ValueError as ve:
             return Response({'error': str(ve)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -360,6 +360,65 @@ class UploadAttachmentView(APIView):
         )
 
         return Response(EscalationAttachmentSerializer(attachment).data, status=status.HTTP_201_CREATED)
+
+
+class DownloadEscalationAttachmentView(APIView):
+    """
+    SEC-V-06: Authenticated, case-scoped download endpoint for escalation attachments.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, attachment_id):
+        import os
+        from django.conf import settings
+        from django.http import FileResponse, HttpResponse
+        from apps.audit.services import log_audit_entry
+
+        attachment = get_object_or_404(
+            EscalationAttachment.objects.select_related(
+                'case', 'case__student', 'case__department', 'case__institution', 'uploaded_by'
+            ),
+            id=attachment_id,
+        )
+        case = attachment.case
+        _assert_case_access(request.user, case)
+
+        role = getattr(request.user, 'role', '')
+        if attachment.is_confidential and role not in ('ADMIN', 'PRINCIPAL', 'PLATFORM_ADMIN', 'HOD'):
+            if request.user.id not in (attachment.uploaded_by_id, case.initiator_id, case.current_owner_id):
+                raise PermissionDenied("You are not authorized to download confidential escalation attachments.")
+
+        if not attachment.file:
+            return Response({'error': 'Attachment file not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        log_audit_entry(
+            actor=request.user,
+            action_type='EVIDENCE_ACCESS',
+            entity_name='EscalationAttachment',
+            entity_id=str(attachment.id),
+            institution=case.institution,
+            reason=f"Downloaded escalation attachment for case #{case.id}",
+        )
+
+        mime = attachment.mime_type or 'application/octet-stream'
+        if mime.startswith("('"):
+            mime = 'application/octet-stream'
+        filename = os.path.basename(attachment.original_filename or attachment.file.name)
+
+        if getattr(settings, 'USE_X_ACCEL_REDIRECT', False):
+            resp = HttpResponse(content_type=mime)
+            resp['X-Accel-Redirect'] = f"/_protected_media/{attachment.file.name}"
+            resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+            return resp
+
+        if not os.path.exists(attachment.file.path):
+            return Response({'error': 'Attachment file missing from storage.'}, status=status.HTTP_404_NOT_FOUND)
+        return FileResponse(
+            attachment.file.open('rb'),
+            content_type=mime,
+            as_attachment=True,
+            filename=filename,
+        )
 
 
 class CompleteDirectiveView(APIView):

@@ -53,8 +53,8 @@ class EscalationAttachmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'uploaded_by_name', 'created_at']
 
     def get_file_url(self, obj) -> str:
-        if obj.file and hasattr(obj.file, 'url'):
-            return obj.file.url
+        if obj.file and obj.id:
+            return f"/api/v1/escalations/attachments/{obj.id}/download/"
         return ''
 
 

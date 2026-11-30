@@ -132,3 +132,120 @@ def test_r8_bulk_intervention_enforces_cap():
     )
     assert resp.status_code == 400
     assert resp.data["error"] == "BULK_LIMIT_EXCEEDED"
+
+
+@pytest.mark.django_db
+def test_sec_v01_cannot_bypass_workflow_or_finalize_as_faculty():
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    dept = Department.objects.create(name="CS-V08", code="CSV08", institution=inst)
+    ay = AcademicYear.objects.create(institution=inst, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 5, 31))
+    prog = Program.objects.create(department=dept, name="BTech CS", code="BTCSV08")
+    sem = Semester.objects.create(program=prog, academic_year=ay, semester_number=3, term_type="ODD")
+    div = Division.objects.create(semester=sem, name="CS-A")
+    hod = User.objects.create_user(email="hod_v08@gcoek.edu", full_name="HOD V08", role="HOD", institution=inst, department=dept)
+    fac = User.objects.create_user(email="fac_v08@gcoek.edu", full_name="Fac V08", role="FACULTY", institution=inst, department=dept)
+
+    prop = DepartmentTimetableProposal.objects.create(
+        institution=inst,
+        department=dept,
+        academic_year=ay,
+        semester=sem,
+        division=div,
+        title="Bypass Proposal",
+        created_by=hod,
+        status="DEPARTMENT_DRAFT",
+        proposed_slots=[{"id": "s1", "faculty_id": fac.id}],
+    )
+
+    # V08: HOD cannot finalize_department from DEPARTMENT_DRAFT
+    c_hod = _client(hod)
+    r_hod = c_hod.post(f"/api/v1/timetable/proposals/{prop.id}/finalize_department/")
+    assert r_hod.status_code == 409
+    assert r_hod.data["code"] == "ILLEGAL_TRANSITION"
+
+    # V08a: Faculty listed in proposed_slots cannot finalize_department even in FACULTY_COORDINATION
+    prop.status = "FACULTY_COORDINATION"
+    prop.save(update_fields=["status"])
+    c_fac = _client(fac)
+    r_fac = c_fac.post(f"/api/v1/timetable/proposals/{prop.id}/finalize_department/")
+    assert r_fac.status_code == 403
+
+
+@pytest.mark.django_db
+def test_sec_v02_interventions_reject_unverified_guardians_and_arbitrary_staff(settings):
+    from apps.students.models import GuardianContact
+
+    settings.EMAIL_PROVIDER = "console"
+    settings.EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    dept = Department.objects.create(name="CS-V10", code="CSV10", institution=inst)
+    ay = AcademicYear.objects.create(institution=inst, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 5, 31))
+    prog = Program.objects.create(department=dept, name="BTech CS", code="BTCSV10")
+    sem = Semester.objects.create(program=prog, academic_year=ay, semester_number=3, term_type="ODD")
+    div = Division.objects.create(semester=sem, name="CS-A")
+    subj = Subject.objects.create(institution=inst, department=dept, semester=sem, name="OS", code="CS301")
+    fac = User.objects.create_user(email="fac_v10@gcoek.edu", full_name="Fac V10", role="FACULTY", institution=inst, department=dept)
+    unrelated_staff = User.objects.create_user(email="other_staff@gcoek.edu", full_name="Other Staff", role="FACULTY", institution=inst, department=dept)
+    FacultyAssignment.objects.create(faculty=fac, subject=subj, division=div, academic_year=ay, is_primary=True, is_active=True)
+
+    stud = Student.objects.create(
+        institution=inst,
+        prn="2310",
+        roll_number="10",
+        full_name="S10",
+        official_email="s10@gcoek.edu",
+        parent_email="legacy.unverified@example.com",
+        division=div,
+    )
+    # Unconsented verified guardian should still be rejected
+    GuardianContact.objects.create(
+        institution=inst,
+        student=stud,
+        relationship="FATHER",
+        full_name="Unconsented",
+        email="unconsented@example.com",
+        is_verified=True,
+        consent_given=False,
+    )
+
+    c_fac = _client(fac)
+    # 1. Legacy unverified parent_email rejected
+    r1 = c_fac.post("/api/v1/notifications/intervention/send/", {
+        "student_id": stud.id,
+        "recipient_type": "PARENT",
+        "recipient_email": "legacy.unverified@example.com",
+        "subject_line": "Notice",
+        "message_body": "Test",
+    }, format="json")
+    assert r1.status_code == 400
+
+    # 2. Unconsented guardian rejected
+    r2 = c_fac.post("/api/v1/notifications/intervention/send/", {
+        "student_id": stud.id,
+        "recipient_type": "PARENT",
+        "recipient_email": "unconsented@example.com",
+        "subject_line": "Notice",
+        "message_body": "Test",
+    }, format="json")
+    assert r2.status_code == 400
+
+    # 3. Unrelated staff rejected
+    r3 = c_fac.post("/api/v1/notifications/intervention/send/", {
+        "student_id": stud.id,
+        "recipient_type": "FACULTY",
+        "recipient_email": unrelated_staff.email,
+        "subject_line": "Notice",
+        "message_body": "Test",
+    }, format="json")
+    assert r3.status_code == 400
+
+    # 4. Bulk PARENT skips student without verified+consented GuardianContact
+    hod = User.objects.create_user(email="hod_v10@gcoek.edu", full_name="HOD V10", role="HOD", institution=inst, department=dept)
+    c_hod = _client(hod)
+    r_bulk = c_hod.post("/api/v1/notifications/intervention/bulk-send/", {
+        "student_ids": [stud.id],
+        "recipient_category": "PARENT",
+    }, format="json")
+    assert r_bulk.status_code == 200
+    assert r_bulk.data["summary"]["sent_count"] == 0
+    assert r_bulk.data["summary"]["skipped_missing_count"] == 1
