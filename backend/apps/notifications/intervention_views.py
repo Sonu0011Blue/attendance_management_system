@@ -505,6 +505,25 @@ class SendInterventionView(APIView):
         if not check_user_student_access(request.user, student):
             return Response({'error': 'Access denied for this student.'}, status=status.HTTP_403_FORBIDDEN)
 
+        # GAP-SEC-08 / R8.2: Server-side verified recipient allowlist (no arbitrary external addresses)
+        allowed_emails = set()
+        if student.official_email:
+            allowed_emails.add(student.official_email.strip().lower())
+        if getattr(student, 'parent_email', ''):
+            allowed_emails.add(student.parent_email.strip().lower())
+        staff_emails = User.objects.filter(
+            institution_id=student.institution_id,
+            is_active=True,
+        ).values_list('email', flat=True)
+        for em in staff_emails:
+            if em:
+                allowed_emails.add(em.strip().lower())
+
+        if recipient_email.lower() not in allowed_emails:
+            return Response({
+                'error': 'Recipient email is not a verified student, guardian, or institutional staff contact.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Snapshot current attendance metrics
         att_data = calculate_student_attendance(student, subject_id=subject_id, use_cache=False)
         conducted = att_data.get('total_conducted', 0)

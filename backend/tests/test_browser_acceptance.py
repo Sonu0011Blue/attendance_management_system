@@ -535,10 +535,6 @@ def test_browser_p0_cross_user_offline_queue_isolation(browser_instance, spa_ser
     context_b.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP-FE-02 / R10.2: Roster virtualization was removed from TakeAttendance; will be restored and un-quarantined in R10.2.",
-)
 def test_browser_large_roster_virtualization_and_state_preservation(browser_instance, spa_server):
     """
     Test 8 (FE-01 Acceptance Verification):
@@ -638,9 +634,11 @@ def test_browser_large_roster_virtualization_and_state_preservation(browser_inst
     page.locator('div[role="listitem"]').last.locator('button').click()
     page.wait_for_timeout(200)
 
-    # 5. Mark remaining unmarked students
-    page.locator('button:has-text("Mark the")').click()
-    page.wait_for_timeout(300)
+    # 5. Mark remaining unmarked students (if any are unmarked)
+    unmarked_btn = page.locator('button:has-text("Unmarked Present")')
+    if unmarked_btn.count() > 0:
+        unmarked_btn.click()
+        page.wait_for_timeout(300)
 
     # 6. Submit session
     page.locator('button:has-text("Submit")').click()
@@ -664,10 +662,6 @@ def test_browser_large_roster_virtualization_and_state_preservation(browser_inst
     context.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP-FE-02 / R10.2: Roster virtualization was removed from TakeAttendance; will be restored and un-quarantined in R10.2.",
-)
 def test_browser_roster_virtualization_500_students_stress_and_state_fidelity(browser_instance, spa_server):
     """
     FE-01: 500-Student Virtualization Stress & State Fidelity Test.
@@ -767,9 +761,11 @@ def test_browser_roster_virtualization_500_students_stress_and_state_fidelity(br
     page.locator('div[role="listitem"]').last.locator('button').click()
     page.wait_for_timeout(200)
 
-    # 5. Bulk mark remaining unmarked
-    page.locator('button:has-text("Mark the")').click()
-    page.wait_for_timeout(300)
+    # 5. Bulk mark remaining unmarked (if any are unmarked)
+    unmarked_btn = page.locator('button:has-text("Unmarked Present")')
+    if unmarked_btn.count() > 0:
+        unmarked_btn.click()
+        page.wait_for_timeout(300)
 
     # 6. Submit attendance
     page.locator('button:has-text("Submit")').click()

@@ -504,12 +504,18 @@ def finalize_department_proposal(
     return proposal
 
 
+class IllegalProposalTransitionError(Exception):
+    """Raised when a timetable proposal action violates the workflow state machine (R7.1)."""
+    pass
+
+
 def publish_timetable_proposal(
     proposal: DepartmentTimetableProposal,
     user
 ) -> DepartmentTimetableProposal:
     """
     Atomic Publication of Approved Timetable Proposal:
+    0. Enforce RBAC (can('publish_proposal')) and state machine (DEPARTMENT_FINALIZATION or INSTITUTIONAL_REVIEW).
     1. Pre-flight revalidation immediately before committing.
     2. Atomic database transaction:
        - Deactivates previous active slots for division & academic year.
@@ -519,6 +525,17 @@ def publish_timetable_proposal(
     3. Updates proposal state to PUBLISHED.
     4. Writes AuditEntry for full accountability.
     """
+    from rest_framework.exceptions import PermissionDenied
+    from apps.common.policy import can
+
+    if not can(user, 'publish_proposal', proposal):
+        raise PermissionDenied("You are not authorized to publish this timetable proposal.")
+
+    if proposal.status not in ('DEPARTMENT_FINALIZATION', 'INSTITUTIONAL_REVIEW'):
+        raise IllegalProposalTransitionError(
+            f"Cannot publish timetable proposal from status '{proposal.status}'. "
+            "Proposal must complete room validation, faculty coordination, and finalization first."
+        )
     # 1. Pre-flight revalidation
     conflict_report = detect_proposal_conflicts(proposal)
     if conflict_report['has_hard_conflicts']:

@@ -1137,12 +1137,17 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
 
         proposal = self.get_object()
         try:
+            from .proposal_services import IllegalProposalTransitionError
             published = publish_timetable_proposal(proposal, user)
             return Response({
                 'success': True,
                 'message': f"Timetable '{published.title}' published successfully as authoritative schedule.",
                 'data': DepartmentTimetableProposalSerializer(published).data
             })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

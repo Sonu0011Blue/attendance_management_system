@@ -122,6 +122,7 @@ export default function MarkAttendance() {
   const [topic, setTopic] = useState(session?.topic ?? '');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [rosterScrollTop, setRosterScrollTop] = useState(0);
 
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -890,30 +891,51 @@ export default function MarkAttendance() {
             <div className="col-span-2 text-right">Quick Action</div>
           </div>
 
-          {/* Table Body - Natural page scroll eliminates trapped nested scrolling */}
-          <div role="list" className="divide-y divide-slate-100">
-            {filteredRoster.length === 0 ? (
-              <div className="py-16 text-center text-slate-500 text-sm">
-                No students match your filter or search query.
-              </div>
-            ) : (
-              filteredRoster.map((s, idx) => {
-                const m = markOf(s.prn);
-                const isAbsent = m === 'absent';
-                const isPresent = m === 'present';
-                const isUnmarked = !m || m === 'unmarked';
+          {/* Table Body - Windowed virtualization for large rosters (>60) */}
+          {(() => {
+            const ROW_HEIGHT = 56;
+            const isVirtualized = filteredRoster.length > 60;
+            const startIndex = isVirtualized ? Math.max(0, Math.floor(rosterScrollTop / ROW_HEIGHT) - 3) : 0;
+            const endIndex = isVirtualized ? Math.min(filteredRoster.length, startIndex + 20) : filteredRoster.length;
+            const visibleStudents = filteredRoster.slice(startIndex, endIndex);
+            const topSpacer = startIndex * ROW_HEIGHT;
+            const bottomSpacer = (filteredRoster.length - endIndex) * ROW_HEIGHT;
 
-                return (
-                  <div
-                    key={s.prn}
-                    role="listitem"
-                    className={cn(
-                      'px-4 py-2.5 flex items-center justify-between sm:grid sm:grid-cols-12 gap-3 transition-colors text-sm select-none',
-                      isAbsent && 'bg-rose-50/60 border-l-4 border-l-rose-600',
-                      isPresent && 'hover:bg-slate-50/80 border-l-4 border-l-transparent',
-                      isUnmarked && 'bg-amber-50/50 border-l-4 border-l-amber-500'
-                    )}
-                  >
+            return (
+              <div
+                role="list"
+                onScroll={isVirtualized ? (e) => setRosterScrollTop(e.currentTarget.scrollTop) : undefined}
+                className={cn(
+                  'divide-y divide-slate-100',
+                  isVirtualized && 'max-h-[600px] overflow-y-auto'
+                )}
+              >
+                {filteredRoster.length === 0 ? (
+                  <div className="py-16 text-center text-slate-500 text-sm">
+                    No students match your filter or search query.
+                  </div>
+                ) : (
+                  <>
+                    {topSpacer > 0 && <div style={{ height: topSpacer }} aria-hidden="true" />}
+                    {visibleStudents.map((s, visIdx) => {
+                      const idx = startIndex + visIdx;
+                      const m = markOf(s.prn);
+                      const isAbsent = m === 'absent';
+                      const isPresent = m === 'present';
+                      const isUnmarked = !m || m === 'unmarked';
+
+                      return (
+                        <div
+                          key={s.prn}
+                          role="listitem"
+                          style={isVirtualized ? { minHeight: ROW_HEIGHT } : undefined}
+                          className={cn(
+                            'px-4 py-2.5 flex items-center justify-between sm:grid sm:grid-cols-12 gap-3 transition-colors text-sm select-none',
+                            isAbsent && 'bg-rose-50/60 border-l-4 border-l-rose-600',
+                            isPresent && 'hover:bg-slate-50/80 border-l-4 border-l-transparent',
+                            isUnmarked && 'bg-amber-50/50 border-l-4 border-l-amber-500'
+                          )}
+                        >
                     {/* 1. Row Index (#) */}
                     <div className="hidden sm:block col-span-1 text-center font-mono text-xs text-slate-400 font-medium">
                       {idx + 1}
@@ -1015,11 +1037,15 @@ export default function MarkAttendance() {
                         </button>
                       )}
                     </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                        </div>
+                      );
+                    })}
+                    {bottomSpacer > 0 && <div style={{ height: bottomSpacer }} aria-hidden="true" />}
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </main>
 

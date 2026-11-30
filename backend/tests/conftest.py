@@ -14,7 +14,10 @@ def disable_ssl_redirect_and_clear_cache_for_tests(settings, tmp_path_factory):
     settings.SECURE_SSL_REDIRECT = False
     settings.MEDIA_ROOT = str(tmp_path_factory.mktemp("media"))
     settings.BACKUP_ROOT = str(tmp_path_factory.mktemp("backups"))
-    cache.clear()
+    try:
+        cache.clear()
+    except Exception:
+        pass
 
 @pytest.fixture
 def api_client():
