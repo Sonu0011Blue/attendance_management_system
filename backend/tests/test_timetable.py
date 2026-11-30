@@ -921,7 +921,6 @@ def test_concurrent_cross_connection_advisory_locks_stress_test(
     def concurrent_worker(start_t, end_t, worker_idx):
         try:
             with lock_session_schedule(sess_date, faculty_id=faculty_user.id, room_id=room.id):
-                connection.close()
                 conflicts = find_timetable_conflicts(
                     session_date=sess_date,
                     start_time=start_t,

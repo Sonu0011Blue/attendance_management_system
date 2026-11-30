@@ -76,6 +76,7 @@ jobs:
         DEBUG: "True"
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
         DATABASE_URL: "postgres://ams_user:ams_ci_password@localhost:5432/ams_ci_test"
+        CACHE_BACKEND: "locmem"
       run: |
         cd backend
         python manage.py migrate --noinput

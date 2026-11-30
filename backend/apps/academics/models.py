@@ -121,3 +121,134 @@ class Subject(TimeStampedModel):
 
     def __str__(self):
         return f"{self.code} - {self.name} ({self.subject_type})"
+
+
+class FacultyAdviserAssignment(TimeStampedModel):
+    """
+    R6.1: Explicit Faculty Adviser assignment per division with effective dates and history.
+    """
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='faculty_adviser_assignments',
+    )
+    division = models.ForeignKey(
+        Division,
+        on_delete=models.PROTECT,
+        related_name='adviser_assignments',
+    )
+    faculty = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.PROTECT,
+        related_name='adviser_assignments',
+    )
+    effective_from = models.DateField()
+    effective_to = models.DateField(null=True, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    assigned_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='granted_adviser_assignments',
+    )
+    notes = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-effective_from', '-created_at']
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.division_id is not None:
+            self.institution = self.division.semester.program.institution
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Adviser {self.faculty_id} -> {self.division} ({self.effective_from})"
+
+
+class TimeSlotDefinition(TimeStampedModel):
+    """
+    R6.2: Period/break master data per institution and optional semester.
+    """
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='time_slot_definitions',
+    )
+    semester = models.ForeignKey(
+        Semester,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='time_slot_definitions',
+    )
+    slot_number = models.PositiveSmallIntegerField()
+    label = models.CharField(max_length=50)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_break = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = ('institution', 'semester', 'slot_number')
+        ordering = ['slot_number', 'start_time']
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.semester_id is not None:
+            self.institution = self.semester.program.institution
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        kind = 'Break' if self.is_break else 'Period'
+        return f"{kind} {self.slot_number}: {self.label} ({self.start_time}-{self.end_time})"
+
+
+class AcademicCalendarEvent(TimeStampedModel):
+    """
+    R6.4: Institutional academic calendar (terms, holidays, exam periods).
+    """
+    EVENT_TYPES = [
+        ('TERM_START', 'Term Start'),
+        ('TERM_END', 'Term End'),
+        ('HOLIDAY', 'Institutional Holiday'),
+        ('EXAM_PERIOD', 'Examination Period'),
+        ('WORKING_SATURDAY', 'Working Saturday'),
+        ('OTHER', 'Other Academic Event'),
+    ]
+
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='calendar_events',
+    )
+    academic_year = models.ForeignKey(
+        AcademicYear,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='calendar_events',
+    )
+    title = models.CharField(max_length=150)
+    event_type = models.CharField(max_length=24, choices=EVENT_TYPES, default='HOLIDAY', db_index=True)
+    start_date = models.DateField(db_index=True)
+    end_date = models.DateField(db_index=True)
+    blocks_classes = models.BooleanField(default=False)
+    blocks_correction_clock = models.BooleanField(default=False)
+    notes = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['start_date', 'title']
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.academic_year_id is not None:
+            self.institution = self.academic_year.institution
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.title} ({self.event_type}: {self.start_date}..{self.end_date})"

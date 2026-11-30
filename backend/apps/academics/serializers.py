@@ -1,5 +1,8 @@
 from rest_framework import serializers
-from .models import Department, Program, AcademicYear, Semester, Division, Subject
+from .models import (
+    Department, Program, AcademicYear, Semester, Division, Subject,
+    FacultyAdviserAssignment, TimeSlotDefinition, AcademicCalendarEvent,
+)
 
 class DepartmentSerializer(serializers.ModelSerializer):
     class Meta:
@@ -40,3 +43,27 @@ class SubjectSerializer(serializers.ModelSerializer):
     class Meta:
         model = Subject
         fields = '__all__'
+
+
+class FacultyAdviserAssignmentSerializer(serializers.ModelSerializer):
+    division_name = serializers.CharField(source='division.name', read_only=True)
+    faculty_name = serializers.CharField(source='faculty.full_name', read_only=True)
+
+    class Meta:
+        model = FacultyAdviserAssignment
+        fields = '__all__'
+        read_only_fields = ['institution', 'assigned_by']
+
+
+class TimeSlotDefinitionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TimeSlotDefinition
+        fields = '__all__'
+        read_only_fields = ['institution']
+
+
+class AcademicCalendarEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AcademicCalendarEvent
+        fields = '__all__'
+        read_only_fields = ['institution']

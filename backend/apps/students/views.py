@@ -1,7 +1,9 @@
 from datetime import date
 from django.http import HttpResponse
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import viewsets, permissions, status
+from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -11,10 +13,10 @@ from drf_spectacular.utils import extend_schema
 from apps.common.permissions import IsAdminRole, IsStaffRole, IsAuditViewerRole
 from apps.institutions.middleware import get_current_institution
 from apps.academics.models import AcademicYear, Department, Program, Semester, Division
-from .models import Student, StudentImportLog
+from .models import Student, StudentImportLog, GuardianContact
 from .serializers import (
     ClassroomStudentSerializer, AdminStudentSerializer,
-    StudentImportSerializer, StudentImportLogSerializer
+    StudentImportSerializer, StudentImportLogSerializer, GuardianContactSerializer,
 )
 from .services import parse_student_file
 from .history_services import (
@@ -485,3 +487,44 @@ class StudentImportLogViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = StudentImportLog.objects.all().select_related('uploaded_by')
     serializer_class = StudentImportLogSerializer
     permission_classes = [IsAuditViewerRole]
+
+
+class GuardianContactViewSet(viewsets.ModelViewSet):
+    """R6.3: Guardian contact CRUD + verification/consent endpoints."""
+    queryset = GuardianContact.objects.all().select_related('student', 'verified_by', 'institution')
+    serializer_class = GuardianContactSerializer
+    filterset_fields = ['student', 'is_verified', 'consent_given', 'is_primary']
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy', 'verify', 'record_consent']:
+            return [IsAdminRole()]
+        return [IsStaffRole()]
+
+    def get_queryset(self):
+        user = getattr(self.request, 'user', None)
+        qs = GuardianContact.objects.all().select_related('student', 'verified_by', 'institution')
+        if user and getattr(user, 'institution_id', None):
+            qs = qs.filter(institution_id=user.institution_id)
+        return qs
+
+    def perform_create(self, serializer):
+        inst = get_current_institution(self.request)
+        serializer.save(institution=inst)
+
+    @action(detail=True, methods=['post'])
+    def verify(self, request, pk=None):
+        contact = self.get_object()
+        contact.is_verified = True
+        contact.verified_at = timezone.now()
+        contact.verified_by = request.user
+        contact.save(update_fields=['is_verified', 'verified_at', 'verified_by', 'updated_at'])
+        return Response({'success': True, 'data': GuardianContactSerializer(contact).data})
+
+    @action(detail=True, methods=['post'])
+    def record_consent(self, request, pk=None):
+        contact = self.get_object()
+        consent = bool(request.data.get('consent_given', True))
+        contact.consent_given = consent
+        contact.consent_recorded_at = timezone.now()
+        contact.save(update_fields=['consent_given', 'consent_recorded_at', 'updated_at'])
+        return Response({'success': True, 'data': GuardianContactSerializer(contact).data})

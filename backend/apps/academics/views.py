@@ -3,10 +3,15 @@ from rest_framework.exceptions import PermissionDenied
 from apps.common.permissions import IsHODOrAdminRole, IsAdminRole
 from apps.common.policy import can
 from apps.institutions.middleware import get_current_institution
-from .models import Department, Program, AcademicYear, Semester, Division, Subject
+from .models import (
+    Department, Program, AcademicYear, Semester, Division, Subject,
+    FacultyAdviserAssignment, TimeSlotDefinition, AcademicCalendarEvent,
+)
 from .serializers import (
     DepartmentSerializer, ProgramSerializer, AcademicYearSerializer,
-    SemesterSerializer, DivisionSerializer, SubjectSerializer
+    SemesterSerializer, DivisionSerializer, SubjectSerializer,
+    FacultyAdviserAssignmentSerializer, TimeSlotDefinitionSerializer,
+    AcademicCalendarEventSerializer,
 )
 
 class MasterDataCacheHeaderMixin:
@@ -185,4 +190,94 @@ class SubjectViewSet(BaseAcademicViewSet):
         instance = self.get_object()
         if not can(self.request.user, 'write_master_data', instance):
             raise PermissionDenied("You are not authorized to modify academic years.")
+        serializer.save(institution=instance.institution or get_current_institution(self.request))
+
+
+class FacultyAdviserAssignmentViewSet(BaseAcademicViewSet):
+    """R6.1: Faculty Adviser assignments per division with history & effective dates."""
+    queryset = FacultyAdviserAssignment.objects.all().select_related('division', 'faculty', 'institution')
+    serializer_class = FacultyAdviserAssignmentSerializer
+    filterset_fields = ['division', 'faculty', 'is_active']
+
+    def get_queryset(self):
+        user = getattr(self.request, 'user', None)
+        qs = FacultyAdviserAssignment.objects.all().select_related('division', 'faculty', 'institution')
+        if user and getattr(user, 'institution', None):
+            qs = qs.filter(institution=user.institution)
+        elif self.request.headers.get('X-Institution-Context'):
+            inst = get_current_institution(self.request)
+            if inst:
+                qs = qs.filter(institution=inst)
+        return qs
+
+    def perform_create(self, serializer):
+        inst = get_current_institution(self.request)
+        if not can(self.request.user, 'write_master_data', inst):
+            raise PermissionDenied("You are not authorized to assign faculty advisers.")
+        serializer.save(institution=inst, assigned_by=self.request.user)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify faculty adviser assignments.")
+        serializer.save(institution=instance.institution or get_current_institution(self.request))
+
+
+class TimeSlotDefinitionViewSet(BaseAcademicViewSet):
+    """R6.2: Period/break master data per institution/semester."""
+    queryset = TimeSlotDefinition.objects.all().select_related('semester', 'institution')
+    serializer_class = TimeSlotDefinitionSerializer
+    filterset_fields = ['semester', 'is_break', 'is_active']
+
+    def get_queryset(self):
+        user = getattr(self.request, 'user', None)
+        qs = TimeSlotDefinition.objects.all().select_related('semester', 'institution')
+        if user and getattr(user, 'institution', None):
+            qs = qs.filter(institution=user.institution)
+        elif self.request.headers.get('X-Institution-Context'):
+            inst = get_current_institution(self.request)
+            if inst:
+                qs = qs.filter(institution=inst)
+        return qs
+
+    def perform_create(self, serializer):
+        inst = get_current_institution(self.request)
+        if not can(self.request.user, 'write_master_data', inst):
+            raise PermissionDenied("You are not authorized to create time slot definitions.")
+        serializer.save(institution=inst)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify time slot definitions.")
+        serializer.save(institution=instance.institution or get_current_institution(self.request))
+
+
+class AcademicCalendarEventViewSet(BaseAcademicViewSet):
+    """R6.4: Institutional academic calendar events (holidays, terms, exam periods)."""
+    queryset = AcademicCalendarEvent.objects.all().select_related('academic_year', 'institution')
+    serializer_class = AcademicCalendarEventSerializer
+    filterset_fields = ['academic_year', 'event_type', 'blocks_classes', 'blocks_correction_clock']
+
+    def get_queryset(self):
+        user = getattr(self.request, 'user', None)
+        qs = AcademicCalendarEvent.objects.all().select_related('academic_year', 'institution')
+        if user and getattr(user, 'institution', None):
+            qs = qs.filter(institution=user.institution)
+        elif self.request.headers.get('X-Institution-Context'):
+            inst = get_current_institution(self.request)
+            if inst:
+                qs = qs.filter(institution=inst)
+        return qs
+
+    def perform_create(self, serializer):
+        inst = get_current_institution(self.request)
+        if not can(self.request.user, 'write_master_data', inst):
+            raise PermissionDenied("You are not authorized to create academic calendar events.")
+        serializer.save(institution=inst)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify academic calendar events.")
         serializer.save(institution=instance.institution or get_current_institution(self.request))

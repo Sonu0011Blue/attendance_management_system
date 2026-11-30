@@ -100,22 +100,41 @@ def add_attachments_to_correction(correction: CorrectionRequest, user, files, de
     return created_attachments
 
 
-def calculate_working_hours_elapsed(start_dt, end_dt) -> float:
+def calculate_working_hours_elapsed(start_dt, end_dt, institution_id=None) -> float:
     """
-    PROD-02: Calculates elapsed working hours excluding weekends (Saturday and Sunday).
-    Ensures that attendance marked on Friday afternoon has its 24-hour faculty correction
-    window preserved across the weekend until Monday.
+    PROD-02 + R6.4: Calculates elapsed working hours excluding weekends (Saturday and Sunday,
+    unless marked WORKING_SATURDAY) and institutional AcademicCalendarEvent holidays where
+    blocks_correction_clock=True.
     """
     if end_dt <= start_dt:
         return 0.0
+
+    from apps.academics.models import AcademicCalendarEvent
 
     total_seconds = (end_dt - start_dt).total_seconds()
     cur_date = start_dt.date()
     end_date = end_dt.date()
     weekend_seconds = 0.0
 
+    cal_qs = AcademicCalendarEvent.objects.filter(
+        start_date__lte=end_date,
+        end_date__gte=cur_date,
+    )
+    if institution_id is not None:
+        cal_qs = cal_qs.filter(institution_id=institution_id)
+    holiday_ranges = []
+    working_saturday_ranges = []
+    for ev in cal_qs:
+        if ev.blocks_correction_clock:
+            holiday_ranges.append((ev.start_date, ev.end_date))
+        elif ev.event_type == 'WORKING_SATURDAY':
+            working_saturday_ranges.append((ev.start_date, ev.end_date))
+
     while cur_date <= end_date:
-        if cur_date.weekday() in (5, 6):  # Saturday=5, Sunday=6
+        is_working_sat = any(s <= cur_date <= e for s, e in working_saturday_ranges)
+        is_holiday = any(s <= cur_date <= e for s, e in holiday_ranges)
+        is_non_working = is_holiday or (cur_date.weekday() in (5, 6) and not is_working_sat)
+        if is_non_working:
             day_min = datetime.datetime.combine(cur_date, datetime.time.min)
             day_max = datetime.datetime.combine(cur_date, datetime.time.max)
             if timezone.is_aware(start_dt):

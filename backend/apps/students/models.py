@@ -143,3 +143,63 @@ class DivisionEnrollment(TimeStampedModel):
     def __str__(self):
         end = self.end_date.isoformat() if self.end_date else 'present'
         return f"{self.student.classroom_display} -> {self.division.name} ({self.start_date} to {end})"
+
+
+class GuardianContact(TimeStampedModel):
+    """
+    R6.3: Explicit guardian contact record with verification & consent tracking.
+    Migrated legacy `Student.parent_email` records default to unverified/no-consent.
+    """
+    RELATIONSHIP_CHOICES = [
+        ('FATHER', 'Father'),
+        ('MOTHER', 'Mother'),
+        ('GUARDIAN', 'Legal Guardian'),
+        ('OTHER', 'Other'),
+    ]
+    SOURCE_CHOICES = [
+        ('MIGRATED_PARENT_EMAIL', 'Migrated Legacy Parent Email'),
+        ('CSV_IMPORT', 'Official CSV Import'),
+        ('ADMIN_ENTRY', 'Admin / Office Entry'),
+        ('STUDENT_PORTAL', 'Student Submission'),
+    ]
+
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='guardian_contacts',
+    )
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        related_name='guardian_contacts',
+    )
+    relationship = models.CharField(max_length=24, choices=RELATIONSHIP_CHOICES, default='GUARDIAN')
+    full_name = models.CharField(max_length=200, blank=True, default='')
+    email = models.EmailField(blank=True, default='', db_index=True)
+    phone = models.CharField(max_length=20, blank=True, default='')
+    source = models.CharField(max_length=32, choices=SOURCE_CHOICES, default='ADMIN_ENTRY')
+    is_verified = models.BooleanField(default=False, db_index=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='verified_guardian_contacts',
+    )
+    consent_given = models.BooleanField(default=False)
+    consent_recorded_at = models.DateTimeField(null=True, blank=True)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-is_primary', '-is_verified', '-created_at']
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.student_id is not None:
+            self.institution = self.student.institution
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.student.roll_number} guardian ({self.relationship}: {self.email or self.phone})"

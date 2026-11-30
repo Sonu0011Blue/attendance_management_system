@@ -89,3 +89,11 @@ class StudentImportLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentImportLog
         fields = '__all__'
+
+
+class GuardianContactSerializer(serializers.ModelSerializer):
+    class Meta:
+        from .models import GuardianContact
+        model = GuardianContact
+        fields = '__all__'
+        read_only_fields = ['institution', 'is_verified', 'verified_at', 'verified_by', 'consent_recorded_at']
