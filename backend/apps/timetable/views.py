@@ -988,6 +988,24 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         if instance.status not in ['DEPARTMENT_DRAFT', 'NEEDS_REVISION']:
             raise DRFValidationError(f"Cannot edit proposal slots while in status '{instance.get_status_display()}'.")
 
+        # R7.2: Optimistic concurrency check via If-Match header or version field
+        expected_version_raw = self.request.headers.get('If-Match') or self.request.data.get('version')
+        if expected_version_raw is not None:
+            try:
+                expected_version = int(str(expected_version_raw).strip().strip('"'))
+            except (TypeError, ValueError):
+                raise DRFValidationError("Invalid version precondition.")
+            if expected_version != instance.version:
+                from rest_framework.exceptions import APIException
+                class StaleProposalError(APIException):
+                    status_code = 409
+                    default_code = 'STALE_PROPOSAL'
+                raise StaleProposalError({
+                    'error': 'STALE_PROPOSAL',
+                    'message': f"Proposal was modified (expected version {expected_version}, current {instance.version}).",
+                    'current_version': instance.version,
+                })
+
         new_history = list(instance.history)
         new_history.append({
             'action': 'UPDATED_SLOTS',

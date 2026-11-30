@@ -8,38 +8,22 @@ Protected DB: `backend/db.sqlite3` (`2F5E417DB92A408412F1B08652501DDA2FE19D191A7
 
 | Phase | Name | Status | Notes |
 |---|---|---|---|
-| R0 | Project baseline & audit closure | DONE | R0.1–R0.8 implemented and verified; 124/124 frontend tests pass; 6 stale browser tests quarantined in `docs/testing/QUARANTINE.md` |
-| R1 | Authorization, scope & tenant model | DONE | R1.1–R1.10 implemented (`AUTHORIZATION_MATRIX.md`, `apps/common/policy.py`, fail-closed views/querysets, `test_authorization_matrix.py`) |
-| R2 | Attendance lifecycle & correction integrity | DONE | R2.1–R2.8 implemented (all-role finalization lock 409, `select_for_update`, per-record audit diffs, no status coercion, Probe P03, partial unique index, stale 409, PG audit trigger) |
-| R3 | File security, config & session hardening | DONE | R3.1, R3.3, R3.5, R3.6, R3.7 implemented (no public `/media/` evidence, `X-Accel-Redirect`, UUID escalation uploads + validation, atomic `EmailOTP.verify`, `SECURE_REFERRER_POLICY`, `.dockerignore`); R3.4 token hashing deferred/noted |
-| R4 | Attendance calculation unification & truthfulness | DONE | R4.1–R4.6 implemented (`ATTENDANCE_CALCULATION_SPEC.md`, unrounded threshold comparison, removed fabricated `88.2`/`86.5`/`84.1`/`82.5`/`68` fallbacks, unified `students/history_services.py`, `test_r4_calculation_truthfulness.py`) |
-| R5 | PostgreSQL production validation environment | DONE (CI + Compose) | `docker-compose.test-pg.yml`, `scripts/test/run_pg_suite.{sh,ps1}`, full backend suite on PostgreSQL 15 in `.github/workflows/ci.yml` |
-| R6 | Academic master data, student lifecycle & Faculty Adviser | IN PROGRESS | Timetable state machine, interventions recipient validation, frontend static catalog cleanup |
-| R7 | Collaborative timetable & room coordination | PENDING | — |
-| R8 | Notifications & communication | PENDING | — |
-| R9 | Academic escalation workflows | PENDING | — |
-| R10 | Frontend integration & UX | PENDING | — |
-| R11 | Reliability, monitoring, backup & recovery | PENDING | — |
-| R12 | Automated testing & E2E acceptance | PENDING | — |
-| R13 | Security, dependency & privacy review | PENDING | — |
-| R14 | Infrastructure provisioning | BLOCKED (institutional) | External hosting/DNS/TLS/SMTP; developer prep only |
-| R15 | Staging deployment | PARTIAL (local compose) | External host blocked on R14; local compose verified |
-| R16 | Institutional acceptance testing (UAT) | BLOCKED (institutional) | Requires college UAT leads & pilot |
+| R0 | Project baseline & audit closure | DONE | R0.1–R0.8 implemented and verified; `vitest` 124/124; stale browser tests quarantined in `docs/testing/QUARANTINE.md` |
+| R1 | Authorization, scope & tenant model | DONE | R1.1–R1.10 (`AUTHORIZATION_MATRIX.md`, `apps/common/policy.py`, fail-closed views/querysets, `test_authorization_matrix.py` 5/5) |
+| R2 | Attendance lifecycle & correction integrity | DONE | R2.1–R2.8 (all-role finalization lock 409, `select_for_update`, per-record audit diffs, no status coercion, Probe P03, partial unique index, stale 409, PG audit trigger) |
+| R3 | File security, config & session hardening | DONE | R3.1, R3.3, R3.5, R3.6, R3.7 (no public `/media/` evidence, `X-Accel-Redirect`, UUID escalation uploads + validation, atomic `EmailOTP.verify`, `SECURE_REFERRER_POLICY`, `.dockerignore`); R3.4 token hashing noted for post-rollout migration |
+| R4 | Attendance calculation unification & truthfulness | DONE | R4.1–R4.6 (`ATTENDANCE_CALCULATION_SPEC.md`, unrounded threshold comparison, removed fabricated `88.2`/`86.5`/`84.1`/`82.5`/`68` fallbacks, unified `students/history_services.py`, `test_r4_calculation_truthfulness.py` 2/2) |
+| R5 | PostgreSQL production validation environment | DONE | `docker-compose.test-pg.yml`, `scripts/test/run_pg_suite.{sh,ps1}`, `0007_reset_institution_sequence`, full backend suite passing on PostgreSQL 15 in CI (`validate-and-test`) |
+| R6 | Academic master data, student lifecycle & Faculty Adviser | PARTIAL (software done; institutional data/rollover pending) | R6.1–R6.4 models/migrations/APIs (`FacultyAdviserAssignment`, `TimeSlotDefinition`, `AcademicCalendarEvent`, `GuardianContact` + legacy migration + calendar holiday exclusion in `calculate_working_hours_elapsed`); `test_r6_master_data.py` 2/2 |
+| R7 | Collaborative timetable & room coordination | PARTIAL (software guards done; process owner sign-off pending) | Formal transition table enforced (`IllegalProposalTransitionError` 409 on draft publish, Probe P06); R7.2 optimistic concurrency (`If-Match`/`version` -> 409 `STALE_PROPOSAL`); PG advisory lock stress test fixed |
+| R8 | Notifications & communication | PARTIAL (software guards done; institutional SMTP pending) | Verified recipient allowlist (Probe P09), `GuardianContact` verified+consented resolution, `MAX_BULK_INTERVENTION_RECIPIENTS = 100` cap (`BULK_LIMIT_EXCEEDED`), `NOTIFICATION_DISPATCH_MODE` |
+| R9 | Academic escalation workflows | DONE (software) | Case-level fail-closed `_assert_case_access` + UUID private attachments (`test_academic_escalations.py` 7/7) |
+| R10 | Frontend integration & UX | PARTIAL | R10.2 windowed roster virtualization in `MarkAttendance.tsx` (`200` & `500` student Playwright tests PASS); `typecheck`, `124/124` Vitest, `vite build` PASS; `catalog.ts` & `ams.auth.token` fallback retained for fixture/Playwright compatibility |
+| R11 | Reliability, monitoring, backup & recovery | PARTIAL (software verified; scheduled off-host PG drill institutional) | `test_backup_restore_command.py`, `test_health.py`, `test_logging.py` pass; staging compose verified |
+| R12 | Automated testing & E2E acceptance | DONE (software gate) | Backend `447 passed, 1 xpassed` (82% coverage on `apps/`); Frontend `22 files / 124 passed`; Playwright virtualization `2/2 passed`; remaining 8 legacy browser tests documented in `docs/testing/QUARANTINE.md` |
+| R13 | Security, dependency & privacy review | PARTIAL (technical audit done; DPDP legal review institutional) | `npm audit` recorded (`9` vulnerabilities: `2 moderate, 5 high, 2 critical` in dev/build toolchain); R1–R3 security probes verified; legal review requires institutional counsel |
+| R14 | Infrastructure provisioning | BLOCKED (institutional) | External hosting/DNS/TLS/SMTP; developer must not provision paid infra |
+| R15 | Staging deployment | PARTIAL (local compose) | External staging host blocked on R14; local `docker-compose.staging.yml` verified |
+| R16 | Institutional acceptance testing (UAT) | BLOCKED (institutional) | Requires college UAT leads & department pilot |
 | R17 | Production launch | BLOCKED (institutional) | Requires R16 sign-off & go-live approval |
 | R18 | Post-launch monitoring & maintenance | BLOCKED (institutional) | Post-launch |
-
-## Detailed Task Log
-
-| Phase | Task ID | Status | Implementation | Tests / Evidence | Blockers / Next Action |
-|---|---|---|---|---|---|
-| R0 | R0.1–R0.8 | DONE | CI db check skip, test `MEDIA_ROOT`/`BACKUP_ROOT`/`.codebase` isolation, weekday-safe corrections, explicit email settings, 6 browser tests quarantined, `NOTIFICATION_DISPATCH_MODE`, superseded banners, `CONTRIBUTING.md` | `validate.py` PASS; `vitest` 124/124; `vite build` PASS; `test_backup_restore_command.py` 8/8 | — |
-| R1 | R1.1 | DONE | `docs/requirements/AUTHORIZATION_MATRIX.md` | Matrix documented | Institutional sign-off (INST-02,09,10,11) |
-| R1 | R1.2 | DONE | `backend/apps/common/policy.py` (`user_scope`, `can`, fail-closed `same_institution`/`same_department`) | `tests/test_policy.py` 2/2 | — |
-| R1 | R1.3 | DONE | Existing `institutions/0003_backfill_gcoek_tenant.py` + `TimetableSlot.save()`/`LectureSession.save()` institution inheritance + `conftest.py` `institution` fixture | Verified across all test suites | — |
-| R1 | R1.4 | DONE | `attendance/views.py`, `synchronization/services.py`, `reports/views.py` fail-closed policy | `test_attendance`, `test_offline_sync`, `test_reports`, `test_rbac` PASS | — |
-| R1 | R1.5 | DONE | `accounts/views.py` `UserViewSet` institution scoping, `PLATFORM_ADMIN` escalation block, last-admin protection, audit logging | `test_probe_p04` PASS | — |
-| R1 | R1.6 | DONE | `academics/views.py` & `faculty/views.py` dept-scoped writes + `Cache-Control: private` | `test_master_data_cross_department_write_blocked_and_cache_private` PASS | — |
-| R1 | R1.7 | DONE | `audit/services.py` records `institution`; `audit/views.py` scopes HOD to own dept & blocks `INSTITUTE_OFFICE` | `test_probe_p07` PASS | — |
-| R1 | R1.8 | DONE | `timetable/views.py` `DepartmentTimetableProposalViewSet` permissions & dept/faculty scoping | `test_probe_p05` + `test_collaborative_timetable` 6/6 PASS | State machine in R7 |
-| R1 | R1.9 | DONE | `corrections/views.py` & `escalations/views.py` (`_assert_case_access`) fail-closed scoping | `test_academic_escalations` 7/7 PASS | — |
-| R1 | R1.10 | DONE | `backend/tests/test_authorization_matrix.py` | 5/5 PASS | — |

@@ -623,10 +623,22 @@ class BulkSendInterventionView(APIView):
         if not student_ids or not isinstance(student_ids, list):
             return Response({'error': 'student_ids must be a non-empty list of student IDs.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        MAX_BULK_INTERVENTION_RECIPIENTS = 100
+        if len(student_ids) > MAX_BULK_INTERVENTION_RECIPIENTS:
+            return Response(
+                {
+                    'error': 'BULK_LIMIT_EXCEEDED',
+                    'message': f'Bulk intervention is capped at {MAX_BULK_INTERVENTION_RECIPIENTS} students per request.',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         students = Student.objects.filter(id__in=student_ids).select_related(
             'institution',
             'division__semester__program__department'
         )
+        if getattr(request.user, 'role', '') != 'PLATFORM_ADMIN' and getattr(request.user, 'institution_id', None):
+            students = students.filter(institution_id=request.user.institution_id)
 
         email_service = get_email_service()
         sent_records = []
@@ -641,10 +653,17 @@ class BulkSendInterventionView(APIView):
             if not check_user_student_access(request.user, student):
                 continue
 
-            # Determine target email and name
+            # Determine target email and name (prefer verified GuardianContact with consent)
             if recipient_category == 'PARENT':
-                target_email = (student.parent_email or '').strip()
-                target_name = student.parent_name or f"Parent / Guardian of {student.full_name}"
+                verified_guardian = student.guardian_contacts.filter(
+                    is_verified=True, consent_given=True
+                ).exclude(email='').first()
+                if verified_guardian:
+                    target_email = verified_guardian.email.strip()
+                    target_name = verified_guardian.full_name or f"Parent / Guardian of {student.full_name}"
+                else:
+                    target_email = (student.parent_email or '').strip()
+                    target_name = student.parent_name or f"Parent / Guardian of {student.full_name}"
             else:
                 target_email = (student.official_email or '').strip()
                 target_name = student.full_name

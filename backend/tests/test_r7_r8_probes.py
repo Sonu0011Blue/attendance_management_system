@@ -83,3 +83,52 @@ def test_probe_p09_intervention_rejects_arbitrary_external_email(settings):
         format="json",
     )
     assert r_ok.status_code == 201
+
+
+@pytest.mark.django_db
+def test_r7_proposal_optimistic_concurrency_returns_409():
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    dept = Department.objects.create(name="CS-OC", code="CSOC", institution=inst)
+    ay = AcademicYear.objects.create(institution=inst, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 5, 31))
+    prog = Program.objects.create(department=dept, name="BTech CS", code="BTCSOC")
+    sem = Semester.objects.create(program=prog, academic_year=ay, semester_number=3, term_type="ODD")
+    div = Division.objects.create(semester=sem, name="CS-A")
+    hod = User.objects.create_user(email="hod_oc@gcoek.edu", full_name="HOD OC", role="HOD", institution=inst, department=dept)
+
+    prop = DepartmentTimetableProposal.objects.create(
+        institution=inst, department=dept, academic_year=ay, semester=sem, division=div,
+        title="OC Proposal", created_by=hod, status="DEPARTMENT_DRAFT", version=2,
+    )
+
+    c_hod = _client(hod)
+    r_stale = c_hod.patch(
+        f"/api/v1/timetable/proposals/{prop.id}/",
+        {"title": "Stale Edit", "version": 1},
+        format="json",
+    )
+    assert r_stale.status_code == 409
+
+    r_ok = c_hod.patch(
+        f"/api/v1/timetable/proposals/{prop.id}/",
+        {"title": "Fresh Edit", "version": 2},
+        format="json",
+    )
+    assert r_ok.status_code == 200
+    prop.refresh_from_db()
+    assert prop.version == 3
+
+
+@pytest.mark.django_db
+def test_r8_bulk_intervention_enforces_cap():
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    dept = Department.objects.create(name="CS-BK", code="CSBK", institution=inst)
+    hod = User.objects.create_user(email="hod_bk@gcoek.edu", full_name="HOD BK", role="HOD", institution=inst, department=dept)
+    c_hod = _client(hod)
+
+    resp = c_hod.post(
+        "/api/v1/notifications/intervention/bulk-send/",
+        {"student_ids": list(range(1, 105)), "recipient_category": "STUDENT"},
+        format="json",
+    )
+    assert resp.status_code == 400
+    assert resp.data["error"] == "BULK_LIMIT_EXCEEDED"
