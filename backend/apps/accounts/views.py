@@ -272,17 +272,22 @@ class UserViewSet(viewsets.ModelViewSet):
             ).exclude(pk=instance.pk).exists()
             if not other_active_admins:
                 raise ValidationError("Cannot delete the last active institution administrator.")
+        from apps.accounts.models import UserToken
+        old_active = instance.is_active
+        instance.is_active = False
+        instance.save(update_fields=['is_active'])
+        UserToken.objects.filter(user=instance).delete()
         log_audit_entry(
             actor=actor,
-            action_type='DELETE',
+            action_type='UPDATE',
             entity_name='User',
             entity_id=str(instance.id),
-            old_values={'email': instance.email, 'role': instance.role, 'is_active': instance.is_active},
-            reason=f"User {instance.email} deleted",
+            old_values={'email': instance.email, 'role': instance.role, 'is_active': old_active},
+            new_values={'email': instance.email, 'role': instance.role, 'is_active': False},
+            reason=f"User {instance.email} deactivated (SEC-V-08)",
             client_ip=get_client_ip(self.request),
             institution=instance.institution,
         )
-        instance.delete()
 
 
 # ==============================================================================

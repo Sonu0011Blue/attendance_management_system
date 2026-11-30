@@ -101,6 +101,13 @@ def test_r7_proposal_optimistic_concurrency_returns_409():
     )
 
     c_hod = _client(hod)
+    r_missing = c_hod.patch(
+        f"/api/v1/timetable/proposals/{prop.id}/",
+        {"title": "Missing Precondition"},
+        format="json",
+    )
+    assert r_missing.status_code == 428
+
     r_stale = c_hod.patch(
         f"/api/v1/timetable/proposals/{prop.id}/",
         {"title": "Stale Edit", "version": 1},

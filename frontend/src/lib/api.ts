@@ -1378,8 +1378,13 @@ export const timetableApi = {
   },
 
   async updateProposal(id: number | string, data: Partial<DepartmentTimetableProposalItem>) {
+    const headers: Record<string, string> = {};
+    if (data.version !== undefined && data.version !== null) {
+      headers['If-Match'] = String(data.version);
+    }
     return apiRequest<DepartmentTimetableProposalItem>(`/timetable/proposals/${id}/`, {
       method: 'PATCH',
+      headers,
       body: JSON.stringify(data),
     });
   },

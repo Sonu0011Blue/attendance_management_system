@@ -191,7 +191,13 @@ def submit_correction_request(
         raise ValueError("Target status is identical to current attendance status.")
 
     window_hours = getattr(settings, 'FACULTY_CORRECTION_WINDOW_HOURS', 24)
-    elapsed_working_hours = calculate_working_hours_elapsed(record.created_at, timezone.now())
+    session_state = getattr(record.session, 'state', None)
+    window_start = getattr(session_state, 'finalized_at', None) or record.created_at
+    elapsed_working_hours = calculate_working_hours_elapsed(
+        window_start,
+        timezone.now(),
+        institution_id=record.session.institution_id,
+    )
     is_within_window = elapsed_working_hours <= window_hours
     is_author = (user == record.marked_by or user == record.session.faculty)
     is_hod_direct = (user.role == 'HOD' and not (is_within_window and is_author))

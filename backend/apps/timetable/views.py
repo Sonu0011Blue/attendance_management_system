@@ -988,14 +988,39 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         if instance.status not in ['DEPARTMENT_DRAFT', 'NEEDS_REVISION']:
             raise DRFValidationError(f"Cannot edit proposal slots while in status '{instance.get_status_display()}'.")
 
-        # R7.2: Optimistic concurrency check via If-Match header or version field
+        # R7.2 / SEC-V-04: Mandatory optimistic concurrency check via If-Match header or version field
         expected_version_raw = self.request.headers.get('If-Match') or self.request.data.get('version')
-        if expected_version_raw is not None:
-            try:
-                expected_version = int(str(expected_version_raw).strip().strip('"'))
-            except (TypeError, ValueError):
-                raise DRFValidationError("Invalid version precondition.")
-            if expected_version != instance.version:
+        if expected_version_raw is None or str(expected_version_raw).strip() == '':
+            from rest_framework.exceptions import APIException
+            class PreconditionRequiredError(APIException):
+                status_code = 428
+                default_code = 'PRECONDITION_REQUIRED'
+            raise PreconditionRequiredError({
+                'error': 'PRECONDITION_REQUIRED',
+                'message': 'If-Match header or version field is required for proposal updates.',
+                'current_version': instance.version,
+            })
+
+        try:
+            expected_version = int(str(expected_version_raw).strip().strip('"'))
+        except (TypeError, ValueError):
+            raise DRFValidationError("Invalid version precondition.")
+
+        new_history = list(instance.history)
+        new_history.append({
+            'action': 'UPDATED_SLOTS',
+            'actor': user.full_name,
+            'timestamp': timezone.now().isoformat(),
+            'summary': f"Updated proposed timetable slots (v{expected_version + 1})."
+        })
+
+        with transaction.atomic():
+            updated_rows = DepartmentTimetableProposal.objects.filter(
+                pk=instance.pk,
+                version=expected_version,
+            ).update(version=expected_version + 1)
+            if updated_rows == 0:
+                instance.refresh_from_db()
                 from rest_framework.exceptions import APIException
                 class StaleProposalError(APIException):
                     status_code = 409
@@ -1005,15 +1030,7 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
                     'message': f"Proposal was modified (expected version {expected_version}, current {instance.version}).",
                     'current_version': instance.version,
                 })
-
-        new_history = list(instance.history)
-        new_history.append({
-            'action': 'UPDATED_SLOTS',
-            'actor': user.full_name,
-            'timestamp': timezone.now().isoformat(),
-            'summary': f"Updated proposed timetable slots (v{instance.version + 1})."
-        })
-        serializer.save(version=instance.version + 1, history=new_history)
+            serializer.save(version=expected_version + 1, history=new_history)
 
     def perform_destroy(self, instance):
         from apps.common.policy import can

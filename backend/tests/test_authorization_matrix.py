@@ -162,3 +162,64 @@ def test_master_data_cross_department_write_blocked_and_cache_private():
 
     resp_post = c_civ.post("/api/v1/academics/programs/", {"department": dept_cs.id, "name": "Foreign Prog", "code": "FP"}, format="json")
     assert resp_post.status_code == 403
+
+
+@pytest.mark.django_db
+def test_sec_v08_user_delete_deactivates_without_breaking_audit():
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    admin = User.objects.create_user(email="admin.del@gcoek.edu", full_name="Admin Del", role="ADMIN", institution=inst)
+    target = User.objects.create_user(email="target.del@gcoek.edu", full_name="Target Del", role="FACULTY", institution=inst)
+    AuditEntry.objects.create(institution=inst, actor=target, action_type="CREATE", entity_name="Test", entity_id="1", reason="Historical log")
+
+    c_admin = _client_for(admin)
+    resp = c_admin.delete(f"/api/v1/auth/users/{target.id}/")
+    assert resp.status_code in (200, 204)
+    target.refresh_from_db()
+    assert target.is_active is False
+    assert AuditEntry.objects.filter(actor=target).exists()
+
+
+@pytest.mark.django_db
+def test_r1_10_generated_url_matrix_blocks_anonymous_access():
+    import re
+    from django.urls import URLPattern, URLResolver, get_resolver
+
+    PUBLIC_PREFIXES = (
+        "/api/v1/health/",
+        "/api/v1/auth/otp/",
+        "/api/v1/auth/login/",
+        "/api/v1/auth/mfa/",
+        "/api/v1/institutions/public/",
+        "/api/v1/schema/",
+        "/api/v1/docs/",
+        "/api/v1/redoc/",
+    )
+
+    def _collect(patterns, prefix="/"):
+        urls = []
+        for p in patterns:
+            raw = str(p.pattern).lstrip("^").rstrip("$")
+            full = prefix + raw
+            if isinstance(p, URLResolver):
+                urls.extend(_collect(p.url_patterns, full))
+            elif isinstance(p, URLPattern):
+                urls.append(full)
+        return urls
+
+    all_api_urls = [u for u in _collect(get_resolver().url_patterns) if u.startswith("/api/v1/")]
+    anon = APIClient()
+    checked = 0
+    for pattern in all_api_urls:
+        # Skip regex-only format suffixes and public endpoints
+        if "(?P<format>" in pattern or "<drf_format_suffix" in pattern:
+            continue
+        if any(pattern.startswith(pub) for pub in PUBLIC_PREFIXES):
+            continue
+        # Substitute path converters with 1
+        concrete = re.sub(r"<[^>]+>", "1", pattern)
+        if "(" in concrete or "[" in concrete:
+            continue
+        resp = anon.get(concrete)
+        assert resp.status_code in (401, 403, 405), f"Anonymous GET {concrete} returned {resp.status_code}"
+        checked += 1
+    assert checked >= 50

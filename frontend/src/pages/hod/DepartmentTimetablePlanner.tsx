@@ -307,6 +307,7 @@ export default function DepartmentTimetablePlanner() {
     try {
       const res = await timetableApi.updateProposal(activeProposal.id, {
         proposed_slots: updatedSlots,
+        version: activeProposal.version,
       });
 
       if (res.ok && res.data) {
@@ -328,6 +329,7 @@ export default function DepartmentTimetablePlanner() {
     try {
       const res = await timetableApi.updateProposal(activeProposal.id, {
         proposed_slots: updatedSlots,
+        version: activeProposal.version,
       });
       if (res.ok && res.data) {
         setActiveProposal(res.data);

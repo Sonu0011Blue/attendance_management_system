@@ -216,8 +216,8 @@ def can(user: Any, action: str, obj: Any = None, *, extra: Optional[dict] = None
         if role == "HOD":
             return same_department(scope, obj)
         if role == "PRINCIPAL":
-            # Principal can review only if escalated (or institution-scoped)
-            return getattr(obj, "status", None) == "ESCALATED"
+            # Principal can review institution-scoped pending or escalated corrections
+            return getattr(obj, "status", None) in ("PENDING", "INFO_REQUESTED", "ESCALATED")
         return False
 
     if action == "download_evidence":
@@ -231,9 +231,9 @@ def can(user: Any, action: str, obj: Any = None, *, extra: Optional[dict] = None
             req_by = getattr(obj, "requested_by_id", None)
             if req_by is None and hasattr(obj, "correction_request"):
                 req_by = getattr(obj.correction_request, "requested_by_id", None)
-            rec = getattr(obj, "record", None)
+            rec = getattr(obj, "attendance_record", None) or getattr(obj, "record", None)
             if rec is None and hasattr(obj, "correction_request"):
-                rec = getattr(obj.correction_request, "record", None)
+                rec = getattr(obj.correction_request, "attendance_record", None) or getattr(obj.correction_request, "record", None)
             sess_fac = getattr(getattr(rec, "session", None), "faculty_id", None)
             return scope.user_id in (req_by, sess_fac)
         return False
@@ -278,7 +278,10 @@ def can(user: Any, action: str, obj: Any = None, *, extra: Optional[dict] = None
         if role == "FACULTY":
             if obj is None:
                 return False
-            return obj.slots.filter(faculty_id=scope.user_id).exists()
+            return any(
+                isinstance(s, dict) and s.get("faculty_id") == scope.user_id
+                for s in (getattr(obj, "proposed_slots", None) or [])
+            )
         return False
 
     if action in ("create_proposal", "edit_proposal", "delete_proposal"):
@@ -329,9 +332,19 @@ def can(user: Any, action: str, obj: Any = None, *, extra: Optional[dict] = None
         if role == "HOD":
             return same_department(scope, obj)
         if role == "INSTITUTE_OFFICE":
-            return getattr(obj, "assigned_to_id", None) == scope.user_id or getattr(obj, "created_by_id", None) == scope.user_id
+            return scope.user_id in (
+                getattr(obj, "current_owner_id", None),
+                getattr(obj, "initiator_id", None),
+                getattr(obj, "assigned_to_id", None),
+                getattr(obj, "created_by_id", None),
+            )
         if role == "FACULTY":
-            if getattr(obj, "created_by_id", None) == scope.user_id or getattr(obj, "assigned_to_id", None) == scope.user_id:
+            if scope.user_id in (
+                getattr(obj, "current_owner_id", None),
+                getattr(obj, "initiator_id", None),
+                getattr(obj, "assigned_to_id", None),
+                getattr(obj, "created_by_id", None),
+            ):
                 return True
             student = getattr(obj, "student", None)
             div_id = getattr(student, "division_id", None) if student else None
