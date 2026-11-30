@@ -11,7 +11,12 @@ from .serializers import (
     SubmitAttendanceSerializer, AttendanceRecordDetailSerializer,
     AttendanceCalculationSerializer
 )
-from .services import record_roster_attendance, calculate_student_attendance, initialize_session_attendance
+from .services import (
+    record_roster_attendance,
+    calculate_student_attendance,
+    initialize_session_attendance,
+    SessionFinalizedError,
+)
 
 class SessionRosterView(APIView):
     """
@@ -140,6 +145,8 @@ class InitializeSessionAttendanceView(APIView):
             mode = request.data.get('mode', None) if isinstance(request.data, dict) else None
             res = initialize_session_attendance(session=session, user=request.user, mode=mode)
             return Response({'success': True, 'data': res}, status=status.HTTP_200_OK)
+        except SessionFinalizedError as e:
+            return Response({'success': False, 'error': {'code': 'USE_CORRECTION_WORKFLOW', 'message': str(e)}}, status=status.HTTP_409_CONFLICT)
         except ValueError as e:
             return Response({'success': False, 'error': {'code': 'INITIALIZATION_FAILED', 'message': str(e)}}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -193,6 +200,11 @@ class SubmitSessionAttendanceView(APIView):
                     }
                 }, status=status.HTTP_400_BAD_REQUEST)
             return Response(res, status=status.HTTP_200_OK)
+        except SessionFinalizedError as sfe:
+            return Response({
+                'success': False,
+                'error': {'code': 'USE_CORRECTION_WORKFLOW', 'message': str(sfe)}
+            }, status=status.HTTP_409_CONFLICT)
         except ValueError as ve:
             return Response({
                 'success': False,

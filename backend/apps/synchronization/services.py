@@ -6,7 +6,7 @@ from django.db import transaction, IntegrityError
 from django.utils import timezone
 from apps.timetable.models import LectureSession, LectureTopic
 from apps.attendance.models import AttendanceSessionState
-from apps.attendance.services import record_roster_attendance
+from apps.attendance.services import record_roster_attendance, SessionFinalizedError
 from apps.audit.services import log_audit_entry
 from apps.common.policy import can
 from .models import SyncIdempotencyLog
@@ -135,13 +135,16 @@ def process_offline_sync(
                 )
 
             # Ingest marks
-            res = record_roster_attendance(
-                session=session,
-                records_data=records,
-                user=user,
-                mode=mode,
-                finalize=finalize
-            )
+            try:
+                res = record_roster_attendance(
+                    session=session,
+                    records_data=records,
+                    user=user,
+                    mode=mode,
+                    finalize=finalize
+                )
+            except SessionFinalizedError as sfe:
+                raise SyncConflictError(str(sfe), details={'code': 'USE_CORRECTION_WORKFLOW'})
 
             response_data = {
                 'success': res.get('success', False),

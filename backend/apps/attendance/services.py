@@ -10,6 +10,11 @@ from apps.timetable.models import LectureSession
 from apps.students.models import Student
 from .models import AttendanceSessionState, AttendanceRecord
 
+class SessionFinalizedError(ValueError):
+    """Raised when any role attempts direct write/init/sync on a FINALIZED session."""
+    pass
+
+
 def get_student_cache_version(student_id: int) -> Optional[int]:
     try:
         return cache.get(f"ams:stu_ver:{student_id}") or 1
@@ -74,11 +79,6 @@ def record_roster_attendance(
     if session.is_cancelled:
         raise ValueError("Cannot record attendance for a cancelled lecture session.")
 
-    state, _ = AttendanceSessionState.objects.get_or_create(session=session)
-
-    if state.status == 'FINALIZED' and user.role == 'FACULTY':
-        raise ValueError("Session is already finalized. Further edits require formal correction requests.")
-
     # All active enrolled students in division (scoped to batch for practical/lab sessions)
     students_qs = Student.objects.filter(division=session.division, status='ACTIVE')
     if getattr(session, 'batch', None) and session.batch.strip():
@@ -87,7 +87,20 @@ def record_roster_attendance(
     active_student_ids = {s.id for s in active_students}
 
     with transaction.atomic():
+        state, _ = AttendanceSessionState.objects.get_or_create(session=session)
+        state = AttendanceSessionState.objects.select_for_update().get(pk=state.pk)
+
+        if state.status == 'FINALIZED':
+            raise SessionFinalizedError("Session is already finalized. Further edits require formal correction requests.")
+
+        prev_state_status = state.status
         state.mode = mode
+
+        existing_map = {
+            r.student_id: r.status
+            for r in AttendanceRecord.objects.filter(session=session)
+        }
+        changed_records = []
 
         # Record / upsert attendance marks
         marked_student_ids = set()
@@ -107,9 +120,18 @@ def record_roster_attendance(
                     f"Cross-division or un-enrolled attendance marking is strictly rejected."
                 )
 
-            status_val = item['status'].upper()
-            if status_val not in ['PRESENT', 'ABSENT']:
-                status_val = 'PRESENT'
+            raw_status = item.get('status')
+            status_val = str(raw_status).strip().upper() if raw_status is not None else ''
+            if status_val not in ('PRESENT', 'ABSENT'):
+                raise ValueError(f"Invalid attendance status '{raw_status}' for student {s_id}. Must be PRESENT or ABSENT.")
+
+            prev_status = existing_map.get(s_id)
+            if prev_status != status_val:
+                changed_records.append({
+                    'student_id': s_id,
+                    'old_status': prev_status,
+                    'new_status': status_val,
+                })
 
             AttendanceRecord.objects.update_or_create(
                 session=session,
@@ -147,15 +169,15 @@ def record_roster_attendance(
                 session.status = 'CONDUCTED'
                 session.save(update_fields=['status', 'updated_at'])
 
-                # Log immutable audit entry for primary attendance finalization (NEW-03)
+                # Log immutable audit entry for primary attendance finalization (NEW-03 / R2.3)
                 from apps.audit.services import log_audit_entry
                 log_audit_entry(
                     actor=user,
                     action_type='SESSION_FINALIZATION',
                     entity_name='AttendanceSessionState',
                     entity_id=session.id,
-                    old_values={'status': 'DRAFT'},
-                    new_values={'status': 'FINALIZED', 'total_marked': total_recorded, 'mode': mode},
+                    old_values={'status': prev_state_status},
+                    new_values={'status': 'FINALIZED', 'total_marked': total_recorded, 'mode': mode, 'changed_records': changed_records},
                     reason=f"Primary roster attendance finalized for session {session.id}",
                     client_ip=client_ip
                 )
@@ -175,8 +197,8 @@ def record_roster_attendance(
                 action_type='SESSION_DRAFT_SAVE',
                 entity_name='AttendanceSessionState',
                 entity_id=session.id,
-                old_values={'status': 'DRAFT'},
-                new_values={'status': 'DRAFT', 'total_marked': total_recorded, 'mode': mode},
+                old_values={'status': prev_state_status},
+                new_values={'status': 'DRAFT', 'total_marked': total_recorded, 'mode': mode, 'changed_records': changed_records},
                 reason=f"Primary roster attendance saved as draft for session {session.id}",
                 client_ip=client_ip
             )
@@ -216,9 +238,11 @@ def initialize_session_attendance(
     if session.is_cancelled:
         raise ValueError("Cannot initialize attendance for a cancelled lecture session.")
 
-    state, _ = AttendanceSessionState.objects.get_or_create(session=session)
-    if state.status == 'FINALIZED' and getattr(user, 'role', '') == 'FACULTY':
-        raise ValueError("Session is already finalized. Cannot reinitialize finalized attendance.")
+    with transaction.atomic():
+        state, _ = AttendanceSessionState.objects.get_or_create(session=session)
+        state = AttendanceSessionState.objects.select_for_update().get(pk=state.pk)
+        if state.status == 'FINALIZED':
+            raise SessionFinalizedError("Session is already finalized. Cannot reinitialize finalized attendance.")
 
     students_qs = Student.objects.filter(division=session.division, status='ACTIVE')
     if getattr(session, 'batch', None) and session.batch.strip():

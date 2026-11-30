@@ -53,6 +53,13 @@ class CorrectionRequest(TimeStampedModel):
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['attendance_record'],
+                condition=models.Q(status__in=['PENDING', 'INFO_REQUESTED']),
+                name='unique_open_correction_per_record',
+            )
+        ]
 
     def __str__(self):
         return f"Correction #{self.id} for Record #{self.attendance_record_id} ({self.original_status} -> {self.new_status}) [{self.status}]"

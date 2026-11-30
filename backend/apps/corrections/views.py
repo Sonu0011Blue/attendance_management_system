@@ -90,6 +90,11 @@ class SubmitCorrectionView(APIView):
                 'message': 'Correction processed.' if req.status == 'AUTO_APPLIED' else 'Correction submitted for HOD review.',
                 'correction': CorrectionRequestSerializer(req, context={'request': request}).data
             }, status=status.HTTP_200_OK)
+        except PermissionError as pe:
+            return Response({
+                'success': False,
+                'error': {'code': 'PERMISSION_DENIED', 'message': str(pe)}
+            }, status=status.HTTP_403_FORBIDDEN)
         except ValueError as ve:
             return Response({
                 'success': False,
@@ -147,22 +152,17 @@ class ReviewCorrectionView(APIView):
                 'error': {'code': 'NOT_FOUND', 'message': 'Correction request not found.'}
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Departmental isolation for HODs (RULE-AUTH-002)
-        if request.user.role == 'HOD' and request.user.department_id:
-            session = correction.attendance_record.session
-            session_dept_id = getattr(
-                getattr(getattr(session.division, 'semester', None), 'program', None),
-                'department_id',
-                None
-            )
-            if session_dept_id and session_dept_id != request.user.department_id:
-                return Response({
-                    'success': False,
-                    'error': {
-                        'code': 'PERMISSION_DENIED',
-                        'message': 'You cannot review correction requests for divisions outside your department.'
-                    }
-                }, status=status.HTTP_403_FORBIDDEN)
+        from apps.common.policy import can
+        from .services import StaleCorrectionError
+
+        if not can(request.user, 'review_correction', correction):
+            return Response({
+                'success': False,
+                'error': {
+                    'code': 'PERMISSION_DENIED',
+                    'message': 'You are not authorized to review this correction request.'
+                }
+            }, status=status.HTTP_403_FORBIDDEN)
 
         serializer = ReviewCorrectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -184,6 +184,16 @@ class ReviewCorrectionView(APIView):
                 'message': f"Correction request {updated.status.lower().replace('_', ' ')}.",
                 'correction': CorrectionRequestSerializer(updated, context={'request': request}).data
             })
+        except StaleCorrectionError as sce:
+            return Response({
+                'success': False,
+                'error': {'code': 'STALE_CORRECTION', 'message': str(sce)}
+            }, status=status.HTTP_409_CONFLICT)
+        except PermissionError as pe:
+            return Response({
+                'success': False,
+                'error': {'code': 'PERMISSION_DENIED', 'message': str(pe)}
+            }, status=status.HTTP_403_FORBIDDEN)
         except ValueError as ve:
             return Response({
                 'success': False,
@@ -249,6 +259,11 @@ class RespondCorrectionView(APIView):
                 'message': 'Information and supplementary evidence submitted for HOD review.',
                 'correction': CorrectionRequestSerializer(updated, context={'request': request}).data
             })
+        except PermissionError as pe:
+            return Response({
+                'success': False,
+                'error': {'code': 'PERMISSION_DENIED', 'message': str(pe)}
+            }, status=status.HTTP_403_FORBIDDEN)
         except ValueError as ve:
             return Response({
                 'success': False,
@@ -316,6 +331,11 @@ class CorrectionAttachmentUploadView(APIView):
                 'success': True,
                 'attachments': CorrectionAttachmentSerializer(attachments, many=True, context={'request': request}).data
             })
+        except PermissionError as pe:
+            return Response({
+                'success': False,
+                'error': {'code': 'PERMISSION_DENIED', 'message': str(pe)}
+            }, status=status.HTTP_403_FORBIDDEN)
         except ValueError as ve:
             return Response({
                 'success': False,

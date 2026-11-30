@@ -136,6 +136,11 @@ def calculate_working_hours_elapsed(start_dt, end_dt) -> float:
     return round(working_seconds / 3600.0, 2)
 
 
+class StaleCorrectionError(Exception):
+    """Raised when an attendance record changed since the correction was requested."""
+    pass
+
+
 def submit_correction_request(
     record: AttendanceRecord,
     new_status: str,
@@ -145,11 +150,17 @@ def submit_correction_request(
     descriptions=None
 ) -> CorrectionRequest:
     """
-    Implements the Hybrid Correction Model with optional supporting evidence:
-    1. Faculty may directly correct attendance within 24 hours of creation (AUTO_APPLIED).
-    2. Older or restricted corrections create a formal PENDING request requiring HOD approval.
-    Supporting evidence files are validated and permanently linked to the correction request.
+    Implements the Hybrid Correction Model with optional supporting evidence (R2.5):
+    1. Object-level authorization via apps.common.policy.can('submit_correction', record).
+    2. Faculty may directly correct attendance within 24 hours of creation (AUTO_APPLIED).
+    3. Older corrections create a formal PENDING request requiring HOD approval.
+    4. Same-department HOD direct corrections are recorded explicitly as HOD_DIRECT.
     """
+    from apps.common.policy import can
+
+    if not can(user, 'submit_correction', record):
+        raise PermissionError("You are not authorized to submit a correction for this attendance record.")
+
     if not reason.strip():
         raise ValueError("A justification reason is mandatory for attendance corrections.")
 
@@ -164,10 +175,18 @@ def submit_correction_request(
     elapsed_working_hours = calculate_working_hours_elapsed(record.created_at, timezone.now())
     is_within_window = elapsed_working_hours <= window_hours
     is_author = (user == record.marked_by or user == record.session.faculty)
+    is_hod_direct = (user.role == 'HOD' and not (is_within_window and is_author))
 
     with transaction.atomic():
-        if (is_within_window and is_author) or user.role in ['HOD', 'ADMIN'] or user.is_superuser:
-            # Auto-applied under 24-hour faculty grace window or direct HOD action
+        record = AttendanceRecord.objects.select_for_update().get(pk=record.pk)
+
+        if CorrectionRequest.objects.filter(
+            attendance_record=record, status__in=['PENDING', 'INFO_REQUESTED']
+        ).exists():
+            raise ValueError("An open correction request already exists for this attendance record.")
+
+        if (is_within_window and is_author) or is_hod_direct:
+            # Auto-applied under 24-hour faculty grace window or explicit HOD direct correction
             orig_status = record.status
             record.status = new_status
             record.save(update_fields=['status', 'updated_at'])
@@ -182,7 +201,11 @@ def submit_correction_request(
                 status='AUTO_APPLIED',
                 reviewed_by=user,
                 reviewed_at=timezone.now(),
-                review_remarks="Auto-applied under 24-hour faculty correction grace policy."
+                review_remarks=(
+                    f"HOD_DIRECT: {reason.strip()}"
+                    if is_hod_direct
+                    else "Auto-applied under 24-hour faculty correction grace policy."
+                ),
             )
 
             # Persist evidence attachments if provided
@@ -192,7 +215,7 @@ def submit_correction_request(
             # Record in immutable audit log
             log_audit_entry(
                 actor=user,
-                action_type='CORRECT',
+                action_type='HOD_DIRECT_CORRECTION' if is_hod_direct else 'CORRECT',
                 entity_name='AttendanceRecord',
                 entity_id=record.id,
                 old_values={'status': orig_status},
@@ -234,12 +257,13 @@ def review_correction_request(
     action=None
 ) -> CorrectionRequest:
     """
-    HOD/Admin review of a pending attendance correction request.
-    Supports APPROVE, REJECT, and REQUEST_INFO (asking faculty for additional documentation).
-    Backward-compatible with `approved=True/False` keyword or positional arguments.
+    HOD/Admin review of a pending attendance correction request (R2.6).
+    Uses row-level locking (select_for_update) and stale-record detection.
     """
-    if correction.status not in ['PENDING', 'INFO_REQUESTED']:
-        raise ValueError(f"Correction request is already {correction.status}.")
+    from apps.common.policy import can
+
+    if reviewer is not None and not can(reviewer, 'review_correction', correction):
+        raise PermissionError("You are not authorized to review this correction request.")
 
     # Resolve action from action or approved argument
     if action is None:
@@ -257,13 +281,29 @@ def review_correction_request(
         raise ValueError(f"Invalid review action '{action}'. Must be APPROVE, REJECT, or REQUEST_INFO.")
 
     with transaction.atomic():
+        correction = CorrectionRequest.objects.select_for_update().get(pk=correction.pk)
+        record = AttendanceRecord.objects.select_for_update().get(pk=correction.attendance_record_id)
+
+        # Idempotent double-submit of the same APPROVE/REJECT by the same reviewer
+        if action == 'APPROVE' and correction.status == 'APPROVED' and correction.reviewed_by_id == getattr(reviewer, 'id', None):
+            return correction
+        if action == 'REJECT' and correction.status == 'REJECTED' and correction.reviewed_by_id == getattr(reviewer, 'id', None):
+            return correction
+
+        if correction.status not in ['PENDING', 'INFO_REQUESTED']:
+            raise ValueError(f"Correction request is already {correction.status}.")
+
         if action == 'APPROVE':
+            if record.status != correction.original_status:
+                raise StaleCorrectionError(
+                    f"Stale correction: record status changed from {correction.original_status} to {record.status}."
+                )
+
             correction.status = 'APPROVED'
             correction.reviewed_by = reviewer
             correction.reviewed_at = timezone.now()
             correction.review_remarks = remarks.strip()
 
-            record = correction.attendance_record
             orig_status = record.status
             record.status = correction.new_status
             record.save(update_fields=['status', 'updated_at'])
