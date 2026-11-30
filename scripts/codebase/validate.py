@@ -33,8 +33,9 @@ PROTECTED_DB_SIZE = 688128
 
 def check_protected_database() -> Tuple[bool, str]:
     db_path = REPO_ROOT / "backend" / "db.sqlite3"
-    if not db_path.exists():
-        if os.getenv("CI", "").lower() in ("true", "1", "yes"):
+    is_ci = os.getenv("CI", "").lower() in ("true", "1", "yes")
+    if not db_path.exists() or (is_ci and db_path.stat().st_size == 0):
+        if is_ci:
             return True, "Skipped in CI: protected database 'backend/db.sqlite3' is a git-ignored local baseline."
         return False, "Protected database file 'backend/db.sqlite3' does not exist."
 

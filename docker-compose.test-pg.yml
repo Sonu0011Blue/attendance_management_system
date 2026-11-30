@@ -1,0 +1,17 @@
+services:
+  postgres-test:
+    image: postgres:15-alpine
+    container_name: ams-test-pg
+    environment:
+      POSTGRES_DB: ${PG_TEST_DB:-ams_test_pg}
+      POSTGRES_USER: ${PG_TEST_USER:-ams_test_user}
+      POSTGRES_PASSWORD: ${PG_TEST_PASSWORD:-ams_test_pg_secret}
+    ports:
+      - "${PG_TEST_PORT:-5433}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_TEST_USER:-ams_test_user} -d ${PG_TEST_DB:-ams_test_pg}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

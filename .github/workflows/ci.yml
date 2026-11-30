@@ -71,14 +71,15 @@ jobs:
           exit 1
         fi
 
-    - name: Run Timetable Concurrency & PostgreSQL Advisory Lock Suite
+    - name: Run Full Backend Suite on PostgreSQL 15
       env:
         DEBUG: "True"
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
         DATABASE_URL: "postgres://ams_user:ams_ci_password@localhost:5432/ams_ci_test"
       run: |
         cd backend
-        python -m pytest tests/test_timetable.py -v
+        python manage.py migrate --noinput
+        python -m pytest tests/ -q --ignore=tests/test_browser_acceptance.py --ignore=tests/test_live_browser_integration.py --ignore=tests/test_playwright_e2e_verification.py
 
   frontend-build:
     name: Frontend Typecheck, Unit Tests & Production Build

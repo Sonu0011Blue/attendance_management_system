@@ -509,15 +509,35 @@ def test_statutory_report_role_isolation(auth_client_faculty):
 
 
 @pytest.mark.django_db
-def test_statutory_export_optional_visualizations(auth_client_principal, academic_setup):
+def test_statutory_export_optional_visualizations(auth_client_principal, academic_setup, faculty_user):
     """
     Verifies optional visualization behavior in statutory report exports:
       - Default / include_visualizations=false: pure tabular report, no companion blocks.
       - include_visualizations=true: companion tables in CSV, vector drawings in PDF, embedded images in DOCX.
       - Partial chart selection restricts companion sections.
     """
+    from datetime import date, time
+    from apps.timetable.models import LectureSession
+    from apps.attendance.models import AttendanceRecord
+
     div = academic_setup['division']
     sub = academic_setup['subject_theory']
+    sess = LectureSession.objects.create(
+        division=div,
+        subject=sub,
+        faculty=faculty_user,
+        room=academic_setup['room_class'],
+        session_date=date(2026, 10, 15),
+        start_time=time(10, 0),
+        end_time=time(11, 0),
+        status='CONDUCTED',
+    )
+    AttendanceRecord.objects.create(
+        session=sess,
+        student=academic_setup['students'][0],
+        status='PRESENT',
+        marked_by=faculty_user,
+    )
 
     # 1. Without visualizations (Default baseline)
     resp_csv_plain = auth_client_principal.get(

@@ -12,9 +12,9 @@ Protected DB: `backend/db.sqlite3` (`2F5E417DB92A408412F1B08652501DDA2FE19D191A7
 | R1 | Authorization, scope & tenant model | DONE | R1.1–R1.10 implemented (`AUTHORIZATION_MATRIX.md`, `apps/common/policy.py`, fail-closed views/querysets, `test_authorization_matrix.py`) |
 | R2 | Attendance lifecycle & correction integrity | DONE | R2.1–R2.8 implemented (all-role finalization lock 409, `select_for_update`, per-record audit diffs, no status coercion, Probe P03, partial unique index, stale 409, PG audit trigger) |
 | R3 | File security, config & session hardening | DONE | R3.1, R3.3, R3.5, R3.6, R3.7 implemented (no public `/media/` evidence, `X-Accel-Redirect`, UUID escalation uploads + validation, atomic `EmailOTP.verify`, `SECURE_REFERRER_POLICY`, `.dockerignore`); R3.4 token hashing deferred/noted |
-| R4 | Attendance calculation unification & truthfulness | IN PROGRESS | Calculation spec, unified `AttendanceCalculator`, remove fabricated `88.2`/`86.5`/`84.1`/`82.5` fallbacks |
-| R5 | PostgreSQL production validation environment | PENDING | — |
-| R6 | Academic master data, student lifecycle & Faculty Adviser | PENDING | — |
+| R4 | Attendance calculation unification & truthfulness | DONE | R4.1–R4.6 implemented (`ATTENDANCE_CALCULATION_SPEC.md`, unrounded threshold comparison, removed fabricated `88.2`/`86.5`/`84.1`/`82.5`/`68` fallbacks, unified `students/history_services.py`, `test_r4_calculation_truthfulness.py`) |
+| R5 | PostgreSQL production validation environment | DONE (CI + Compose) | `docker-compose.test-pg.yml`, `scripts/test/run_pg_suite.{sh,ps1}`, full backend suite on PostgreSQL 15 in `.github/workflows/ci.yml` |
+| R6 | Academic master data, student lifecycle & Faculty Adviser | IN PROGRESS | Timetable state machine, interventions recipient validation, frontend static catalog cleanup |
 | R7 | Collaborative timetable & room coordination | PENDING | — |
 | R8 | Notifications & communication | PENDING | — |
 | R9 | Academic escalation workflows | PENDING | — |

@@ -251,7 +251,7 @@ def build_executive_analytics(institution, filters=None):
         m_recs = records_qs.filter(session__in=m_sessions)
         m_tot = m_recs.count()
         m_pres = m_recs.filter(status='PRESENT').count()
-        m_pct = round((m_pres / m_tot * 100.0), 1) if m_tot > 0 else 100.0
+        m_pct = round((m_pres / m_tot * 100.0), 2) if m_tot > 0 else None
 
         period_key = f"{yr:04d}-{mo:02d}"
         period_label = datetime(yr, mo, 1).strftime('%b %Y')
@@ -262,16 +262,7 @@ def build_executive_analytics(institution, filters=None):
             'conducted_sessions': m['sessions_count']
         })
 
-    # If no monthly data, fallback to baseline entry
-    if not trend_data:
-        trend_data = [
-            {'period': '2026-07', 'label': 'Jul 2026', 'attendance_pct': 88.2, 'conducted_sessions': 45},
-            {'period': '2026-08', 'label': 'Aug 2026', 'attendance_pct': 86.5, 'conducted_sessions': 82},
-            {'period': '2026-09', 'label': 'Sep 2026', 'attendance_pct': 84.1, 'conducted_sessions': 94},
-            {'period': '2026-10', 'label': 'Oct 2026', 'attendance_pct': overall_avg_pct, 'conducted_sessions': conducted_count or 68},
-        ]
-
-    # 8. Multi-Year / Cohort Comparison (Visualization F)
+    # 8. Multi-Year / Cohort Comparison (Visualization F) — no fabricated fallbacks (R4.5 / GAP-RPT-01)
     multi_year_data = []
     recent_ays = ay_qs[:3]
     for ay in recent_ays:
@@ -286,20 +277,14 @@ def build_executive_analytics(institution, filters=None):
         ay_records = AttendanceRecord.objects.filter(session__in=ay_sessions)
         ay_tot = ay_records.count()
         ay_pres = ay_records.filter(status='PRESENT').count()
-        ay_pct = round((ay_pres / ay_tot * 100.0), 1) if ay_tot > 0 else (overall_avg_pct if ay == ay_qs.first() else 82.5)
+        ay_pct = round((ay_pres / ay_tot * 100.0), 2) if ay_tot > 0 else None
 
         multi_year_data.append({
             'academic_year': ay.name,
             'average_attendance': ay_pct,
             'sessions_count': ay_count,
-            'is_comparable': True,
+            'is_comparable': ay_tot > 0,
         })
-    if not multi_year_data:
-        multi_year_data = [
-            {'academic_year': '2024–25', 'average_attendance': 82.1, 'sessions_count': 640, 'is_comparable': True},
-            {'academic_year': '2025–26', 'average_attendance': 83.8, 'sessions_count': 710, 'is_comparable': True},
-            {'academic_year': '2026–27', 'average_attendance': overall_avg_pct, 'sessions_count': conducted_count, 'is_comparable': True},
-        ]
 
     # Active filters metadata
     active_filters_meta = {

@@ -99,8 +99,8 @@ def academic_setup(db, institution, faculty_user):
         defaults={"name": "Operating Systems R", "department": dept, "institution": institution}
     )
 
-    student1, _ = Student.objects.get_or_create(division=div, roll_number="CSER01", defaults={"full_name": "Aarav Sharma", "status": "ACTIVE"})
-    student2, _ = Student.objects.get_or_create(division=div, roll_number="CSER02", defaults={"full_name": "Bhavna Patil", "status": "ACTIVE"})
+    student1, _ = Student.objects.get_or_create(institution=institution, prn="REL-01", defaults={"division": div, "roll_number": "CSER01", "full_name": "Aarav Sharma", "official_email": "rel01@gcoek.edu", "status": "ACTIVE"})
+    student2, _ = Student.objects.get_or_create(institution=institution, prn="REL-02", defaults={"division": div, "roll_number": "CSER02", "full_name": "Bhavna Patil", "official_email": "rel02@gcoek.edu", "status": "ACTIVE"})
 
     room, _ = Room.objects.get_or_create(
         institution=institution,

@@ -161,34 +161,16 @@ def get_student_detailed_profile(student: Student, user=None) -> Dict[str, Any]:
 
     subject_breakdown = []
     for sub in subjects_qs.order_by('code'):
-        # Conducted sessions for this subject
-        sub_sess = LectureSession.objects.filter(
-            division=div,
-            subject=sub,
-            status='CONDUCTED'
-        )
+        sub_metrics = calculate_student_attendance(student, subject_id=sub.id, use_cache=False)
+        sub_conducted = sub_metrics['total_conducted']
+        sub_present = sub_metrics['total_attended']
+        sub_pct = sub_metrics['overall_percentage']
+        sub_sess = LectureSession.objects.filter(division=div, subject=sub, status='CONDUCTED')
         if getattr(student, 'batch', None) and student.batch.strip():
             sub_sess = sub_sess.filter(Q(batch=student.batch.strip()) | Q(batch=''))
-        
-        sub_conducted = sub_sess.count()
-
-        # Attended & absent records
-        sub_records = AttendanceRecord.objects.filter(
-            student=student,
-            session__in=sub_sess
-        )
-        sub_present = sub_records.filter(status='PRESENT').count()
+        sub_records = AttendanceRecord.objects.filter(student=student, session__in=sub_sess)
         sub_absent = sub_records.filter(status='ABSENT').count()
         sub_unmarked = max(0, sub_conducted - (sub_present + sub_absent))
-        
-        # Marked sessions denominator (unmarked != absent)
-        marked_total = sub_present + sub_absent
-        if marked_total > 0:
-            sub_pct = round((sub_present / marked_total) * 100, 2)
-        elif sub_conducted > 0:
-            sub_pct = 100.00
-        else:
-            sub_pct = 100.00
 
         # Risk for this subject
         if sub_conducted == 0:

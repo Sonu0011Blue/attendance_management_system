@@ -365,8 +365,8 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
             if cached is not None:
                 res = dict(cached)
                 tot_conducted = res.get('total_conducted', 0)
-                overall_pct = res.get('overall_percentage', 100.00)
-                res['is_deficient'] = (overall_pct < effective_threshold) if tot_conducted > 0 else False
+                unrounded_pct = res.get('unrounded_overall', res.get('overall_percentage', 100.00))
+                res['is_deficient'] = (unrounded_pct < effective_threshold) if tot_conducted > 0 else False
                 res['statutory_threshold'] = effective_threshold
                 return res
         except Exception:
@@ -445,8 +445,9 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
 
     theory_percentage = round((theory_attended / theory_conducted) * 100, 2) if theory_conducted > 0 else 100.00
     lab_percentage = round((lab_attended / lab_conducted) * 100, 2) if lab_conducted > 0 else 100.00
-    overall_percentage = round((attended_count / total_conducted) * 100, 2) if total_conducted > 0 else 100.00
-    is_deficient = (overall_percentage < effective_threshold) if total_conducted > 0 else False
+    unrounded_overall = (attended_count / total_conducted) * 100.0 if total_conducted > 0 else 100.00
+    overall_percentage = round(unrounded_overall, 2) if total_conducted > 0 else 100.00
+    is_deficient = (unrounded_overall < effective_threshold) if total_conducted > 0 else False
 
     result = {
         'student_id': student.id,
