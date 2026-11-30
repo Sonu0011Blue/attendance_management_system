@@ -72,6 +72,12 @@ class DepartmentViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
             raise PermissionDenied("You are not authorized to create academic years.")
         serializer.save(institution=inst)
 
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify academic years.")
+        serializer.save(institution=instance.institution or get_current_institution(self.request))
+
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsAdminRole()]
@@ -113,6 +119,12 @@ class AcademicYearViewSet(BaseAcademicViewSet):
         if not can(self.request.user, 'write_master_data', inst):
             raise PermissionDenied("You are not authorized to create academic years.")
         serializer.save(institution=inst)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify academic years.")
+        serializer.save(institution=instance.institution or get_current_institution(self.request))
 
 class SemesterViewSet(BaseAcademicViewSet):
     queryset = Semester.objects.all().select_related('program', 'academic_year')
@@ -168,3 +180,9 @@ class SubjectViewSet(BaseAcademicViewSet):
         if not can(self.request.user, 'write_master_data', inst):
             raise PermissionDenied("You are not authorized to create academic years.")
         serializer.save(institution=inst)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify academic years.")
+        serializer.save(institution=instance.institution or get_current_institution(self.request))

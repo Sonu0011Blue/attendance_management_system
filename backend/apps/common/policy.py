@@ -111,7 +111,7 @@ def resolve_object_institution_id(obj: Any) -> Optional[int]:
     if inst_id is not None:
         return inst_id
     # Traverse common relations
-    for attr in ("department", "session", "attendance_record", "record", "division", "program", "semester", "student", "proposal"):
+    for attr in ("department", "session", "correction_request", "attendance_record", "record", "division", "program", "semester", "student", "proposal"):
         rel = getattr(obj, attr, None)
         if rel is not None and rel is not obj:
             res = resolve_object_institution_id(rel)
@@ -129,7 +129,7 @@ def resolve_object_department_id(obj: Any) -> Optional[int]:
     dept_id = getattr(obj, "department_id", None)
     if dept_id is not None:
         return dept_id
-    for attr in ("division", "subject", "program", "semester", "session", "attendance_record", "record", "student", "proposal", "actor"):
+    for attr in ("division", "subject", "program", "semester", "session", "correction_request", "attendance_record", "record", "student", "proposal", "actor"):
         rel = getattr(obj, attr, None)
         if rel is not None and rel is not obj:
             res = resolve_object_department_id(rel)

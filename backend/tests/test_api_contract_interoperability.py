@@ -80,7 +80,7 @@ class TestApiContractInteroperability:
         response = client.get('/api/v1/academics/departments/')
         assert response.status_code == status.HTTP_200_OK
         cache_control = response.get('Cache-Control', '')
-        assert 'public' in cache_control
+        assert 'private' in cache_control
         assert 'max-age=3600' in cache_control
 
     def test_offline_sync_409_conflict_structured_contract(self, academic_setup, faculty_user):

@@ -305,6 +305,15 @@ class EscalationComment(models.Model):
         return f"Comment by {self.author.full_name} on {self.case.reference_number}"
 
 
+def private_escalation_upload_path(instance, filename):
+    import os
+    import uuid
+    from django.utils import timezone
+    ext = os.path.splitext(filename)[1].lower()
+    now = timezone.now()
+    return f"private/escalation_evidence/{now:%Y}/{now:%m}/{uuid.uuid4().hex}{ext}"
+
+
 class EscalationAttachment(models.Model):
     """
     Supporting Evidence Attachment for Escalation Case.
@@ -319,7 +328,7 @@ class EscalationAttachment(models.Model):
         on_delete=models.CASCADE,
         related_name='uploaded_escalation_attachments'
     )
-    file = models.FileField(upload_to='escalation_evidence/%Y/%m/')
+    file = models.FileField(upload_to=private_escalation_upload_path)
     original_filename = models.CharField(max_length=255)
     file_size = models.IntegerField(default=0)
     mime_type = models.CharField(max_length=128, default='application/octet-stream')

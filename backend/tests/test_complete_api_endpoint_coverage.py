@@ -398,15 +398,17 @@ class TestAttendanceEndpoints:
 # 8. Corrections Endpoints (/api/v1/corrections/)
 # ============================================================================
 class TestCorrectionsEndpoints:
-    def test_correction_request_and_review_lifecycle(self, auth_client_faculty, auth_client_hod, base_test_data):
+    def test_correction_request_and_review_lifecycle(self, auth_client_faculty, auth_client_hod, base_test_data, academic_setup, faculty_user):
+        from apps.attendance.models import AttendanceRecord
         session = base_test_data['session']
-        st = base_test_data['student']
+        st2 = academic_setup['students'][1]
+        AttendanceRecord.objects.get_or_create(session=session, student=st2, defaults={'status': 'PRESENT', 'marked_by': faculty_user})
         corr = base_test_data['correction']
 
-        # 1. Faculty submits correction
+        # 1. Faculty submits correction for st2 (st1 already has open pending `corr`)
         req_res = auth_client_faculty.post('/api/v1/corrections/request/', {
             'session_id': session.id,
-            'student_id': st.id,
+            'student_id': st2.id,
             'new_status': 'ABSENT',
             'reason': 'Verified medical leave certificate'
         }, format='json')

@@ -52,6 +52,14 @@ def check_and_get_division_for_user(user, division_id):
             return None, 'PERMISSION_DENIED'
         return div, None
 
+    try:
+        div = Division.objects.select_related(
+            'semester__program__department__institution',
+            'semester__academic_year'
+        ).get(id=division_id)
+    except Division.DoesNotExist:
+        return None, 'NOT_FOUND'
+
     if not can(user, 'view_report', div):
         return None, 'PERMISSION_DENIED'
     return div, None

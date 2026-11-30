@@ -78,6 +78,11 @@ class DataImportJob(models.Model):
             models.Index(fields=['created_at']),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.uploaded_by_id:
+            self.institution_id = getattr(self.uploaded_by, 'institution_id', None)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"ImportJob #{self.id} [{self.dataset_type}] - {self.status}"
 

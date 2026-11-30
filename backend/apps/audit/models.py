@@ -59,6 +59,8 @@ class AuditEntry(models.Model):
         # Enforce immutability: once created, an audit record cannot be modified
         if self.pk:
             raise PermissionDenied("Audit records are immutable and cannot be updated.")
+        if self.institution_id is None and self.actor_id:
+            self.institution_id = getattr(self.actor, 'institution_id', None)
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):

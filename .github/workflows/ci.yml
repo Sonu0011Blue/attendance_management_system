@@ -48,6 +48,7 @@ jobs:
       env:
         DEBUG: "True"
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
+        DATABASE_URL: "sqlite:///:memory:"
       run: |
         cd backend
         python manage.py check

@@ -63,6 +63,16 @@ class Student(TimeStampedModel):
             ('division', 'roll_number'),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.division_id:
+            sem = getattr(self.division, 'semester', None)
+            prog = getattr(sem, 'program', None) if sem else None
+            dept = getattr(prog, 'department', None) if prog else None
+            inst_id = getattr(dept, 'institution_id', None) or (getattr(getattr(sem, 'academic_year', None), 'institution_id', None) if sem else None)
+            if inst_id:
+                self.institution_id = inst_id
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.classroom_display} ({self.division.name})"
 

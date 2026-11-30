@@ -187,7 +187,7 @@ def test_perf_01_attendance_calculation_caching_and_invalidation(setup_perf_env)
 
 @pytest.mark.django_db
 def test_perf_02_master_data_cache_control_headers(setup_perf_env):
-    """PERF-02: Verifies that academic and room master data endpoints return Cache-Control: public, max-age=3600."""
+    """PERF-02 / GAP-SEC-10: Verifies that academic and room master data endpoints return Cache-Control: private, max-age=3600."""
     admin = setup_perf_env["admin"]
     client = APIClient()
     client.force_authenticate(user=admin)
@@ -196,22 +196,22 @@ def test_perf_02_master_data_cache_control_headers(setup_perf_env):
     res_dept = client.get("/api/v1/academics/departments/")
     assert res_dept.status_code == 200
     assert "Cache-Control" in res_dept.headers
-    assert res_dept.headers["Cache-Control"] == "public, max-age=3600"
+    assert res_dept.headers["Cache-Control"] == "private, max-age=3600"
 
     # Test Program endpoint
     res_prog = client.get("/api/v1/academics/programs/")
     assert res_prog.status_code == 200
-    assert res_prog.headers.get("Cache-Control") == "public, max-age=3600"
+    assert res_prog.headers.get("Cache-Control") == "private, max-age=3600"
 
     # Test Division endpoint
     res_div = client.get("/api/v1/academics/divisions/")
     assert res_div.status_code == 200
-    assert res_div.headers.get("Cache-Control") == "public, max-age=3600"
+    assert res_div.headers.get("Cache-Control") == "private, max-age=3600"
 
     # Test Room endpoint
     res_room = client.get("/api/v1/rooms/rooms/")
     assert res_room.status_code == 200
-    assert res_room.headers.get("Cache-Control") == "public, max-age=3600"
+    assert res_room.headers.get("Cache-Control") == "private, max-age=3600"
 
 
 @pytest.mark.django_db

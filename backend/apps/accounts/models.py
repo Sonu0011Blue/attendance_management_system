@@ -148,30 +148,39 @@ class EmailOTP(models.Model):
         return plain_otp
 
     def verify(self, candidate_otp: str) -> bool:
-        if self.is_used:
-            return False
-        if timezone.now() > self.expires_at:
-            self.is_used = True
-            self.save(update_fields=['is_used'])
-            return False
-        if self.attempts_remaining <= 0:
-            self.is_used = True
-            self.save(update_fields=['is_used'])
-            return False
-
-        salted_val = f"{self.salt}:{candidate_otp}".encode('utf-8')
-        candidate_hash = hashlib.sha256(salted_val).hexdigest()
-
-        if secrets.compare_digest(self.otp_hash, candidate_hash):
-            self.is_used = True
-            self.save(update_fields=['is_used'])
-            return True
-        else:
-            self.attempts_remaining -= 1
-            if self.attempts_remaining == 0:
+        from django.db import transaction
+        with transaction.atomic():
+            locked = EmailOTP.objects.select_for_update().get(pk=self.pk)
+            if locked.is_used:
                 self.is_used = True
-            self.save(update_fields=['attempts_remaining', 'is_used'])
-            return False
+                return False
+            if timezone.now() > locked.expires_at:
+                locked.is_used = True
+                locked.save(update_fields=['is_used'])
+                self.is_used = True
+                return False
+            if locked.attempts_remaining <= 0:
+                locked.is_used = True
+                locked.save(update_fields=['is_used'])
+                self.is_used = True
+                return False
+
+            salted_val = f"{locked.salt}:{candidate_otp}".encode('utf-8')
+            candidate_hash = hashlib.sha256(salted_val).hexdigest()
+
+            if secrets.compare_digest(locked.otp_hash, candidate_hash):
+                locked.is_used = True
+                locked.save(update_fields=['is_used'])
+                self.is_used = True
+                return True
+            else:
+                locked.attempts_remaining -= 1
+                if locked.attempts_remaining == 0:
+                    locked.is_used = True
+                locked.save(update_fields=['attempts_remaining', 'is_used'])
+                self.attempts_remaining = locked.attempts_remaining
+                self.is_used = locked.is_used
+                return False
 
 class UserToken(models.Model):
     key = models.CharField(max_length=64, primary_key=True)

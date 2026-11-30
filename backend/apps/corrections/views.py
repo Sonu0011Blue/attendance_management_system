@@ -345,25 +345,50 @@ class CorrectionAttachmentUploadView(APIView):
 
 def _check_attachment_authorization(user, attachment: CorrectionAttachment) -> bool:
     """
-    Object-level security checker for evidence attachments.
-    Ensures that only authorized requester, department HOD, or institutional administrators can access files.
+    Object-level security checker for evidence attachments (R3.1).
+    Delegates to centralized fail-closed policy.
     """
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser or user.role in ['ADMIN', 'PRINCIPAL']:
-        return True
-    if user.id == attachment.correction_request.requested_by_id:
-        return True
-    if user.role == 'HOD' and user.department_id:
-        session = attachment.correction_request.attendance_record.session
-        session_dept_id = getattr(
-            getattr(getattr(session.division, 'semester', None), 'program', None),
-            'department_id',
-            None
-        )
-        if session_dept_id and session_dept_id == user.department_id:
-            return True
-    return False
+    from apps.common.policy import can
+    return can(user, 'download_evidence', attachment)
+
+
+def _serve_protected_attachment(request, attachment: CorrectionAttachment, disposition: str):
+    """Serve private evidence via X-Accel-Redirect in production or FileResponse in dev/tests."""
+    from django.conf import settings
+    from django.http import HttpResponse
+    from apps.audit.services import log_audit_entry
+
+    log_audit_entry(
+        actor=request.user,
+        action_type='EVIDENCE_ACCESS',
+        entity_name='CorrectionAttachment',
+        entity_id=attachment.id,
+        new_values={'disposition': disposition, 'filename': attachment.original_filename},
+        reason=f"Evidence attachment {disposition} accessed",
+        client_ip=request.META.get('REMOTE_ADDR', ''),
+    )
+
+    if not settings.DEBUG and getattr(settings, 'USE_X_ACCEL_REDIRECT', False):
+        resp = HttpResponse(content_type=attachment.content_type)
+        resp['X-Accel-Redirect'] = f"/_protected_media/{attachment.file.name}"
+        resp['Content-Disposition'] = f'{disposition}; filename="{attachment.original_filename}"'
+        resp['X-Content-Type-Options'] = 'nosniff'
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
+
+    try:
+        file_handle = attachment.file.open('rb')
+    except (FileNotFoundError, ValueError):
+        return Response({
+            'success': False,
+            'error': {'code': 'FILE_UNAVAILABLE', 'message': 'The attachment file is unavailable on storage.'}
+        }, status=status.HTTP_404_NOT_FOUND)
+
+    response = FileResponse(file_handle, content_type=attachment.content_type)
+    response['Content-Disposition'] = f'{disposition}; filename="{attachment.original_filename}"'
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Cache-Control'] = 'private, no-store'
+    return response
 
 
 class CorrectionAttachmentPreviewView(APIView):
@@ -386,18 +411,7 @@ class CorrectionAttachmentPreviewView(APIView):
                 }
             }, status=status.HTTP_403_FORBIDDEN)
 
-        try:
-            file_handle = attachment.file.open('rb')
-        except (FileNotFoundError, ValueError):
-            return Response({
-                'success': False,
-                'error': {'code': 'FILE_UNAVAILABLE', 'message': 'The attachment file is unavailable on storage.'}
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        response = FileResponse(file_handle, content_type=attachment.content_type)
-        response['Content-Disposition'] = f'inline; filename="{attachment.original_filename}"'
-        response['X-Content-Type-Options'] = 'nosniff'
-        return response
+        return _serve_protected_attachment(request, attachment, 'inline')
 
 
 class CorrectionAttachmentDownloadView(APIView):
@@ -420,15 +434,4 @@ class CorrectionAttachmentDownloadView(APIView):
                 }
             }, status=status.HTTP_403_FORBIDDEN)
 
-        try:
-            file_handle = attachment.file.open('rb')
-        except (FileNotFoundError, ValueError):
-            return Response({
-                'success': False,
-                'error': {'code': 'FILE_UNAVAILABLE', 'message': 'The attachment file is unavailable on storage.'}
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        response = FileResponse(file_handle, content_type=attachment.content_type)
-        response['Content-Disposition'] = f'attachment; filename="{attachment.original_filename}"'
-        response['X-Content-Type-Options'] = 'nosniff'
-        return response
+        return _serve_protected_attachment(request, attachment, 'attachment')

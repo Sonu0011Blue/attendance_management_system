@@ -369,6 +369,8 @@ CELERY_BEAT_SCHEDULE = {
 
 # Security Hardening & HTTP Response Headers
 SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'same-origin'
+USE_X_ACCEL_REDIRECT = os.getenv('USE_X_ACCEL_REDIRECT', 'False').lower() in ('true', '1', 'yes')
 X_FRAME_OPTIONS = 'DENY'
 TRUSTED_PROXIES = [ip.strip() for ip in os.getenv('TRUSTED_PROXIES', '127.0.0.1,::1').split(',') if ip.strip()]
 

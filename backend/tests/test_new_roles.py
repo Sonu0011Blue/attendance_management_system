@@ -121,11 +121,11 @@ def test_student_directory_access_for_office(auth_client_office, auth_client_fac
 
 @pytest.mark.django_db
 def test_audit_log_access_for_principal_and_office(auth_client_principal, auth_client_office, auth_client_faculty):
-    """Principal and Office can view audit logs, but faculty cannot."""
+    """Principal can view audit logs, but faculty and Institute Office cannot (INST-11)."""
     url = '/api/v1/audit/logs/'
     assert auth_client_faculty.get(url).status_code == 403
     assert auth_client_principal.get(url).status_code == 200
-    assert auth_client_office.get(url).status_code == 200
+    assert auth_client_office.get(url).status_code == 403
 
 @pytest.mark.django_db
 def test_timetable_and_space_allocation_inspection(auth_client_office, auth_client_principal, academic_setup):

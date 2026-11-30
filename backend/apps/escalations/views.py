@@ -336,15 +336,17 @@ class UploadAttachmentView(APIView):
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request, pk):
+        from apps.corrections.services import validate_uploaded_evidence
         case = get_object_or_404(EscalationCase, id=pk)
         _assert_case_access(request.user, case)
         file_obj = request.FILES.get('file')
         if not file_obj:
             return Response({'error': 'No file attachment provided.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # File size check (max 10MB)
-        if file_obj.size > 10 * 1024 * 1024:
-            return Response({'error': 'File size exceeds maximum 10MB limit.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            detected_mime = validate_uploaded_evidence(file_obj)
+        except ValueError as ve:
+            return Response({'error': str(ve)}, status=status.HTTP_400_BAD_REQUEST)
 
         attachment = EscalationAttachment.objects.create(
             case=case,
@@ -352,7 +354,7 @@ class UploadAttachmentView(APIView):
             file=file_obj,
             original_filename=file_obj.name,
             file_size=file_obj.size,
-            mime_type=file_obj.content_type or 'application/octet-stream',
+            mime_type=detected_mime or file_obj.content_type or 'application/octet-stream',
             description=request.data.get('description', ''),
             is_confidential=request.data.get('is_confidential', 'false').lower() == 'true'
         )

@@ -8,9 +8,6 @@ from apps.common.views import HealthCheckView, ReadinessProbeView, MetricsView
 urlpatterns = [
     path('admin/', admin.site.urls),
 
-    # Media files (logos, attachments)
-    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
-
     # Health and Readiness Probes (RELIAB-PROBE-01)
     path('api/v1/health/', HealthCheckView.as_view(), name='health-check'),
     path('api/v1/health/live/', HealthCheckView.as_view(), name='health-liveness'),
@@ -42,6 +39,11 @@ urlpatterns = [
     path('api/v1/institutions/', include('apps.institutions.urls')),
     path('api/v1/escalations/', include('apps.escalations.urls')),
 ]
+
+if settings.DEBUG:
+    urlpatterns += [
+        re_path(r'^media/public/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT / 'public'}),
+    ]
 
 # Standard Uniform JSON Error Handlers for API Clients & External Proxies
 handler400 = 'apps.common.views.custom_bad_request_view'

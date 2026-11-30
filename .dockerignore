@@ -15,12 +15,14 @@ secrets/
 *.key
 *.crt
 
-# Local Databases & Backups
-*.sqlite3
+# Local Databases, Media & Backups
+*.sqlite3*
 *.db
 *.sqlite
 backups/
 backend/backups/
+backend/media/
+backend/data/
 *.dump
 *.sha256
 
