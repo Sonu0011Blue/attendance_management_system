@@ -1,5 +1,8 @@
 # College Attendance Management System (AMS) — Audit Manifest
 
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 **Audit Timestamp:** 2026-10-22T13:48:00+05:30  
 **Auditor:** Antigravity Principal Engineering & Quality Audit Team  
 **Repository:** `C:\Users\DELL\Downloads\Projects\Attendance\attendance_management_system`  

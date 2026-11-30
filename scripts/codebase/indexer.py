@@ -419,7 +419,7 @@ class CodebaseIndexer:
         out = output_path or (self.repo_root / ".codebase" / "index.json")
         out.parent.mkdir(parents=True, exist_ok=True)
         with open(out, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, indent=2)
+            json.dump(self.to_dict(), f, indent=2, sort_keys=True)
         return out
 
     # =========================================================================

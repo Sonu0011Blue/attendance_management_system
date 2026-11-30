@@ -9,12 +9,15 @@ def log_audit_entry(
     old_values: Optional[Dict[str, Any]] = None,
     new_values: Optional[Dict[str, Any]] = None,
     reason: str = "",
-    client_ip: str = ""
+    client_ip: str = "",
+    institution=None,
 ) -> AuditEntry:
     """
     Appends an immutable audit entry to the institutional event trail.
     """
+    resolved_institution = institution or getattr(actor, 'institution', None)
     return AuditEntry.objects.create(
+        institution=resolved_institution,
         actor=actor,
         action_type=action_type,
         entity_name=entity_name,

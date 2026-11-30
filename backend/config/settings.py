@@ -301,15 +301,21 @@ if EMAIL_PROVIDER == 'smtp' and not EMAIL_HOST_PASSWORD and not DEBUG:
 #     - Polling worker daemon (run_notification_worker) provides a fallback recovery path
 #       for missed or unprocessed tasks, but is NOT the primary dispatch path in production.
 #
+NOTIFICATION_DISPATCH_MODE = os.getenv('NOTIFICATION_DISPATCH_MODE', 'celery').strip().lower()
+if NOTIFICATION_DISPATCH_MODE not in ('celery', 'polling'):
+    raise ValueError(
+        f"Invalid NOTIFICATION_DISPATCH_MODE={NOTIFICATION_DISPATCH_MODE!r}. Must be 'celery' or 'polling'."
+    )
+
 _CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', '')
 _CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', '')
 
-# In production, broker URL is mandatory
-if not DEBUG and not _CELERY_BROKER_URL:
+# In production, broker URL is mandatory when using celery dispatch mode
+if not DEBUG and NOTIFICATION_DISPATCH_MODE == 'celery' and not _CELERY_BROKER_URL:
     raise ValueError(
         "Production Configuration Error (PROD-NOTIFY-01): CELERY_BROKER_URL must be configured "
-        "when DEBUG=False. Example: CELERY_BROKER_URL=redis://redis:6379/0\n"
-        "The notification worker cannot operate without a message broker in production."
+        "when DEBUG=False and NOTIFICATION_DISPATCH_MODE='celery'. Example: CELERY_BROKER_URL=redis://redis:6379/0\n"
+        "Set NOTIFICATION_DISPATCH_MODE=polling if using the polling notification worker without Redis."
     )
 
 # Celery broker — fall back to in-memory stub in development

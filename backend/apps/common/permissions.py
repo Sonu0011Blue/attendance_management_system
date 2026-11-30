@@ -100,12 +100,12 @@ class IsInstitutionalOversightRole(BasePermission):
         )
 
 class IsAuditViewerRole(BasePermission):
-    """Allows viewing audit entries: Admin, Principal, Institute Office, HOD."""
+    """Allows viewing audit entries: Admin, Principal, HOD (scoped in queryset)."""
     def has_permission(self, request, view):
         return bool(
             request.user and
             request.user.is_authenticated and
-            (request.user.role in ['ADMIN', 'PRINCIPAL', 'INSTITUTE_OFFICE', 'HOD'] or request.user.is_superuser)
+            (request.user.role in ['ADMIN', 'PRINCIPAL', 'HOD', 'PLATFORM_ADMIN'] or request.user.is_superuser)
         )
 
 class IsFacultyOrHODOrAdminRole(BasePermission):

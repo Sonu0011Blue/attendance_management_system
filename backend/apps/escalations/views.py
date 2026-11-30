@@ -207,6 +207,33 @@ class EscalationCaseListView(APIView):
         return Response(detail_serializer.data, status=status.HTTP_201_CREATED)
 
 
+def _assert_case_access(user, case):
+    """Fail-closed object-level authorization check for escalation cases (R1.9 / GAP-SEC-05)."""
+    from apps.common.policy import same_institution, user_scope
+    scope = user_scope(user)
+    if not same_institution(scope, case):
+        raise PermissionDenied('Cross-institution access prohibited.')
+    if user.role in ['ADMIN', 'PRINCIPAL', 'PLATFORM_ADMIN']:
+        return
+    if user.role == 'INSTITUTE_OFFICE':
+        if case.initiator_id != user.id and case.current_owner_id != user.id:
+            raise PermissionDenied('Unauthorized case access.')
+        return
+    if user.role == 'HOD':
+        if not user.department_id or case.department_id != user.department_id:
+            raise PermissionDenied('Department access prohibited.')
+        return
+    assigned_div_ids = set(
+        FacultyAssignment.objects.filter(faculty=user, is_active=True).values_list('division_id', flat=True)
+    )
+    if (
+        case.initiator_id != user.id
+        and case.current_owner_id != user.id
+        and case.division_id not in assigned_div_ids
+    ):
+        raise PermissionDenied('Unauthorized case inspection.')
+
+
 class EscalationCaseDetailView(APIView):
     """
     Retrieve single escalation case details with full audit journal,
@@ -223,24 +250,7 @@ class EscalationCaseDetailView(APIView):
             ),
             id=pk
         )
-        user = self.request.user
-        # Enforce RBAC
-        if user.role in ['ADMIN', 'PRINCIPAL', 'INSTITUTE_OFFICE']:
-            return case
-        if user.role == 'HOD':
-            if case.department_id != user.department_id:
-                raise PermissionDenied('Department access prohibited.')
-            return case
-        # Faculty
-        assigned_div_ids = FacultyAssignment.objects.filter(
-            faculty=user, is_active=True
-        ).values_list('division_id', flat=True)
-        if (
-            case.initiator_id != user.id and
-            case.current_owner_id != user.id and
-            case.division_id not in assigned_div_ids
-        ):
-            raise PermissionDenied('Unauthorized case inspection.')
+        _assert_case_access(self.request.user, case)
         return case
 
     def get(self, request, pk):
@@ -257,6 +267,7 @@ class TransitionCaseView(APIView):
 
     def post(self, request, pk):
         case = get_object_or_404(EscalationCase, id=pk)
+        _assert_case_access(request.user, case)
         serializer = TransitionEscalationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -301,6 +312,7 @@ class AddCommentView(APIView):
 
     def post(self, request, pk):
         case = get_object_or_404(EscalationCase, id=pk)
+        _assert_case_access(request.user, case)
         serializer = AddCommentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -325,6 +337,7 @@ class UploadAttachmentView(APIView):
 
     def post(self, request, pk):
         case = get_object_or_404(EscalationCase, id=pk)
+        _assert_case_access(request.user, case)
         file_obj = request.FILES.get('file')
         if not file_obj:
             return Response({'error': 'No file attachment provided.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -355,6 +368,7 @@ class CompleteDirectiveView(APIView):
 
     def post(self, request, pk):
         directive = get_object_or_404(EscalationActionDirective, id=pk)
+        _assert_case_access(request.user, directive.case)
         if directive.assigned_to_id != request.user.id and request.user.role not in ['HOD', 'PRINCIPAL', 'ADMIN']:
             return Response({'error': 'Not authorized to complete this directive.'}, status=status.HTTP_403_FORBIDDEN)
 

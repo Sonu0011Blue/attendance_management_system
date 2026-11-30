@@ -84,3 +84,15 @@ Commits must follow the **Conventional Commits** specification:
 - [Data Dictionary & ERD](docs/data/DATA_DICTIONARY.md)
 - [Developer Testing Guide](docs/developer-guide/TESTING_GUIDE.md)
 - [How to Add a Feature](docs/developer-guide/ADDING_A_FEATURE.md)
+
+---
+
+## 5. Branch Protection & Required CI Checks
+
+Repository administrators should enable branch protection on `main` with:
+- Require a pull request before merging (no direct pushes to `main`, no force-pushes, no branch deletion).
+- Require status checks to pass before merging:
+  - `validate-and-test` (Codebase Intelligence validation, Django checks, backend SQLite & PostgreSQL suites)
+  - `frontend-build` (TypeScript typecheck, Vitest unit tests, Vite production build)
+  - `browser-acceptance` (Playwright Chromium E2E acceptance suite)
+- Require branches to be up to date before merging.

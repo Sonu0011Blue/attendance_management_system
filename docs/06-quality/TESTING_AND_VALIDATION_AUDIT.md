@@ -1,4 +1,8 @@
 # College Attendance Management System (AMS) — Testing & Validation Audit
+
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 > **AUTHORITATIVE TEST REGISTRY:** This document serves as the sole authoritative source of truth for test suite counts, coverage metrics, and validation procedures across the entire College Attendance Management System. Any legacy documentation in historical folders citing earlier test counts (e.g. 110, 116, 123, or 131 tests) reflects earlier development milestones prior to the full remediation program (DOC-01).
 
 **Document ID:** `AMS-DOC-QA-003`  

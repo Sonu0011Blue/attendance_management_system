@@ -1,6 +1,7 @@
 import secrets
 import pyotp
 from rest_framework import status, viewsets, serializers
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -10,7 +11,9 @@ from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 from apps.common.permissions import IsAdminRole
+from apps.common.policy import can
 from apps.audit.models import AuditEntry
+from apps.audit.services import log_audit_entry
 from apps.notifications.services import get_email_service
 from .models import (
     User, UserToken, UserMFA, MFARecoveryCode, MFALoginChallenge,
@@ -174,16 +177,20 @@ class LogoutView(APIView):
         return resp
 
 class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all().select_related('department')
+    queryset = User.objects.all().select_related('department', 'institution')
     serializer_class = UserSerializer
     permission_classes = [IsAdminRole]
     filterset_fields = ['role', 'department', 'is_active']
     search_fields = ['full_name', 'email']
 
     def get_queryset(self):
-        qs = User.objects.all().select_related('department')
         req = getattr(self, 'request', None)
-        if req:
+        qs = User.objects.all().select_related('department', 'institution')
+        if req and getattr(req, 'user', None) and req.user.is_authenticated:
+            if req.user.role != 'PLATFORM_ADMIN':
+                if not req.user.institution_id:
+                    return User.objects.none()
+                qs = qs.filter(institution_id=req.user.institution_id)
             role_param = req.query_params.get('role')
             if role_param:
                 qs = qs.filter(role=role_param.upper())
@@ -197,6 +204,85 @@ class UserViewSet(viewsets.ModelViewSet):
             if search_param:
                 qs = qs.filter(models.Q(full_name__icontains=search_param) | models.Q(email__icontains=search_param))
         return qs
+
+    def perform_create(self, serializer):
+        actor = self.request.user
+        requested_role = serializer.validated_data.get('role', 'FACULTY')
+        if not can(actor, 'assign_role', extra={'target_role': requested_role}):
+            raise PermissionDenied(f"You are not authorized to assign the role '{requested_role}'.")
+
+        target_inst = actor.institution if actor.role != 'PLATFORM_ADMIN' else serializer.validated_data.get('institution')
+        if actor.role != 'PLATFORM_ADMIN' and target_inst is None:
+            raise PermissionDenied("Institution context is required to create users.")
+
+        user = serializer.save(institution=target_inst)
+        log_audit_entry(
+            actor=actor,
+            action_type='CREATE',
+            entity_name='User',
+            entity_id=str(user.id),
+            new_values={'email': user.email, 'role': user.role, 'is_active': user.is_active},
+            reason=f"User {user.email} created with role {user.role}",
+            client_ip=get_client_ip(self.request),
+            institution=user.institution,
+        )
+
+    def perform_update(self, serializer):
+        actor = self.request.user
+        instance = self.get_object()
+        old_role = instance.role
+        old_active = instance.is_active
+        new_role = serializer.validated_data.get('role', old_role)
+        new_active = serializer.validated_data.get('is_active', old_active)
+
+        if new_role != old_role and not can(actor, 'assign_role', extra={'target_role': new_role}):
+            raise PermissionDenied(f"You are not authorized to assign the role '{new_role}'.")
+
+        # Protect the last active ADMIN of the institution
+        if old_role == 'ADMIN' and (new_role != 'ADMIN' or not new_active):
+            other_active_admins = User.objects.filter(
+                institution_id=instance.institution_id,
+                role='ADMIN',
+                is_active=True,
+            ).exclude(pk=instance.pk).exists()
+            if not other_active_admins:
+                raise ValidationError("Cannot demote or deactivate the last active institution administrator.")
+
+        updated = serializer.save()
+        if old_role != updated.role or old_active != updated.is_active:
+            log_audit_entry(
+                actor=actor,
+                action_type='UPDATE',
+                entity_name='User',
+                entity_id=str(updated.id),
+                old_values={'role': old_role, 'is_active': old_active},
+                new_values={'role': updated.role, 'is_active': updated.is_active},
+                reason=f"User {updated.email} updated",
+                client_ip=get_client_ip(self.request),
+                institution=updated.institution,
+            )
+
+    def perform_destroy(self, instance):
+        actor = self.request.user
+        if instance.role == 'ADMIN':
+            other_active_admins = User.objects.filter(
+                institution_id=instance.institution_id,
+                role='ADMIN',
+                is_active=True,
+            ).exclude(pk=instance.pk).exists()
+            if not other_active_admins:
+                raise ValidationError("Cannot delete the last active institution administrator.")
+        log_audit_entry(
+            actor=actor,
+            action_type='DELETE',
+            entity_name='User',
+            entity_id=str(instance.id),
+            old_values={'email': instance.email, 'role': instance.role, 'is_active': instance.is_active},
+            reason=f"User {instance.email} deleted",
+            client_ip=get_client_ip(self.request),
+            institution=instance.institution,
+        )
+        instance.delete()
 
 
 # ==============================================================================

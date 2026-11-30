@@ -1,5 +1,8 @@
 # College Attendance Management System (AMS) — Comprehensive Unresolved Findings & Technical Debt Audit
 
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 **Document ID:** `AMS-DOC-QA-010`  
 **Revision:** 1.0 (Strict Technical Debt Audit)  
 **Date:** 2026-10-22  

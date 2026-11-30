@@ -21,7 +21,8 @@ def create_safe_database_snapshot(user=None, note: str = "") -> DatabaseBackupRe
     Creates a verified, timestamped snapshot of the current active development database.
     Strictly guarantees protection of baseline db.sqlite3.
     """
-    backup_dir = settings.BASE_DIR / 'data' / 'backups'
+    from pathlib import Path
+    backup_dir = Path(getattr(settings, 'BACKUP_ROOT', settings.BASE_DIR / 'data' / 'backups'))
     os.makedirs(backup_dir, exist_ok=True)
 
     db_name = str(settings.DATABASES['default']['NAME'])

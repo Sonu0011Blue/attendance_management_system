@@ -1,7 +1,20 @@
 import pytest
 
+
+@pytest.fixture
+def assigned_faculty(db, academic_setup, faculty_user):
+    """Ensure faculty_user is assigned to academic_setup division (GAP-SEC-09 fail-closed policy)."""
+    from apps.faculty.models import FacultyAssignment
+    FacultyAssignment.objects.get_or_create(
+        faculty=faculty_user,
+        subject=academic_setup['subject_theory'],
+        division=academic_setup['division'],
+        academic_year=academic_setup['academic_year'],
+        defaults={'is_primary': True, 'is_active': True},
+    )
+
 @pytest.mark.django_db
-def test_pdf_report_generation(auth_client_faculty, academic_setup):
+def test_pdf_report_generation(auth_client_faculty, academic_setup, assigned_faculty):
     div = academic_setup['division']
     resp = auth_client_faculty.get(f'/api/v1/reports/monthly/pdf/?division_id={div.id}')
     assert resp.status_code == 200
@@ -9,7 +22,7 @@ def test_pdf_report_generation(auth_client_faculty, academic_setup):
     assert resp.content.startswith(b'%PDF') # PDF magic bytes
 
 @pytest.mark.django_db
-def test_docx_report_generation(auth_client_faculty, academic_setup):
+def test_docx_report_generation(auth_client_faculty, academic_setup, assigned_faculty):
     div = academic_setup['division']
     resp = auth_client_faculty.get(f'/api/v1/reports/monthly/docx/?division_id={div.id}')
     assert resp.status_code == 200
@@ -17,7 +30,7 @@ def test_docx_report_generation(auth_client_faculty, academic_setup):
     assert resp.content.startswith(b'PK') # DOCX zip container magic bytes
 
 @pytest.mark.django_db
-def test_deficiency_csv_export(auth_client_faculty, academic_setup):
+def test_deficiency_csv_export(auth_client_faculty, academic_setup, assigned_faculty):
     div = academic_setup['division']
     resp = auth_client_faculty.get(f'/api/v1/reports/deficiency/csv/?division_id={div.id}')
     assert resp.status_code == 200
@@ -28,7 +41,7 @@ def test_deficiency_csv_export(auth_client_faculty, academic_setup):
 
 
 @pytest.mark.django_db
-def test_monthly_csv_export_streaming(auth_client_faculty, academic_setup):
+def test_monthly_csv_export_streaming(auth_client_faculty, academic_setup, assigned_faculty):
     """
     PERF-CSV-01: Verify monthly attendance statement supports streaming HTTP response with bounded memory.
     """
@@ -61,7 +74,7 @@ def test_csv_formula_injection_sanitization():
 
 
 @pytest.mark.django_db
-def test_report_generation_query_count_scales_o1(django_assert_num_queries, auth_client_faculty, academic_setup, faculty_user):
+def test_report_generation_query_count_scales_o1(django_assert_num_queries, auth_client_faculty, academic_setup, faculty_user, assigned_faculty):
     """
     TASK-P2-01: Verify report generation uses aggregated bulk queries
     rather than O(N) queries per student.
@@ -100,7 +113,7 @@ def test_report_generation_query_count_scales_o1(django_assert_num_queries, auth
 
 
 @pytest.mark.django_db
-def test_reports_accept_both_division_and_division_id_params(auth_client_faculty, academic_setup):
+def test_reports_accept_both_division_and_division_id_params(auth_client_faculty, academic_setup, assigned_faculty):
     """
     Verify report endpoints accept both 'division' and 'division_id' query parameters for client interoperability.
     """

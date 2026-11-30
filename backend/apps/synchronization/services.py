@@ -8,6 +8,7 @@ from apps.timetable.models import LectureSession, LectureTopic
 from apps.attendance.models import AttendanceSessionState
 from apps.attendance.services import record_roster_attendance
 from apps.audit.services import log_audit_entry
+from apps.common.policy import can
 from .models import SyncIdempotencyLog
 
 class SyncConflictError(Exception):
@@ -73,7 +74,7 @@ def process_offline_sync(
     except LectureSession.DoesNotExist:
         raise ValueError("Target lecture session does not exist.")
 
-    if user.role == 'FACULTY' and session.faculty != user:
+    if not can(user, 'write_attendance_draft', session):
         raise PermissionError("You are not authorized to sync attendance for this session.")
 
     payload_hash = _calculate_payload_hash(session_id, records, mode, finalize, structured_topic, free_text_notes)

@@ -24,17 +24,21 @@ from .builders.csv_builder import generate_attendance_csv, stream_attendance_csv
 def check_and_get_division_for_user(user, division_id):
     """
     Validates whether the user is authorized to generate reports for the specified division
-    and returns the division instance in a single query with zero query-count regression.
+    using the centralized fail-closed policy (R1.4).
     """
-    from django.db.models import Exists, OuterRef
+    from apps.common.policy import can, user_scope, same_institution
     from apps.timetable.models import LectureSession, TimetableSlot
-    from apps.faculty.models import FacultyAssignment
 
     if getattr(user, 'role', None) == 'FACULTY':
+        if not getattr(user, 'institution_id', None):
+            return None, 'PERMISSION_DENIED'
+        from django.db.models import Exists, OuterRef
+        from apps.faculty.models import FacultyAssignment
+
         has_assignment = (
             Exists(LectureSession.objects.filter(division=OuterRef('pk'), faculty=user)) |
             Exists(TimetableSlot.objects.filter(division=OuterRef('pk'), faculty=user)) |
-            Exists(FacultyAssignment.objects.filter(division=OuterRef('pk'), faculty=user))
+            Exists(FacultyAssignment.objects.filter(division=OuterRef('pk'), faculty=user, is_active=True))
         )
         try:
             div = Division.objects.select_related(
@@ -44,26 +48,13 @@ def check_and_get_division_for_user(user, division_id):
         except Division.DoesNotExist:
             return None, 'NOT_FOUND'
 
-        if not div.is_assigned:
-            has_any = (
-                LectureSession.objects.filter(faculty=user).exists() or
-                TimetableSlot.objects.filter(faculty=user).exists() or
-                FacultyAssignment.objects.filter(faculty=user).exists()
-            )
-            if has_any:
-                return None, 'PERMISSION_DENIED'
-            if getattr(user, 'department_id', None) and div.semester.program.department_id != user.department_id:
-                return None, 'PERMISSION_DENIED'
+        if div.semester.program.department.institution_id != user.institution_id or not div.is_assigned:
+            return None, 'PERMISSION_DENIED'
         return div, None
-    else:
-        try:
-            div = Division.objects.select_related(
-                'semester__program__department__institution',
-                'semester__academic_year'
-            ).get(id=division_id)
-            return div, None
-        except Division.DoesNotExist:
-            return None, 'NOT_FOUND'
+
+    if not can(user, 'view_report', div):
+        return None, 'PERMISSION_DENIED'
+    return div, None
 
 def _resolve_institution_name(division):
     dept = getattr(getattr(division, 'semester', None), 'program', None)

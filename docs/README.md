@@ -6,8 +6,11 @@ Welcome to the central, authoritative engineering and operational documentation 
 
 ## 1. Quick Navigation by Audience
 
+> **Current status and completion plan (2026-11-30):** see [`roadmap/`](roadmap/README.md). The system assessment, gap register and master roadmap there supersede earlier readiness claims in `06-quality/`, `10-audits/` and the release notes.
+
 | Role / Audience | Primary Starting Point | Key Reference Documents |
 |---|---|---|
+| **Project Lead & Institution** | [Completion Roadmap](roadmap/README.md) | [System Assessment](roadmap/AMS_COMPLETE_SYSTEM_ASSESSMENT.md), [Gap Register](roadmap/AMS_GAP_REGISTER.md), [Institutional Action Items](roadmap/AMS_INSTITUTIONAL_ACTION_ITEMS.md), [Definition of Done](roadmap/AMS_FINAL_DEFINITION_OF_DONE.md) |
 | **Evaluators & Stakeholders** | [Project Charter](PROJECT_CHARTER.md) | [Quick Demo Guide](user-guides/QUICK_DEMO_GUIDE.md), [SRS](requirements/SRS.md), [Release Notes](RELEASE_NOTES.md) |
 | **Faculty Members** | [Faculty User Guide](user-guides/FACULTY_GUIDE.md) | [Quick Demo Guide](user-guides/QUICK_DEMO_GUIDE.md), [24h Corrections](requirements/FUNCTIONAL_SPECIFICATION.md#2-hybrid-attendance-correction-flow) |
 | **HODs & Academic Deans** | [HOD User Guide](user-guides/HOD_GUIDE.md) | [Statutory 75% Rules](requirements/SRS.md#32-statutory-attendance-tracking--reporting), [Audit Logs](architecture/ERROR_HANDLING_AND_AUDIT.md) |
@@ -27,6 +30,17 @@ docs/
 ├── RELEASE_NOTES.md                       # Version 2.2.0 release summary and quality gates
 ├── PROJECT_HANDOVER.md                    # Formal IT cell handover document and pending actions
 ├── KNOWN_LIMITATIONS.md                   # Architecture constraints and v3.0 roadmap
+│
+├── roadmap/                               # AUTHORITATIVE completion plan (2026-11-30 audit)
+│   ├── README.md                          # Index and reading order
+│   ├── AMS_COMPLETE_SYSTEM_ASSESSMENT.md  # Evidence-based assessment of the current system
+│   ├── AMS_FEATURE_COMPLETION_MATRIX.md   # Subsystem-by-subsystem status with evidence
+│   ├── AMS_GAP_REGISTER.md                # Prioritised P0–P3 gaps with acceptance criteria
+│   ├── AMS_MASTER_IMPLEMENTATION_ROADMAP.md # Phases R0–R18, units, dependencies, effort
+│   ├── AMS_MASTER_VERIFICATION_PLAN.md    # Test environments, E2E scenarios, verification matrix
+│   ├── AMS_PRODUCTION_READINESS_PLAN.md   # Architecture, hosting comparison, operations
+│   ├── AMS_INSTITUTIONAL_ACTION_ITEMS.md  # Decisions/resources required from the college
+│   └── AMS_FINAL_DEFINITION_OF_DONE.md    # Measurable production-readiness conditions
 │
 ├── requirements/                          # IEEE 830-Compliant Requirements Suite
 │   ├── SRS.md                             # Software Requirements Specification (Stable IDs)

@@ -1,4 +1,8 @@
 # College Attendance Management System (AMS) — Final Strict Verification Report
+
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 ## Government College of Engineering, Kolhapur (GCOE Kolhapur)
 
 **Document Reference:** `AMS-DOC-QA-012`  

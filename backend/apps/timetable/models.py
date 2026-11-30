@@ -100,6 +100,16 @@ class TimetableSlot(TimeStampedModel):
             messages = [c['message'] for c in conflicts]
             raise ValidationError({"non_field_errors": messages})
 
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.division_id:
+            sem = getattr(self.division, 'semester', None)
+            prog = getattr(sem, 'program', None) if sem else None
+            dept = getattr(prog, 'department', None) if prog else None
+            inst_id = getattr(dept, 'institution_id', None) or (getattr(getattr(sem, 'academic_year', None), 'institution_id', None) if sem else None)
+            if inst_id:
+                self.institution_id = inst_id
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.get_day_of_week_display()} {self.start_time.strftime('%H:%M')}-{self.end_time.strftime('%H:%M')} | {self.subject.code} ({self.division.name})"
 
@@ -188,6 +198,16 @@ class LectureSession(TimeStampedModel):
                 name='unique_session_room_timeslot'
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None and self.division_id:
+            sem = getattr(self.division, 'semester', None)
+            prog = getattr(sem, 'program', None) if sem else None
+            dept = getattr(prog, 'department', None) if prog else None
+            inst_id = getattr(dept, 'institution_id', None) or (getattr(getattr(sem, 'academic_year', None), 'institution_id', None) if sem else None)
+            if inst_id:
+                self.institution_id = inst_id
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.session_date} {self.start_time.strftime('%H:%M')} | {self.subject.code} - {self.division.name} ({self.status})"

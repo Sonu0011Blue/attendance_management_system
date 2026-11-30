@@ -165,7 +165,8 @@ def test_offline_sync_replaying_other_users_key_rejected(scheduled_session, acad
     user_b = User.objects.create_user(
         email="user.b@gcoek.ac.in",
         full_name="Prof. User B",
-        role="FACULTY"
+        role="FACULTY",
+        institution=faculty_user.institution,
     )
     # Assign session to user_b so session check passes, but key belongs to faculty_user
     scheduled_session.faculty = user_b

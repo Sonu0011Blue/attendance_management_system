@@ -5,6 +5,18 @@ from apps.attendance.models import AttendanceRecord
 from apps.notifications.models import NotificationOutbox, NotificationState
 from apps.notifications.services import evaluate_threshold_for_division, process_outbox_queue
 
+
+@pytest.fixture(autouse=True)
+def force_console_email_settings(settings):
+    """Ensure notification tests never depend on developer .env SMTP settings."""
+    settings.EMAIL_PROVIDER = 'console'
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+    settings.EMAIL_HOST = ''
+    settings.EMAIL_PORT = 587
+    settings.EMAIL_HOST_USER = ''
+    settings.EMAIL_HOST_PASSWORD = ''
+    settings.STAGING_EMAIL_OVERRIDE = None
+
 @pytest.mark.django_db
 def test_notification_threshold_crossing_and_recovery(academic_setup, faculty_user):
     div = academic_setup['division']
@@ -98,12 +110,13 @@ def test_process_notification_outbox_command(academic_setup):
     assert NotificationOutbox.objects.filter(status='SENT').count() == 1
 
 @pytest.mark.django_db
-def test_notification_dead_letter_queue_and_endpoint(auth_client_admin, auth_client_faculty, academic_setup, monkeypatch):
+def test_notification_dead_letter_queue_and_endpoint(auth_client_admin, auth_client_faculty, academic_setup, monkeypatch, settings):
     """
     NEW-04: Verify that outbox notifications exhausting max retries are logged as critical,
     marked as permanently failed, and exposed via the admin dead_letter endpoint.
     """
     import logging
+    settings.EMAIL_PROVIDER = 'smtp'
     student = academic_setup['students'][0]
 
     # Create an item with retry_count = 2 (so next failure hits max_retries = 3)
@@ -329,6 +342,7 @@ def test_staging_recipient_override_and_credential_sanitization(academic_setup, 
     real_email = student.official_email  # Should NEVER receive emails in staging
     safe_sink = "staging-test-sink@college.edu"
 
+    monkeypatch.setattr(settings, 'EMAIL_PROVIDER', 'smtp')
     monkeypatch.setattr(settings, 'EMAIL_HOST', 'smtp.test.relay')
     monkeypatch.setattr(settings, 'EMAIL_HOST_PASSWORD', 'SuperSecretSmtpPass123!')
     monkeypatch.setattr(settings, 'STAGING_EMAIL_OVERRIDE', safe_sink)
@@ -430,7 +444,7 @@ def test_staging_environment_fails_closed_without_override(settings):
 
 
 @pytest.mark.django_db
-def test_crash_after_smtp_acceptance_demonstrates_at_least_once_delivery(academic_setup, monkeypatch):
+def test_crash_after_smtp_acceptance_demonstrates_at_least_once_delivery(academic_setup, monkeypatch, settings):
     """
     RELIAB-DELIVERY-SEMANTICS: Empirically demonstrates the at-least-once delivery guarantee.
     If a worker process terminates/crashes immediately after the SMTP server accepts an email,
@@ -442,6 +456,7 @@ def test_crash_after_smtp_acceptance_demonstrates_at_least_once_delivery(academi
     from django.utils import timezone
     from datetime import timedelta
 
+    settings.EMAIL_PROVIDER = 'smtp'
     student = academic_setup['students'][0]
     outbox_item = NotificationOutbox.objects.create(
         recipient_email="at_least_once_test@college.edu",

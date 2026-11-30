@@ -466,15 +466,19 @@ class KnowledgeGraphBuilder:
                 ))
 
 
-def build_knowledge_graph() -> CodebaseGraph:
+def build_knowledge_graph(save: bool = True, output_dir: Optional[Path] = None) -> CodebaseGraph:
     indexer = CodebaseIndexer()
     indexer.scan_repository()
-    indexer.save()
+    if save:
+        idx_out = (output_dir / "index.json") if output_dir else None
+        indexer.save(output_path=idx_out)
 
     builder = KnowledgeGraphBuilder(indexer)
     graph = builder.build()
-    out_path = REPO_ROOT / ".codebase" / "knowledge_graph.json"
-    graph.save(str(out_path))
+    if save:
+        out_path = (output_dir / "knowledge_graph.json") if output_dir else (REPO_ROOT / ".codebase" / "knowledge_graph.json")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        graph.save(str(out_path))
     return graph
 
 

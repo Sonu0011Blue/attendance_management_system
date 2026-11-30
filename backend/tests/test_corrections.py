@@ -232,8 +232,8 @@ def test_correction_supporting_evidence_upload_and_validation(sample_record, aut
     from django.core.files.uploadedfile import SimpleUploadedFile
     from apps.corrections.models import CorrectionRequest
 
-    # Make record older than 24h so it goes to HOD review queue
-    sample_record.created_at = timezone.now() - timedelta(days=2)
+    # Make record older than 24 working hours on any day of the week (incl. Mon/Tue after weekend)
+    sample_record.created_at = timezone.now() - timedelta(days=4)
     sample_record.save(update_fields=['created_at'])
 
     # Valid PDF dummy content: starts with %PDF-1.4
@@ -273,7 +273,7 @@ def test_correction_rejects_invalid_evidence(sample_record, auth_client_faculty)
     """
     from django.core.files.uploadedfile import SimpleUploadedFile
 
-    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.created_at = timezone.now() - timedelta(days=4)
     sample_record.save(update_fields=['created_at'])
 
     # Executable pretending to be text/pdf
@@ -304,7 +304,7 @@ def test_hod_review_request_info_and_faculty_response_workflow(sample_record, au
     from django.core.files.uploadedfile import SimpleUploadedFile
     from apps.corrections.models import CorrectionRequest
 
-    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.created_at = timezone.now() - timedelta(days=4)
     sample_record.save(update_fields=['created_at'])
 
     initial_pdf = SimpleUploadedFile("initial_proof.pdf", b"%PDF-1.4 initial content %%EOF", content_type="application/pdf")
@@ -375,7 +375,7 @@ def test_evidence_attachment_preview_and_download_permissions(sample_record, aut
     from apps.accounts.models import User
     from rest_framework.test import APIClient
 
-    sample_record.created_at = timezone.now() - timedelta(days=2)
+    sample_record.created_at = timezone.now() - timedelta(days=4)
     sample_record.save(update_fields=['created_at'])
 
     pdf_file = SimpleUploadedFile("proof.pdf", b"%PDF-1.4 sample content %%EOF", content_type="application/pdf")

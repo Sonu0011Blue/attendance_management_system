@@ -1,5 +1,8 @@
 # Testing, Verification & Deployment Gaps Report
 
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 **Document ID:** AUD-TEST-001  
 **Date:** October 21, 2026  
 **Auditor:** Antigravity Senior QA Lead & DevOps Engineer  

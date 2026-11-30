@@ -2,6 +2,8 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, permissions, serializers
 from drf_spectacular.utils import extend_schema, inline_serializer
+from apps.common.permissions import IsFacultyOrHODOrAdminRole
+from apps.common.policy import can
 from apps.timetable.models import LectureSession, LectureTopic
 from apps.students.models import Student
 from .models import AttendanceRecord, AttendanceSessionState
@@ -38,12 +40,8 @@ class SessionRosterView(APIView):
         except LectureSession.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Lecture session not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role != 'PLATFORM_ADMIN' and session.institution_id and request.user.institution_id and session.institution_id != request.user.institution_id:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You do not belong to this institution.'}}, status=status.HTTP_403_FORBIDDEN)
-
-        # Faculty can view their assigned sessions; HOD/Admin can view all
-        if request.user.role == 'FACULTY' and session.faculty != request.user:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not assigned to this session.'}}, status=status.HTTP_403_FORBIDDEN)
+        if not can(request.user, 'view_session', session):
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view this session.'}}, status=status.HTTP_403_FORBIDDEN)
 
         state, _ = AttendanceSessionState.objects.get_or_create(session=session)
         students_qs = Student.objects.filter(division=session.division, status='ACTIVE')
@@ -135,10 +133,7 @@ class InitializeSessionAttendanceView(APIView):
         except LectureSession.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Lecture session not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role != 'PLATFORM_ADMIN' and session.institution_id and request.user.institution_id and session.institution_id != request.user.institution_id:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You do not belong to this institution.'}}, status=status.HTTP_403_FORBIDDEN)
-
-        if request.user.role == 'FACULTY' and session.faculty != request.user:
+        if not can(request.user, 'write_attendance_draft', session):
             return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to initialize attendance for this session.'}}, status=status.HTTP_403_FORBIDDEN)
 
         try:
@@ -158,10 +153,7 @@ class SubmitSessionAttendanceView(APIView):
         except LectureSession.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Lecture session not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role != 'PLATFORM_ADMIN' and session.institution_id and request.user.institution_id and session.institution_id != request.user.institution_id:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You do not belong to this institution.'}}, status=status.HTTP_403_FORBIDDEN)
-
-        if request.user.role == 'FACULTY' and session.faculty != request.user:
+        if not can(request.user, 'write_attendance_draft', session):
             return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to mark attendance for this session.'}}, status=status.HTTP_403_FORBIDDEN)
 
         serializer = SubmitAttendanceSerializer(data=request.data)
@@ -228,10 +220,7 @@ class SessionReconcileView(APIView):
         except LectureSession.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Lecture session not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role != 'PLATFORM_ADMIN' and session.institution_id and request.user.institution_id and session.institution_id != request.user.institution_id:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You do not belong to this institution.'}}, status=status.HTTP_403_FORBIDDEN)
-
-        if request.user.role == 'FACULTY' and session.faculty != request.user:
+        if not can(request.user, 'view_session', session):
             return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to inspect this session.'}}, status=status.HTTP_403_FORBIDDEN)
 
         state = AttendanceSessionState.objects.filter(session=session).first()
@@ -276,7 +265,7 @@ class StudentAttendanceMetricView(APIView):
         except Student.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'Student not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
-        # Faculty boundary check: faculty can only view metrics of students in divisions they teach
+        # Fail-closed RBAC + tenant check (R1.4)
         user = request.user
         if getattr(user, 'role', None) == 'FACULTY':
             if not student.division_id:
@@ -284,11 +273,8 @@ class StudentAttendanceMetricView(APIView):
             _, err_code = check_and_get_division_for_user(user, student.division_id)
             if err_code:
                 return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance metrics for this student.'}}, status=status.HTTP_403_FORBIDDEN)
-        elif getattr(user, 'role', None) == 'HOD' and getattr(user, 'department_id', None):
-            # HOD can only view students within their academic department
-            student_dept_id = getattr(getattr(getattr(student.division, 'semester', None), 'program', None), 'department_id', None)
-            if student_dept_id and student_dept_id != user.department_id:
-                return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance metrics for students in another department.'}}, status=status.HTTP_403_FORBIDDEN)
+        elif not can(user, 'view_student', student):
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You are not authorized to view attendance metrics for this student.'}}, status=status.HTTP_403_FORBIDDEN)
 
         subject_id = request.query_params.get('subject_id')
         threshold = request.query_params.get('threshold')

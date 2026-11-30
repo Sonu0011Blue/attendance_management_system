@@ -1,5 +1,8 @@
 # College Attendance Management System (AMS) — Remediation Roadmap
 
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 **Document ID:** `AMS-DOC-QA-011`  
 **Revision:** 2.0 (Authoritative Phased Remediation Plan)  
 **Date:** 2026-10-22  

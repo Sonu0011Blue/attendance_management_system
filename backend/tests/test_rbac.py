@@ -254,12 +254,20 @@ def test_timetable_session_cancel_rbac(auth_client_faculty, auth_client_hod, aca
 
 
 @pytest.mark.django_db
-def test_reports_endpoints_rbac(api_client, auth_client_faculty, auth_client_hod, auth_client_admin, academic_setup):
+def test_reports_endpoints_rbac(api_client, auth_client_faculty, auth_client_hod, auth_client_admin, academic_setup, faculty_user):
     """
     GET /api/v1/reports/* endpoints:
     - Anonymous rejected with 401
-    - Authenticated roles (Faculty, HOD, Admin) permitted access
+    - Authenticated roles (assigned Faculty, HOD, Admin) permitted access
     """
+    from apps.faculty.models import FacultyAssignment
+    FacultyAssignment.objects.get_or_create(
+        faculty=faculty_user,
+        subject=academic_setup['subject_theory'],
+        division=academic_setup['division'],
+        academic_year=academic_setup['academic_year'],
+        defaults={'is_primary': True, 'is_active': True},
+    )
     div_id = academic_setup['division'].id
 
     for report_url in ['/api/v1/reports/monthly/pdf/', '/api/v1/reports/monthly/docx/', '/api/v1/reports/deficiency/csv/']:

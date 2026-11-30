@@ -204,7 +204,7 @@ class CodebaseGraph:
 
     def save(self, file_path: str) -> None:
         with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, indent=2)
+            json.dump(self.to_dict(), f, indent=2, sort_keys=True)
 
     @classmethod
     def load(cls, file_path: str) -> CodebaseGraph:

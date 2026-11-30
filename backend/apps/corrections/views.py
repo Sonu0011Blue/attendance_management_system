@@ -112,7 +112,15 @@ class CorrectionRequestViewSet(viewsets.ReadOnlyModelViewSet):
             'reviewed_by'
         ).prefetch_related('attachments')
 
-        if user.is_superuser or user.role in ['ADMIN', 'PRINCIPAL']:
+        if not user or not user.is_authenticated:
+            return qs.none()
+        if user.role == 'PLATFORM_ADMIN':
+            return qs
+        if not getattr(user, 'institution_id', None):
+            return qs.none()
+        qs = qs.filter(attendance_record__session__institution_id=user.institution_id)
+
+        if user.role in ['ADMIN', 'PRINCIPAL']:
             return qs
         elif user.role == 'FACULTY':
             return qs.filter(requested_by=user)

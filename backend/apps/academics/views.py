@@ -1,5 +1,7 @@
 from rest_framework import viewsets, permissions
+from rest_framework.exceptions import PermissionDenied
 from apps.common.permissions import IsHODOrAdminRole, IsAdminRole
+from apps.common.policy import can
 from apps.institutions.middleware import get_current_institution
 from .models import Department, Program, AcademicYear, Semester, Division, Subject
 from .serializers import (
@@ -9,13 +11,12 @@ from .serializers import (
 
 class MasterDataCacheHeaderMixin:
     """
-    PERF-02: Adds Cache-Control: public, max-age=3600 to static master data endpoints.
-    Allows clients and proxies to cache academic departments, programs, semesters, and subjects.
+    PERF-02 / GAP-SEC-10: Adds Cache-Control: private, max-age=3600 to authenticated master data endpoints.
     """
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
         if request.method in ('GET', 'HEAD') and response.status_code == 200:
-            response['Cache-Control'] = 'public, max-age=3600'
+            response['Cache-Control'] = 'private, max-age=3600'
         return response
 
 class BaseAcademicViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
@@ -23,6 +24,32 @@ class BaseAcademicViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsHODOrAdminRole()]
         return [permissions.IsAuthenticated()]
+
+    def _resolve_scope_target(self, validated_data):
+        for key in ('department', 'program', 'semester'):
+            if key in validated_data and validated_data[key] is not None:
+                return validated_data[key]
+        return None
+
+    def perform_create(self, serializer):
+        target = self._resolve_scope_target(serializer.validated_data)
+        if not can(self.request.user, 'write_master_data', target):
+            raise PermissionDenied("You are not authorized to create academic master data outside your scope.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to modify academic master data outside your scope.")
+        target = self._resolve_scope_target(serializer.validated_data)
+        if target is not None and not can(self.request.user, 'write_master_data', target):
+            raise PermissionDenied("You are not authorized to move academic master data outside your scope.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if not can(self.request.user, 'write_master_data', instance):
+            raise PermissionDenied("You are not authorized to delete academic master data outside your scope.")
+        instance.delete()
 
 class DepartmentViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
     queryset = Department.objects.all()
@@ -41,6 +68,8 @@ class DepartmentViewSet(MasterDataCacheHeaderMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         inst = get_current_institution(self.request)
+        if not can(self.request.user, 'write_master_data', inst):
+            raise PermissionDenied("You are not authorized to create academic years.")
         serializer.save(institution=inst)
 
     def get_permissions(self):
@@ -81,6 +110,8 @@ class AcademicYearViewSet(BaseAcademicViewSet):
 
     def perform_create(self, serializer):
         inst = get_current_institution(self.request)
+        if not can(self.request.user, 'write_master_data', inst):
+            raise PermissionDenied("You are not authorized to create academic years.")
         serializer.save(institution=inst)
 
 class SemesterViewSet(BaseAcademicViewSet):
@@ -134,4 +165,6 @@ class SubjectViewSet(BaseAcademicViewSet):
 
     def perform_create(self, serializer):
         inst = get_current_institution(self.request)
+        if not can(self.request.user, 'write_master_data', inst):
+            raise PermissionDenied("You are not authorized to create academic years.")
         serializer.save(institution=inst)

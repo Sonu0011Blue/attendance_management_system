@@ -918,6 +918,11 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
     filterset_fields = ['department', 'academic_year', 'semester', 'division', 'status']
     search_fields = ['title', 'department__name', 'department__code']
 
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsHODOrAdminRole()]
+        return [permissions.IsAuthenticated()]
+
     def get_queryset(self):
         user = self.request.user
         qs = DepartmentTimetableProposal.objects.all().select_related(
@@ -925,27 +930,39 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
             'created_by', 'reviewed_by', 'published_by'
         ).prefetch_related('comments')
 
-        # RBAC Filtering
+        if not user or not user.is_authenticated:
+            return qs.none()
         role = getattr(user, 'role', '')
+        if role != 'PLATFORM_ADMIN':
+            if not getattr(user, 'institution_id', None):
+                return qs.none()
+            qs = qs.filter(institution_id=user.institution_id)
+
         if role == 'HOD':
             user_dept_id = getattr(user, 'department_id', None)
-            if user_dept_id:
-                qs = qs.filter(department_id=user_dept_id)
+            if not user_dept_id:
+                return qs.none()
+            qs = qs.filter(department_id=user_dept_id)
         elif role == 'FACULTY':
-            # Faculty only see proposals where they have proposed slots or created it
-            pass
+            # Faculty only see proposals where they are assigned in proposed_slots or created it
+            matching_ids = [
+                p.id for p in qs
+                if p.created_by_id == user.id
+                or any(
+                    isinstance(s, dict) and s.get('faculty_id') == user.id
+                    for s in (p.proposed_slots or [])
+                )
+            ]
+            qs = qs.filter(id__in=matching_ids)
 
         return qs
 
     def perform_create(self, serializer):
+        from apps.common.policy import can
         user = self.request.user
         dept = serializer.validated_data.get('department')
-        role = getattr(user, 'role', '')
-
-        if role == 'HOD':
-            user_dept_id = getattr(user, 'department_id', None)
-            if user_dept_id and dept and dept.id != user_dept_id:
-                raise PermissionDenied("HOD can only prepare proposals for their own academic department.")
+        if not can(user, 'create_proposal', extra={'department_id': dept.id if dept else None}):
+            raise PermissionDenied("You are not authorized to create a timetable proposal for this department.")
 
         inst = getattr(user, 'institution', None) or get_current_institution(self.request)
         serializer.save(
@@ -960,8 +977,12 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
+        from apps.common.policy import can
         user = self.request.user
         instance = self.get_object()
+
+        if not can(user, 'edit_proposal', instance):
+            raise PermissionDenied("You are not authorized to modify this timetable proposal.")
 
         # Only allow slot editing in DEPARTMENT_DRAFT or NEEDS_REVISION
         if instance.status not in ['DEPARTMENT_DRAFT', 'NEEDS_REVISION']:
@@ -975,6 +996,14 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
             'summary': f"Updated proposed timetable slots (v{instance.version + 1})."
         })
         serializer.save(version=instance.version + 1, history=new_history)
+
+    def perform_destroy(self, instance):
+        from apps.common.policy import can
+        if not can(self.request.user, 'delete_proposal', instance):
+            raise PermissionDenied("You are not authorized to delete this timetable proposal.")
+        if instance.status not in ['DEPARTMENT_DRAFT', 'NEEDS_REVISION']:
+            raise DRFValidationError(f"Cannot delete proposal while in status '{instance.get_status_display()}'.")
+        instance.delete()
 
     @action(detail=True, methods=['get'], url_path='detect_conflicts')
     def detect_conflicts(self, request, pk=None):

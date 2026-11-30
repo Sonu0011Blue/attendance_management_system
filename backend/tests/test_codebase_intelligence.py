@@ -43,8 +43,8 @@ def test_codebase_indexer_discovers_symbols_and_endpoints():
     assert "EmailOTP" in indexer.models_index
 
 
-def test_knowledge_graph_builds_canonical_entities_and_flows():
-    graph = build_knowledge_graph()
+def test_knowledge_graph_builds_canonical_entities_and_flows(tmp_path):
+    graph = build_knowledge_graph(output_dir=tmp_path)
 
     assert len(graph.entities) >= 500
     assert sum(len(r) for r in graph.outgoing.values()) >= 800

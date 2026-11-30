@@ -1,5 +1,8 @@
 # Project Status & Subsystem Audit Matrix
 
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 **Project:** College Attendance Management System (AMS)
 **Last Audited:** October 21, 2026
 **Auditor:** Antigravity Senior Software Architect & Codebase Auditor

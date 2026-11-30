@@ -17,11 +17,12 @@ from apps.escalations.services import EscalationWorkflowService
 
 
 @pytest.fixture
-def escalation_setup(db):
-    dept_cse = Department.objects.create(name='Computer Science & Engineering', code='CSE')
-    dept_mech = Department.objects.create(name='Mechanical Engineering', code='MECH')
+def escalation_setup(db, institution):
+    dept_cse = Department.objects.create(name='Computer Science & Engineering', code='CSE', institution=institution)
+    dept_mech = Department.objects.create(name='Mechanical Engineering', code='MECH', institution=institution)
 
     ay = AcademicYear.objects.create(
+        institution=institution,
         name='2025-2026',
         start_date='2025-07-01',
         end_date='2026-06-30',
@@ -48,18 +49,21 @@ def escalation_setup(db):
     faculty = User.objects.create_user(
         email='faculty.test@example.com',
         role='FACULTY',
+        institution=institution,
         full_name='Prof. Faculty Test'
     )
 
     faculty_unassigned = User.objects.create_user(
         email='unassigned.test@example.com',
         role='FACULTY',
+        institution=institution,
         full_name='Prof. Unassigned'
     )
 
     hod_cse = User.objects.create_user(
         email='hod.cse.test@example.com',
         role='HOD',
+        institution=institution,
         department=dept_cse,
         full_name='Dr. HOD CSE'
     )
@@ -67,6 +71,7 @@ def escalation_setup(db):
     hod_mech = User.objects.create_user(
         email='hod.mech.test@example.com',
         role='HOD',
+        institution=institution,
         department=dept_mech,
         full_name='Dr. HOD MECH'
     )
@@ -74,6 +79,7 @@ def escalation_setup(db):
     principal = User.objects.create_user(
         email='principal.test@example.com',
         role='PRINCIPAL',
+        institution=institution,
         full_name='Dr. Principal Test'
     )
 

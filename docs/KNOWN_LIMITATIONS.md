@@ -1,5 +1,8 @@
 # AMS Known Limitations & Roadmap
 
+> [!IMPORTANT]
+> **Superseded for readiness & gaps:** For the authoritative current system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 This document catalogs existing architectural constraints, non-blocking edge cases, and future enhancements for the College Attendance Management System.
 
 ---
@@ -22,7 +25,7 @@ This document catalogs existing architectural constraints, non-blocking edge cas
 ### 1.4 External Campus Staging Domain
 - **Limitation**: Public access to `ams-staging.gcoek.ac.in` is currently blocked.
 - **Root Cause**: External dependency on GCOE Kolhapur campus network IT administration for DNS record binding and firewall port mapping.
-- **Workaround**: Local containerized staging testing is fully operational via `docker compose -f deploy/docker-compose.staging.yml up`.
+- **Workaround**: Local containerized staging testing is available via `docker compose -f docker-compose.staging.yml up`.
 
 ---
 

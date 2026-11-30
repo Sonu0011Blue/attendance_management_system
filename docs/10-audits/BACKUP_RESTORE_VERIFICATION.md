@@ -1,4 +1,8 @@
 # College Attendance Management System (AMS)
+
+> [!IMPORTANT]
+> **Superseded:** For the authoritative system assessment, gap register, and completion roadmap, see [docs/roadmap/README.md](../roadmap/README.md) and [AMS_FINAL_DEFINITION_OF_DONE.md](../roadmap/AMS_FINAL_DEFINITION_OF_DONE.md).
+
 ## Backup & Restore Verification and Disaster Recovery Report
 
 **Audit Date:** October 22, 2026  
