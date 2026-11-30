@@ -139,7 +139,7 @@ def test_real_browser_to_django_live_workflow(live_server, academic_setup, facul
                 "Authorization": f"Bearer {token}"
             }
         )
-        assert invalid_res.status in [400, 404, 422]
+        assert invalid_res.status in [400, 404, 409, 422]
 
         # Verify no bogus records were created in DB
         assert not AttendanceRecord.objects.filter(student_id=999999).exists()

@@ -154,4 +154,4 @@ jobs:
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
       run: |
         cd backend
-        python -m pytest tests/test_browser_acceptance.py -k "virtualization" -v
+        python -m pytest tests/test_browser_acceptance.py tests/test_live_browser_integration.py -v

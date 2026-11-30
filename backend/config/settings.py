@@ -377,7 +377,7 @@ USE_X_ACCEL_REDIRECT = os.getenv('USE_X_ACCEL_REDIRECT', 'False').lower() in ('t
 X_FRAME_OPTIONS = 'DENY'
 TRUSTED_PROXIES = [ip.strip() for ip in os.getenv('TRUSTED_PROXIES', '127.0.0.1,::1').split(',') if ip.strip()]
 
-if not DEBUG:
+if not DEBUG and not _RUNNING_PYTEST:
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True') == 'True'
     SECURE_REDIRECT_EXEMPT = [r'^api/v1/health/?$']

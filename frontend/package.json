@@ -16,7 +16,7 @@
     "qrcode": "^1.5.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-router-dom": "6.26.2"
+    "react-router-dom": "6.30.6"
   },
   "devDependencies": {
     "@tanstack/react-virtual": "^3.14.21",
