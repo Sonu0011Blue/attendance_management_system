@@ -163,3 +163,69 @@ def test_production_debug_defaults_false_and_fails_closed():
     )
     assert proc.returncode != 0
     assert "PROD-ENV-01" in proc.stderr
+
+
+@pytest.mark.django_db
+def test_b5_csp_header_and_required_staging_secrets():
+    from pathlib import Path
+    resp = APIClient().get("/api/v1/health/")
+    csp = resp.get("Content-Security-Policy", "")
+    assert "default-src 'self'" in csp
+    assert "frame-ancestors 'none'" in csp
+
+    root = Path(__file__).resolve().parents[2]
+    compose_txt = (root / "docker-compose.staging.yml").read_text(encoding="utf-8")
+    assert "change_me_in_staging_secrets" not in compose_txt
+    assert "staging-secret-key-must-be-at-least-50-characters-long-in-prod" not in compose_txt
+    assert "${SECRET_KEY:?SECRET_KEY is required}" in compose_txt
+    assert "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}" in compose_txt
+
+
+@pytest.mark.django_db
+def test_b6_migrate_legacy_evidence_and_rotate_mfa_key(settings):
+    import os
+    from django.core.management import call_command
+    from cryptography.fernet import Fernet
+    from apps.accounts.models import UserMFA
+    from apps.accounts.crypto import encrypt_mfa_secret, decrypt_mfa_secret
+
+    # 1. Legacy evidence migration
+    inst = Institution.objects.get_or_create(code="GCOEK", defaults={"name": "GCOEK", "slug": "gcoek"})[0]
+    dept = Department.objects.create(name="CS-MIG", code="CSMIG", institution=inst)
+    ay = AcademicYear.objects.create(institution=inst, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 5, 31))
+    prog = Program.objects.create(department=dept, name="BTech CS", code="BTCSMIG")
+    sem = Semester.objects.create(program=prog, academic_year=ay, semester_number=3, term_type="ODD")
+    div = Division.objects.create(semester=sem, name="CS-A")
+    fac = User.objects.create_user(email="fac_mig@gcoek.edu", full_name="Fac Mig", role="FACULTY", institution=inst, department=dept)
+    stud = Student.objects.create(institution=inst, prn="2399", roll_number="99", full_name="S99", official_email="s99@gcoek.edu", division=div)
+    case = EscalationCase.objects.create(institution=inst, department=dept, division=div, student=stud, initiator=fac, current_owner=fac, title="Case", description="Desc")
+
+    legacy_rel = "escalation_evidence/2026/01/legacy_doc.pdf"
+    legacy_abs = os.path.join(str(settings.MEDIA_ROOT), legacy_rel)
+    os.makedirs(os.path.dirname(legacy_abs), exist_ok=True)
+    with open(legacy_abs, "wb") as f:
+        f.write(b"%PDF-1.4 legacy %%EOF")
+
+    att = EscalationAttachment.objects.create(
+        case=case, uploaded_by=fac, file=legacy_rel,
+        original_filename="legacy_doc.pdf", file_size=21, mime_type="application/pdf",
+    )
+    call_command("migrate_legacy_evidence")
+    att.refresh_from_db()
+    assert att.file.name.startswith("private/escalation_evidence/")
+    assert not os.path.exists(legacy_abs)
+    assert os.path.exists(os.path.join(str(settings.MEDIA_ROOT), att.file.name))
+
+    # 2. MFA key rotation
+    old_key = Fernet.generate_key().decode("utf-8")
+    new_key = Fernet.generate_key().decode("utf-8")
+    settings.MFA_ENCRYPTION_KEY = old_key
+    mfa = UserMFA.objects.create(user=fac, is_enabled=True, encrypted_secret=encrypt_mfa_secret("JBSWY3DPEHPK3PXP"))
+
+    settings.MFA_ENCRYPTION_KEY = new_key
+    settings.MFA_ENCRYPTION_KEY_PREVIOUS = old_key
+    call_command("rotate_mfa_key")
+    mfa.refresh_from_db()
+
+    settings.MFA_ENCRYPTION_KEY_PREVIOUS = ""
+    assert decrypt_mfa_secret(mfa.encrypted_secret) == "JBSWY3DPEHPK3PXP"

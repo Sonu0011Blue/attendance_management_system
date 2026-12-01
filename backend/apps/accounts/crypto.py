@@ -4,9 +4,23 @@ import os
 import secrets
 import sys
 from django.conf import settings
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+
+def _build_fernet_from_raw(key) -> Fernet:
+    if isinstance(key, str):
+        try:
+            raw = base64.urlsafe_b64decode(key.encode('utf-8'))
+            if len(raw) != 32:
+                digest = hashlib.sha256(key.encode('utf-8')).digest()
+                key = base64.urlsafe_b64encode(digest).decode('utf-8')
+        except Exception:
+            digest = hashlib.sha256(key.encode('utf-8')).digest()
+            key = base64.urlsafe_b64encode(digest).decode('utf-8')
+    return Fernet(key.encode('utf-8') if isinstance(key, str) else key)
+
 
 def get_mfa_fernet() -> Fernet:
     """
@@ -31,18 +45,8 @@ def get_mfa_fernet() -> Fernet:
         )
         derived = kdf.derive(settings.SECRET_KEY.encode('utf-8'))
         key = base64.urlsafe_b64encode(derived).decode('utf-8')
-    elif isinstance(key, str):
-        # Validate / normalize key to 32 bytes urlsafe base64
-        try:
-            raw = base64.urlsafe_b64decode(key.encode('utf-8'))
-            if len(raw) != 32:
-                digest = hashlib.sha256(key.encode('utf-8')).digest()
-                key = base64.urlsafe_b64encode(digest).decode('utf-8')
-        except Exception:
-            digest = hashlib.sha256(key.encode('utf-8')).digest()
-            key = base64.urlsafe_b64encode(digest).decode('utf-8')
 
-    return Fernet(key.encode('utf-8') if isinstance(key, str) else key)
+    return _build_fernet_from_raw(key)
 
 def encrypt_mfa_secret(raw_secret: str) -> str:
     if not raw_secret:
@@ -54,7 +58,13 @@ def decrypt_mfa_secret(encrypted_secret: str) -> str:
     if not encrypted_secret:
         return ""
     cipher = get_mfa_fernet()
-    return cipher.decrypt(encrypted_secret.encode('utf-8')).decode('utf-8')
+    try:
+        return cipher.decrypt(encrypted_secret.encode('utf-8')).decode('utf-8')
+    except InvalidToken:
+        prev_key = getattr(settings, 'MFA_ENCRYPTION_KEY_PREVIOUS', None) or os.getenv('MFA_ENCRYPTION_KEY_PREVIOUS', '')
+        if not prev_key:
+            raise
+        return _build_fernet_from_raw(prev_key).decrypt(encrypted_secret.encode('utf-8')).decode('utf-8')
 
 def generate_recovery_codes(count: int = 8) -> list:
     """

@@ -5,7 +5,6 @@ class Department(TimeStampedModel):
     institution = models.ForeignKey(
         'institutions.Institution',
         on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='departments'
     )
@@ -20,6 +19,12 @@ class Department(TimeStampedModel):
 
     def __str__(self):
         return f"{self.name} ({self.code})"
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None:
+            from apps.institutions.utils import resolve_default_institution_id
+            self.institution_id = resolve_default_institution_id()
+        super().save(*args, **kwargs)
 
 class Program(TimeStampedModel):
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='programs')
@@ -38,7 +43,6 @@ class AcademicYear(TimeStampedModel):
     institution = models.ForeignKey(
         'institutions.Institution',
         on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='academic_years'
     )
@@ -55,8 +59,11 @@ class AcademicYear(TimeStampedModel):
         return self.name
 
     def save(self, *args, **kwargs):
-        if self.is_current and self.institution:
-            AcademicYear.objects.filter(institution=self.institution).exclude(pk=self.pk).update(is_current=False)
+        if self.institution_id is None:
+            from apps.institutions.utils import resolve_default_institution_id
+            self.institution_id = resolve_default_institution_id()
+        if self.is_current and self.institution_id:
+            AcademicYear.objects.filter(institution_id=self.institution_id).exclude(pk=self.pk).update(is_current=False)
         elif self.is_current:
             AcademicYear.objects.exclude(pk=self.pk).update(is_current=False)
         super().save(*args, **kwargs)
@@ -102,7 +109,6 @@ class Subject(TimeStampedModel):
     institution = models.ForeignKey(
         'institutions.Institution',
         on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='subjects'
     )
@@ -121,6 +127,15 @@ class Subject(TimeStampedModel):
 
     def __str__(self):
         return f"{self.code} - {self.name} ({self.subject_type})"
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None:
+            if self.department_id and getattr(self.department, 'institution_id', None):
+                self.institution_id = self.department.institution_id
+            else:
+                from apps.institutions.utils import resolve_default_institution_id
+                self.institution_id = resolve_default_institution_id()
+        super().save(*args, **kwargs)
 
 
 class FacultyAdviserAssignment(TimeStampedModel):

@@ -12,7 +12,6 @@ class Room(TimeStampedModel):
     institution = models.ForeignKey(
         'institutions.Institution',
         on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='rooms'
     )
@@ -30,6 +29,12 @@ class Room(TimeStampedModel):
 
     def __str__(self):
         return f"{self.name} ({self.get_room_type_display()})"
+
+    def save(self, *args, **kwargs):
+        if self.institution_id is None:
+            from apps.institutions.utils import resolve_default_institution_id
+            self.institution_id = resolve_default_institution_id()
+        super().save(*args, **kwargs)
 
 
 class RoomClosure(TimeStampedModel):

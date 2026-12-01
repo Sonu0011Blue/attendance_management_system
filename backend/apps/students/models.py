@@ -11,7 +11,6 @@ class Student(TimeStampedModel):
     institution = models.ForeignKey(
         'institutions.Institution',
         on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='students'
     )
@@ -71,6 +70,9 @@ class Student(TimeStampedModel):
             inst_id = getattr(dept, 'institution_id', None) or (getattr(getattr(sem, 'academic_year', None), 'institution_id', None) if sem else None)
             if inst_id:
                 self.institution_id = inst_id
+        if self.institution_id is None:
+            from apps.institutions.utils import resolve_default_institution_id
+            self.institution_id = resolve_default_institution_id()
         super().save(*args, **kwargs)
 
     def __str__(self):

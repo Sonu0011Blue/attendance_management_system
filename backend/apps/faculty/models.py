@@ -18,7 +18,6 @@ class FacultyAssignment(TimeStampedModel):
     institution = models.ForeignKey(
         'institutions.Institution',
         on_delete=models.PROTECT,
-        null=True,
         blank=True,
         related_name='faculty_assignments'
     )
@@ -84,6 +83,9 @@ class FacultyAssignment(TimeStampedModel):
                 self.institution = self.subject.institution
             elif getattr(self.faculty, 'institution', None):
                 self.institution = self.faculty.institution
+        if not self.institution_id:
+            from apps.institutions.utils import resolve_default_institution_id
+            self.institution_id = resolve_default_institution_id()
         super().save(*args, **kwargs)
 
     def __str__(self):
