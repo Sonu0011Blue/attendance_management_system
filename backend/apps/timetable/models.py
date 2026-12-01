@@ -677,3 +677,51 @@ class TimetableProposalComment(TimeStampedModel):
 
     def __str__(self):
         return f"Comment #{self.id} on Proposal #{self.proposal_id} by {self.author.full_name}"
+
+
+class TimetableVersion(TimeStampedModel):
+    """
+    R7.5: Effective-dated, versioned timetable publication record.
+    Publishing a new version closes the previous active version at `effective_from - 1 day`.
+    """
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='timetable_versions',
+    )
+    division = models.ForeignKey(
+        'academics.Division',
+        on_delete=models.CASCADE,
+        related_name='timetable_versions',
+    )
+    academic_year = models.ForeignKey(
+        'academics.AcademicYear',
+        on_delete=models.CASCADE,
+        related_name='timetable_versions',
+    )
+    version_number = models.PositiveIntegerField(default=1)
+    effective_from = models.DateField()
+    effective_to = models.DateField(null=True, blank=True)
+    source_proposal = models.ForeignKey(
+        DepartmentTimetableProposal,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='published_versions',
+    )
+    is_active = models.BooleanField(default=True, db_index=True)
+    published_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='published_timetable_versions',
+    )
+
+    class Meta:
+        ordering = ['-version_number', '-effective_from']
+
+    def __str__(self):
+        return f"TimetableVersion v{self.version_number} ({self.division} from {self.effective_from})"

@@ -15,7 +15,8 @@ from .models import (
     LectureSession,
     DepartmentTimetableProposal,
     TimetableProposalComment,
-    FacultySchedulingPreference
+    FacultySchedulingPreference,
+    TimetableVersion,
 )
 
 User = get_user_model()
@@ -627,6 +628,33 @@ def publish_timetable_proposal(
                 is_active=True
             )
             new_slots.append(slot_inst)
+
+        # R7.5 & R7.6: Create effective-dated TimetableVersion and reconcile future un-conducted sessions
+        eff_from = timezone.localdate()
+        prev_versions = TimetableVersion.objects.filter(
+            division=division,
+            academic_year=ay,
+            is_active=True,
+        )
+        max_ver = prev_versions.order_by('-version_number').values_list('version_number', flat=True).first() or 0
+        prev_versions.update(is_active=False, effective_to=eff_from - timedelta(days=1))
+        TimetableVersion.objects.create(
+            institution_id=proposal.institution_id,
+            division=division,
+            academic_year=ay,
+            version_number=max_ver + 1,
+            effective_from=eff_from,
+            source_proposal=proposal,
+            is_active=True,
+            published_by=user,
+        )
+        # Reconcile future SCHEDULED sessions without any attendance records
+        LectureSession.objects.filter(
+            division=division,
+            session_date__gte=eff_from,
+            status='SCHEDULED',
+            attendance_records__isnull=True,
+        ).update(status='CANCELLED')
 
         # Update proposal state
         stamp = timezone.now()

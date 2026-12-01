@@ -909,12 +909,12 @@ def test_concurrent_cross_connection_advisory_locks_stress_test(
     successful_inserts = []
     conflict_errors = []
 
-    # 5 overlapping time intervals
+    # 5 pairwise-overlapping time intervals (all share [10:15, 10:45])
     test_intervals = [
         (time(9, 0), time(11, 0)),
-        (time(9, 30), time(10, 30)),
+        (time(9, 30), time(10, 45)),
         (time(10, 0), time(12, 0)),
-        (time(10, 30), time(11, 30)),
+        (time(10, 15), time(11, 30)),
         (time(9, 15), time(10, 45)),
     ]
 

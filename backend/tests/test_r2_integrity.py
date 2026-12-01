@@ -212,3 +212,26 @@ def test_r2_5_and_r2_6_probe_p03_and_stale_correction_and_idempotency(r2_setup):
     r_stale = c_hod.post(f"/api/v1/corrections/requests/{corr2.id}/review/", {"action": "APPROVE"}, format="json")
     assert r_stale.status_code == 409
     assert r_stale.data["error"]["code"] == "STALE_CORRECTION"
+
+
+@pytest.mark.django_db
+def test_postgres_audit_immutability_trigger_blocks_update_and_delete(r2_setup):
+    from django.db import DatabaseError, connection
+
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL-only trigger verification")
+
+    entry = AuditEntry.objects.create(
+        institution=r2_setup["inst"],
+        actor=r2_setup["fac_cs"],
+        action_type="CREATE",
+        entity_name="TriggerProbe",
+        entity_id="99",
+        reason="Immutability check",
+    )
+    with pytest.raises(DatabaseError):
+        with connection.cursor() as cur:
+            cur.execute("UPDATE audit_auditentry SET reason = 'tampered' WHERE id = %s", [entry.id])
+    with pytest.raises(DatabaseError):
+        with connection.cursor() as cur:
+            cur.execute("DELETE FROM audit_auditentry WHERE id = %s", [entry.id])
