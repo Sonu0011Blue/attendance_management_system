@@ -78,10 +78,10 @@ def test_otp_rate_limiting(api_client, faculty_user):
 
 @pytest.mark.django_db
 def test_logout_revokes_token(auth_client_faculty, faculty_token):
-    assert UserToken.objects.filter(key=faculty_token.key).exists()
+    assert UserToken.objects.filter(key_hash=UserToken.hash_token(faculty_token.key)).exists()
     resp = auth_client_faculty.post('/api/v1/auth/logout/')
     assert resp.status_code == 200
-    assert not UserToken.objects.filter(key=faculty_token.key).exists()
+    assert not UserToken.objects.filter(key_hash=UserToken.hash_token(faculty_token.key)).exists()
 
 @pytest.mark.django_db
 def test_current_user_me_endpoint(api_client, auth_client_faculty, faculty_user):
@@ -243,7 +243,7 @@ def test_cookie_based_authentication_and_session_lifecycle(api_client, faculty_u
     # 3. Logout revokes token and deletes cookie
     logout_resp = api_client.post('/api/v1/auth/logout/')
     assert logout_resp.status_code == 200
-    assert not UserToken.objects.filter(key=token_val).exists()
+    assert not UserToken.objects.filter(key_hash=UserToken.hash_token(token_val)).exists()
     # Cookie should be expired / cleared
     assert logout_resp.cookies['ams_token'].value == '' or logout_resp.cookies['ams_token']['max-age'] == 0
 
@@ -323,7 +323,7 @@ def test_cookie_csrf_protection_on_state_modifying_requests(faculty_user):
     valid_client.cookies['csrftoken'] = raw_csrf
     resp_valid = valid_client.post('/api/v1/auth/logout/', HTTP_X_CSRFTOKEN=masked_csrf)
     assert resp_valid.status_code == 200
-    assert not UserToken.objects.filter(key=token.key).exists()
+    assert not UserToken.objects.filter(key_hash=UserToken.hash_token(token.key)).exists()
 
     # Bearer token via Authorization header bypasses CSRF check (machine API client)
     token2 = UserToken.generate(faculty_user)
@@ -398,5 +398,36 @@ def test_unregistered_email_verify_rejected(api_client):
     assert resp.status_code == 401
     assert resp.data['success'] is False
     assert resp.data['error']['code'] == 'OTP_VERIFICATION_FAILED'
+
+
+@pytest.mark.django_db
+def test_b1_token_stored_hashed_idle_expiry_and_logout_all(api_client, faculty_user):
+    tok1 = UserToken.generate(faculty_user)
+    tok2 = UserToken.generate(faculty_user)
+    raw1 = tok1.key
+    raw2 = tok2.key
+
+    # DB must NEVER contain the raw plaintext token
+    assert not UserToken.objects.filter(key=raw1).exists()
+    assert UserToken.objects.filter(key_hash=UserToken.hash_token(raw1)).exists()
+
+    # Authenticating with raw1 works
+    api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {raw1}')
+    assert api_client.get('/api/v1/auth/me/').status_code == 200
+
+    # Idle timeout invalidates stale last_used_at
+    UserToken.objects.filter(key_hash=UserToken.hash_token(raw2)).update(
+        last_used_at=timezone.now() - timedelta(days=30)
+    )
+    api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {raw2}')
+    assert api_client.get('/api/v1/auth/me/').status_code == 401
+
+    # Logout-all revokes all active sessions for the user
+    api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {raw1}')
+    r_all = api_client.post('/api/v1/auth/logout-all/')
+    assert r_all.status_code == 200
+    assert r_all.data['revoked_sessions'] == 2
+    assert UserToken.objects.filter(user=faculty_user).count() == 0
+    assert api_client.get('/api/v1/auth/me/').status_code == 401
 
 

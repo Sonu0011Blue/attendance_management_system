@@ -175,7 +175,7 @@ def build_executive_analytics(institution, filters=None):
     incomplete_past_count = sessions.filter(status='SCHEDULED', session_date__lt=today).count()
     cancelled_count = sessions.filter(status='CANCELLED').count()
     total_term_sessions = conducted_count + scheduled_count + incomplete_past_count
-    completion_rate = round((conducted_count / (conducted_count + incomplete_past_count) * 100), 1) if (conducted_count + incomplete_past_count) > 0 else 100.0
+    completion_rate = round((conducted_count / (conducted_count + incomplete_past_count) * 100), 2) if (conducted_count + incomplete_past_count) > 0 else None
 
     # 4. Students & Bulk Attendance Calculation
     students_qs = Student.objects.filter(
@@ -246,7 +246,7 @@ def build_executive_analytics(institution, filters=None):
             'total_students': d_student_count,
             'defaulters_count': d_defaulters,
             'defaulter_percentage': d_def_rate,
-            'compliant_percentage': round(100.0 - d_def_rate, 1) if d_student_count > 0 else 100.0,
+            'compliant_percentage': round(100.0 - d_def_rate, 2) if d_student_count > 0 else None,
         })
 
     # 6. Subject-Wise Breakdown (Visualization C)
@@ -498,7 +498,7 @@ def _build_cohort_defaulter_distribution(dept_data=None, rows=None, target_thres
             else:
                 brackets[3]['count'] += 1
         for b in brackets:
-            b['percentage'] = round((b['count'] / tot * 100.0), 1)
+            b['percentage'] = round((b['count'] / tot * 100.0), 2)
     elif dept_data:
         tot_students = sum(d.get('total_students', 0) for d in dept_data)
         tot_defaulters = sum(d.get('defaulters_count', 0) for d in dept_data)
@@ -514,10 +514,10 @@ def _build_cohort_defaulter_distribution(dept_data=None, rows=None, target_thres
         brackets[3]['count'] = distinction
 
         if tot_students > 0:
-            brackets[0]['percentage'] = round((crit_def / tot_students * 100.0), 1)
-            brackets[1]['percentage'] = round((reg_def / tot_students * 100.0), 1)
-            brackets[2]['percentage'] = round((good / tot_students * 100.0), 1)
-            brackets[3]['percentage'] = round((distinction / tot_students * 100.0), 1)
+            brackets[0]['percentage'] = round((crit_def / tot_students * 100.0), 2)
+            brackets[1]['percentage'] = round((reg_def / tot_students * 100.0), 2)
+            brackets[2]['percentage'] = round((good / tot_students * 100.0), 2)
+            brackets[3]['percentage'] = round((distinction / tot_students * 100.0), 2)
 
     return brackets
 
@@ -1599,7 +1599,7 @@ def build_statutory_report_data(institution, params=None, user=None):
             'rows': rows,
             'summary': [
                 {'label': 'Students', 'value': str(total_students)},
-                {'label': 'Class average', 'value': f"{avg_pct:.1f}%"},
+                {'label': 'Class average', 'value': f"{avg_pct:.2f}%" if avg_pct is not None else "No sessions held"},
                 {'label': f'Below {target_threshold:.0f}%', 'value': str(below_count), 'red': below_count > 0},
                 {'label': 'Lowest', 'value': lowest_pct_str},
             ],
@@ -1607,7 +1607,7 @@ def build_statutory_report_data(institution, params=None, user=None):
                 'turnout_percentage': avg_pct,
                 'scholars_tracked': total_students,
                 'critical_defaulters': below_count,
-                'compliance_status': 'COMPLIANT' if avg_pct >= target_threshold else 'DEFICIENT',
+                'compliance_status': 'NO_DATA' if avg_pct is None else ('COMPLIANT' if avg_pct >= target_threshold else 'DEFICIENT'),
             },
             'signatures': [
                 {'name': lead_faculty, 'role': 'Subject Teacher'},
@@ -1691,9 +1691,9 @@ def build_statutory_report_data(institution, params=None, user=None):
             })
 
         total_students = len(students)
-        avg_pct = round(sum(overall_pct_list) / len(overall_pct_list), 1) if overall_pct_list else (100.0 if div_sessions.count() == 0 else 0.0)
-        below_count = sum(1 for p in overall_pct_list if p < target_threshold)
-        lowest_pct_str = f"{min(overall_pct_list):.1f}%" if overall_pct_list else "—"
+        avg_pct = round(sum(overall_pct_list) / len(overall_pct_list), 2) if overall_pct_list else None
+        below_count = sum(1 for r in rows if r['low'])
+        lowest_pct_str = f"{min(overall_pct_list):.2f}%" if overall_pct_list else "—"
 
         class_label = f"{division.semester.program.code if division.semester and division.semester.program else 'CSE'} Sem {division.semester.semester_number if division.semester else ''} — {division.name}".strip()
         file_base = f"Student-wise_{division.name.replace(' ', '_')}"
@@ -1716,7 +1716,7 @@ def build_statutory_report_data(institution, params=None, user=None):
             'rows': rows,
             'summary': [
                 {'label': 'Students', 'value': str(total_students)},
-                {'label': 'Class average', 'value': f"{avg_pct:.1f}%"},
+                {'label': 'Class average', 'value': f"{avg_pct:.2f}%" if avg_pct is not None else "No sessions held"},
                 {'label': f'Below {target_threshold:.0f}%', 'value': str(below_count), 'red': below_count > 0},
                 {'label': 'Lowest', 'value': lowest_pct_str},
             ],
@@ -1724,7 +1724,7 @@ def build_statutory_report_data(institution, params=None, user=None):
                 'turnout_percentage': avg_pct,
                 'scholars_tracked': total_students,
                 'critical_defaulters': below_count,
-                'compliance_status': 'COMPLIANT' if avg_pct >= target_threshold else 'DEFICIENT',
+                'compliance_status': 'NO_DATA' if avg_pct is None else ('COMPLIANT' if avg_pct >= target_threshold else 'DEFICIENT'),
             },
             'signatures': [
                 {'name': 'Class Coordinator', 'role': 'Class Coordinator'},
@@ -1802,7 +1802,7 @@ def build_statutory_report_data(institution, params=None, user=None):
 
         defaulter_count = len(defaulters)
         share_pct = round((defaulter_count / total_students_count * 100.0), 1) if total_students_count > 0 else 0.0
-        lowest_pct_str = f"{defaulters[0]['pct']:.1f}%" if defaulters else "—"
+        lowest_pct_str = f"{defaulters[0]['pct']:.2f}%" if defaulters else "—"
         overall_turnout = round(sum(all_pcts) / len(all_pcts), 1) if all_pcts else 100.0
 
         file_base = f"Defaulters_{scope_label.replace(' ', '_').replace('(', '').replace(')', '')}"
@@ -1826,7 +1826,7 @@ def build_statutory_report_data(institution, params=None, user=None):
             'summary': [
                 {'label': 'Students in scope', 'value': str(total_students_count)},
                 {'label': 'Total Defaulters', 'value': str(defaulter_count), 'red': defaulter_count > 0},
-                {'label': 'Defaulter share', 'value': f"{share_pct:.1f}%", 'red': share_pct > 10.0},
+                {'label': 'Defaulter share', 'value': f"{share_pct:.2f}%", 'red': share_pct > 10.0},
                 {'label': 'Lowest attendance', 'value': lowest_pct_str},
             ],
             'kpis': {

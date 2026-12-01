@@ -184,18 +184,48 @@ class EmailOTP(models.Model):
 
 class UserToken(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
+    key_hash = models.CharField(max_length=64, unique=True, null=True, blank=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='auth_tokens')
     created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(db_index=True)
+
+    @staticmethod
+    def hash_token(raw_token: str) -> str:
+        return hashlib.sha256((raw_token or '').encode('utf-8')).hexdigest()
 
     @classmethod
     def generate(cls, user, lifespan_days=30):
-        key = secrets.token_hex(32)
-        expires_at = timezone.now() + timedelta(days=lifespan_days)
-        return cls.objects.create(key=key, user=user, expires_at=expires_at)
+        raw_key = secrets.token_hex(32)
+        digest = cls.hash_token(raw_key)
+        now = timezone.now()
+        expires_at = now + timedelta(days=lifespan_days)
+        token_obj = cls.objects.create(key=digest, key_hash=digest, user=user, last_used_at=now, expires_at=expires_at)
+        # Expose plaintext token only in memory at creation time; DB persists only SHA-256 digest.
+        token_obj.key = raw_key
+        return token_obj
+
+    @classmethod
+    def get_by_raw_token(cls, raw_token: str):
+        if not raw_token:
+            raise cls.DoesNotExist()
+        digest = cls.hash_token(raw_token)
+        token_obj = cls.objects.select_related('user').filter(
+            models.Q(key_hash=digest) | models.Q(key=digest)
+        ).first()
+        if token_obj is None:
+            raise cls.DoesNotExist()
+        return token_obj
 
     def is_valid(self):
-        return timezone.now() < self.expires_at
+        from django.conf import settings
+        now = timezone.now()
+        if now >= self.expires_at:
+            return False
+        idle_hours = getattr(settings, 'TOKEN_IDLE_TIMEOUT_HOURS', 168)
+        if self.last_used_at and (now - self.last_used_at) > timedelta(hours=idle_hours):
+            return False
+        return True
 
 class OTPRateLimit(models.Model):
     identifier = models.CharField(max_length=255, db_index=True)

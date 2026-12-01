@@ -43,13 +43,13 @@ class TokenAuthentication(BaseAuthentication):
             return None
 
         try:
-            token = UserToken.objects.select_related('user').get(key=token_key)
+            token = UserToken.get_by_raw_token(token_key)
         except UserToken.DoesNotExist:
             # Fall back gracefully to HttpOnly session cookie if header token was stale or obsolete
             if not is_cookie_auth and self.cookie_name in request.COOKIES:
                 cookie_key = request.COOKIES[self.cookie_name]
                 try:
-                    token = UserToken.objects.select_related('user').get(key=cookie_key)
+                    token = UserToken.get_by_raw_token(cookie_key)
                     is_cookie_auth = True
                 except UserToken.DoesNotExist:
                     raise exceptions.AuthenticationFailed('Invalid authentication token.')
@@ -58,6 +58,13 @@ class TokenAuthentication(BaseAuthentication):
 
         if not token.is_valid():
             raise exceptions.AuthenticationFailed('Authentication token has expired.')
+
+        from datetime import timedelta
+        from django.utils import timezone
+        now = timezone.now()
+        if token.last_used_at is None or (now - token.last_used_at) > timedelta(minutes=5):
+            UserToken.objects.filter(pk=token.pk).update(last_used_at=now)
+            token.last_used_at = now
 
         if not token.user.is_active:
             raise exceptions.AuthenticationFailed('User account is disabled.')

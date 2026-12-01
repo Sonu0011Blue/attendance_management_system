@@ -312,21 +312,29 @@ class InstitutionSummaryView(APIView):
         student_qs = Student.objects.filter(status='ACTIVE')
         if institution:
             student_qs = student_qs.filter(Q(institution=institution) | Q(institution__isnull=True))
-        active_students = student_qs.select_related(
+        active_students = list(student_qs.select_related(
             'division__semester__program__department'
-        )
+        ))
 
-        # Bulk precompute attendance counts per student
-        statutory_threshold = float(getattr(institution, 'statutory_threshold', 75.0) or 75.0)
-        attendance_stats = {
-            row['student_id']: (row['total'], row['attended'])
-            for row in AttendanceRecord.objects.filter(
-                session__status='CONDUCTED'
-            ).values('student_id').annotate(
-                total=Count('id'),
-                attended=Count('id', filter=Q(status='PRESENT'))
-            )
-        }
+        # Bulk precompute authoritative attendance counts per student (conducted eligible sessions)
+        from apps.reports.services import _compute_bulk_student_metrics
+        from apps.students.models import GuardianContact
+
+        statutory_threshold = float(getattr(institution, 'statutory_attendance_threshold', None) or getattr(institution, 'statutory_threshold', 75.0) or 75.0)
+        conducted_qs = LectureSession.objects.filter(status='CONDUCTED')
+        if institution:
+            conducted_qs = conducted_qs.filter(institution=institution)
+        student_metrics = _compute_bulk_student_metrics(active_students, conducted_qs, statutory_threshold)
+
+        # B2: Strictly verified + consented GuardianContact only (never legacy parent_email)
+        verified_guardian_map = {}
+        for gc in GuardianContact.objects.filter(
+            student__in=active_students,
+            is_verified=True,
+            consent_given=True,
+        ).exclude(email='').order_by('-is_primary', '-verified_at'):
+            if gc.student_id not in verified_guardian_map:
+                verified_guardian_map[gc.student_id] = gc
 
         # Bulk precompute intervention counts and last timestamp per student
         intervention_stats = {
@@ -340,9 +348,11 @@ class InstitutionSummaryView(APIView):
         student_summaries = []
         dept_student_map = {}
         for s in active_students:
-            tot, att = attendance_stats.get(s.id, (0, 0))
-            pct = round((att / tot * 100.0), 2) if tot > 0 else 100.0
-            is_deficient = (pct < statutory_threshold) if tot > 0 else False
+            m = student_metrics.get(s.id, {'attended': 0, 'conducted': 0, 'percentage': 100.0, 'is_deficient': False})
+            tot = m['conducted']
+            att = m['attended']
+            pct = m['percentage'] if tot > 0 else None
+            is_deficient = m['is_deficient']
 
             dept = getattr(getattr(getattr(s.division, 'semester', None), 'program', None), 'department', None)
             dept_id = dept.id if dept else None
@@ -350,6 +360,7 @@ class InstitutionSummaryView(APIView):
             dept_code = dept.code if dept else 'GEN'
             div_name = s.division.name if s.division else 'N/A'
 
+            vg = verified_guardian_map.get(s.id)
             int_count, last_int = intervention_stats.get(s.id, (0, None))
             summary = {
                 'student_id': s.id,
@@ -365,9 +376,10 @@ class InstitutionSummaryView(APIView):
                 'total_conducted': tot,
                 'total_attended': att,
                 'is_deficient': is_deficient,
-                'has_parent_email': bool(s.parent_email),
-                'parent_email': s.parent_email or None,
-                'parent_name': s.parent_name or '',
+                'has_verified_guardian': bool(vg),
+                'has_parent_email': bool(vg),
+                'parent_email': vg.email.strip() if vg else None,
+                'parent_name': vg.full_name if vg else '',
                 'official_email': s.official_email,
                 'interventions_count': int_count,
                 'last_intervention_at': last_int.isoformat() if last_int else None,
@@ -394,11 +406,13 @@ class InstitutionSummaryView(APIView):
         for d in departments:
             dept_students = dept_student_map.get(d.id, [])
             count = len(dept_students)
-            if count > 0:
-                avg_pct = round(sum(s['attendance_pct'] for s in dept_students) / count, 2)
+            dept_cond = sum(s['total_conducted'] for s in dept_students)
+            dept_att = sum(s['total_attended'] for s in dept_students)
+            if dept_cond > 0:
+                avg_pct = round((dept_att / dept_cond) * 100.0, 2)
                 defaulters = sum(1 for s in dept_students if s['is_deficient'])
             else:
-                avg_pct = 100.0
+                avg_pct = None
                 defaulters = 0
 
             dept_list.append({
@@ -414,7 +428,9 @@ class InstitutionSummaryView(APIView):
 
         # Overall Institution Metrics
         total_students_count = len(student_summaries)
-        overall_avg = round(sum(s['attendance_pct'] for s in student_summaries) / total_students_count, 2) if total_students_count > 0 else 100.0
+        total_cond_all = sum(s['total_conducted'] for s in student_summaries)
+        total_att_all = sum(s['total_attended'] for s in student_summaries)
+        overall_avg = round((total_att_all / total_cond_all) * 100.0, 2) if total_cond_all > 0 else None
         total_defaulters_count = sum(1 for s in student_summaries if s['is_deficient'])
         total_faculty_count = User.objects.filter(role='FACULTY', is_active=True).count()
 

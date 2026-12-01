@@ -167,12 +167,36 @@ class LogoutView(APIView):
     )
     def post(self, request):
         if hasattr(request, 'auth') and isinstance(request.auth, UserToken):
-            request.auth.delete()
+            UserToken.objects.filter(pk=request.auth.pk).delete()
         elif 'ams_token' in request.COOKIES:
-            UserToken.objects.filter(key=request.COOKIES['ams_token']).delete()
+            digest = UserToken.hash_token(request.COOKIES['ams_token'])
+            UserToken.objects.filter(key_hash=digest).delete()
+            UserToken.objects.filter(key=digest).delete()
 
         resp = Response({'success': True, 'message': 'Logged out successfully.'})
         # SEC-01: Clear the HttpOnly session cookie upon logout
+        resp.delete_cookie('ams_token', path='/')
+        return resp
+
+
+class LogoutAllView(APIView):
+    """
+    R3.4 / B1: Revokes all active sessions/tokens for the authenticated user.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        deleted_count, _ = UserToken.objects.filter(user=request.user).delete()
+        log_audit_entry(
+            actor=request.user,
+            action_type='UPDATE',
+            entity_name='UserToken',
+            entity_id=str(request.user.id),
+            reason=f"Signed out of all {deleted_count} active session(s)",
+            client_ip=get_client_ip(request),
+            institution=request.user.institution,
+        )
+        resp = Response({'success': True, 'revoked_sessions': deleted_count, 'message': 'All sessions signed out.'})
         resp.delete_cookie('ams_token', path='/')
         return resp
 

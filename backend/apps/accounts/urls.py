@@ -5,6 +5,7 @@ from .views import (
     OTPVerifyView,
     CurrentUserView,
     LogoutView,
+    LogoutAllView,
     UserViewSet,
     AuthenticatorLoginStartView,
     MFALoginVerifyView,
@@ -33,6 +34,7 @@ urlpatterns = [
     path('otp/verify/', OTPVerifyView.as_view(), name='otp-verify'),
     path('me/', CurrentUserView.as_view(), name='current-user'),
     path('logout/', LogoutView.as_view(), name='logout'),
+    path('logout-all/', LogoutAllView.as_view(), name='logout-all'),
 
     # Profile & Security Endpoints
     path('profile/', UserProfileView.as_view(), name='user-profile'),

@@ -319,9 +319,11 @@ def test_permanent_failure_after_max_retries():
 # 10. Multiple concurrent workers — skip-locked batch claim safety
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="R0.5 / GAP-NOT-03: SQLite lacks SELECT FOR UPDATE SKIP LOCKED; verified on PostgreSQL in R5/R8.",
+from django.db import connection
+
+@pytest.mark.skipif(
+    connection.vendor != "postgresql",
+    reason="R0.5 / GAP-NOT-03: SQLite lacks SELECT FOR UPDATE SKIP LOCKED; enforced strictly on PostgreSQL.",
 )
 @pytest.mark.django_db(transaction=True)
 @CONSOLE_EMAIL_OVERRIDES
