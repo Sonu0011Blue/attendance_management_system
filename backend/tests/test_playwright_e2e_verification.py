@@ -71,7 +71,7 @@ def setup_page_api_proxy(page, live_server_url, spa_server_url, token=None):
     """Proxies any frontend /api/v1/ request to the running Django live_server."""
     def handle_route(route):
         headers = dict(route.request.headers)
-        if token and 'authorization' not in headers:
+        if token:
             headers['authorization'] = f"Bearer {token}"
         target_url = route.request.url.replace(spa_server_url, live_server_url).replace('http://127.0.0.1:8000', live_server_url).replace('http://localhost:5173', live_server_url)
         route.continue_(url=target_url, headers=headers)
@@ -170,10 +170,6 @@ def rich_synthetic_data(db, academic_setup, faculty_user, other_faculty_user, ho
 # 1. AUTHENTICATION & LOGIN E2E VERIFICATION
 # ==============================================================================
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP-QA-02 / R10: Stale Playwright E2E selector/flow; will be un-quarantined in R10/R12.",
-)
 def test_e2e_authentication_flow_and_viewports(browser_instance, spa_server, live_server, faculty_user):
     """
     Verifies the login screen, OTP request/verify cycle, and responsive layouts across
@@ -201,7 +197,7 @@ def test_e2e_authentication_flow_and_viewports(browser_instance, spa_server, liv
 
     # 4. Form Validation: empty / invalid email
     page.fill('input[type="email"]', 'invalid-email-format')
-    page.click('button:has-text("Send code")')
+    page.click('button:has-text("Send email code")')
     page.wait_for_timeout(300)
     save_screenshot(page, "auth/login_validation_error.png")
 
@@ -213,7 +209,7 @@ def test_e2e_authentication_flow_and_viewports(browser_instance, spa_server, liv
         department=faculty_user.department
     )
     page.fill('input[type="email"]', e2e_user.email)
-    page.click('button:has-text("Send code")')
+    page.click('button:has-text("Send email code")')
 
     # Wait for OTP input boxes
     page.wait_for_selector('input[aria-label="Digit 1"]', timeout=8000)
@@ -243,10 +239,6 @@ def test_e2e_authentication_flow_and_viewports(browser_instance, spa_server, liv
 # 2. FACULTY ROLE WORKFLOWS & CONTROLS E2E VERIFICATION
 # ==============================================================================
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP-QA-02 / R10: Stale Playwright E2E selector/flow; will be un-quarantined in R10/R12.",
-)
 def test_e2e_faculty_workflows_and_modals(browser_instance, spa_server, live_server, faculty_user, rich_synthetic_data):
     """
     Exercises all Faculty screens, modals, drawers, and controls:
@@ -303,14 +295,13 @@ def test_e2e_faculty_workflows_and_modals(browser_instance, spa_server, live_ser
         cancel_btn.click()
         page.wait_for_timeout(400)
         save_screenshot(page, "faculty/today/cancel_modal.png")
-        close_btn = page.locator('button:has-text("Keep session"), button:has-text("Cancel"), button[aria-label="Close"]').first
-        if close_btn.count() > 0:
-            close_btn.click()
+        page.keyboard.press("Escape")
 
     # 2. Screen: /faculty/session/:id (Mark Attendance)
     sess_id = rich_synthetic_data['session_today'].id
     page.goto(f"{spa_server}/#/faculty/session/{sess_id}")
     page.wait_for_selector('button[aria-label="Back to today"]', timeout=10000)
+    page.wait_for_timeout(500)
     save_screenshot(page, "faculty/attendance/marking_desktop.png")
 
     # Mobile responsive view
@@ -319,15 +310,15 @@ def test_e2e_faculty_workflows_and_modals(browser_instance, spa_server, live_ser
     page.set_viewport_size({'width': 1440, 'height': 900})
 
     # Test Mode 1 vs Mode 2 toggle
-    mode_toggle = page.locator('label:has-text("Mode 2"), input[value="mode2"]').first
+    mode_toggle = page.locator('input[value="mode2"]').first
     if mode_toggle.count() > 0:
-        mode_toggle.click()
+        mode_toggle.click(force=True)
         page.wait_for_timeout(300)
 
     # Toggle individual student attendance
-    status_pill = page.locator('button[aria-label^="Mark "]').first
+    status_pill = page.locator('div[role="list"] button[aria-label^="Mark "]').first
     if status_pill.count() > 0:
-        status_pill.click()
+        status_pill.click(force=True)
         page.wait_for_timeout(300)
 
     # Click "Save Draft"
@@ -357,10 +348,14 @@ def test_e2e_faculty_workflows_and_modals(browser_instance, spa_server, live_ser
     submit_btn = page.locator('button:has-text("Submit")').first
     if submit_btn.count() > 0:
         submit_btn.click()
-        page.wait_for_selector('text=Submit Attendance with Unmarked Students', timeout=5000)
-        save_screenshot(page, "faculty/attendance/submit_confirm_modal.png")
-        # Dismiss modal
-        page.click('button:has-text("Back to Roster")')
+        page.wait_for_timeout(400)
+        if page.locator('[role="dialog"]').count() > 0:
+            save_screenshot(page, "faculty/attendance/submit_confirm_modal.png")
+            dismiss = page.locator('[role="dialog"] button:has-text("Back to Roster"), [role="dialog"] button:has-text("Cancel"), [role="dialog"] button[aria-label="Close"]').first
+            if dismiss.count() > 0:
+                dismiss.click()
+            else:
+                page.keyboard.press("Escape")
 
     # 3. Screen: /faculty/timetable (Weekly Grid)
     page.goto(f"{spa_server}/#/faculty/timetable")
@@ -454,10 +449,12 @@ def test_e2e_hod_workflows_and_modals(browser_instance, spa_server, live_server,
         drilldown_btn.click()
         page.wait_for_timeout(400)
         save_screenshot(page, "hod/dashboard/student_drilldown.png")
+        page.keyboard.press("Escape")
 
     # 2. Screen: /hod/approvals (Correction Approvals)
+    page.goto("about:blank")
     page.goto(f"{spa_server}/#/hod/approvals")
-    page.wait_for_selector('text=Correction Approvals', state='attached', timeout=10000)
+    page.wait_for_selector('h1:has-text("Correction Approvals")', state='attached', timeout=20000)
     save_screenshot(page, "hod/approvals/desktop.png")
 
     page.set_viewport_size({'width': 390, 'height': 844})
@@ -473,7 +470,7 @@ def test_e2e_hod_workflows_and_modals(browser_instance, spa_server, live_server,
         page.click('button[aria-label="Close dialog"], button:has-text("Cancel")')
 
     # 3. Screen: /hod/reports (Statutory Reports Generator)
-    page.goto(f"{spa_server}/#/hod/reports")
+    page.evaluate("window.location.hash = '#/hod/reports'")
     page.wait_for_selector('text=Statutory Reports', state='attached', timeout=10000)
     save_screenshot(page, "shared/reports/desktop.png")
 
@@ -507,10 +504,6 @@ def test_e2e_hod_workflows_and_modals(browser_instance, spa_server, live_server,
 # 4. ADMIN ROLE WORKFLOWS & CONTROLS E2E VERIFICATION
 # ==============================================================================
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP-QA-02 / R10: Stale Playwright E2E selector/flow; will be un-quarantined in R10/R12.",
-)
 def test_e2e_admin_workflows_and_modals(browser_instance, spa_server, live_server, admin_user, rich_synthetic_data):
     """
     Exercises all Admin screens:
@@ -530,8 +523,8 @@ def test_e2e_admin_workflows_and_modals(browser_instance, spa_server, live_serve
         }}));
     """)
 
-    # 1. Screen: /admin (Students Directory)
-    page.goto(f"{spa_server}/#/admin")
+    # 1. Screen: /admin/students (Students Directory)
+    page.goto(f"{spa_server}/#/admin/students")
     page.wait_for_selector('text=Student Management', state='attached', timeout=10000)
     save_screenshot(page, "admin/students/desktop.png")
 

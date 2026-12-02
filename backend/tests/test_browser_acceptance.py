@@ -55,10 +55,6 @@ def browser_instance():
         yield browser
         browser.close()
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP-QA-02 / R10: Stale login button selector ('Send code'); will be un-quarantined in R10/R12.",
-)
 def test_browser_otp_login_and_role_navigation(browser_instance, spa_server):
     """Test 1: Verify OTP login form, challenge verification, and redirection to faculty dashboard."""
     context = browser_instance.new_context()
@@ -86,8 +82,23 @@ def test_browser_otp_login_and_role_navigation(browser_instance, spa_server):
                     'is_active': True
                 }
             }))
+        elif '/auth/me/' in url:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'user': {
+                    'id': 4,
+                    'email': 's.patil@gcoek.ac.in',
+                    'full_name': 'Prof. S. R. Patil',
+                    'role': 'FACULTY',
+                    'department': 1,
+                    'is_active': True
+                }
+            }))
+        elif '/institutions/public/current/' in url:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'name': 'GCOEK', 'code': 'GCOEK', 'statutory_attendance_threshold': 75.0
+            }))
         else:
-            route.continue_()
+            route.fulfill(status=200, content_type='application/json', body=json.dumps([]))
 
     page.route('**/api/v1/**', handle_auth)
 
@@ -96,7 +107,7 @@ def test_browser_otp_login_and_role_navigation(browser_instance, spa_server):
 
     # Fill email
     page.fill('input[type="email"]', 's.patil@gcoek.ac.in')
-    page.click('button:has-text("Send code")')
+    page.click('button:has-text("Send email code")')
 
     # Wait for OTP input step
     page.wait_for_selector('input[aria-label="Digit 1"]')

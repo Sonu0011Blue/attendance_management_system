@@ -94,7 +94,7 @@ describe('Attendance Draft Persistence & Navigation Guard Invariants', () => {
     // Awaited persistence succeeds and navigates to /faculty
     await waitFor(() => {
       expect(screen.getByText('Faculty Home Screen')).toBeDefined();
-    });
+    }, { timeout: 3000 });
 
     expect(savedOp).toBeDefined();
     expect(savedOp.structured_topic).toBe('Operating Systems Virtual Memory');

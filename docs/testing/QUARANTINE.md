@@ -1,13 +1,12 @@
-# Quarantined Tests (`xfail(strict=True)`)
+# Test Quarantine Register (R0.4 / Phase 4)
 
-Last updated: 2026-11-30 (Phase R10.2)
+All previously quarantined browser tests have been fixed, unquarantined, and verified passing in CI and locally:
 
-No test may be silently skipped. Quarantined tests are marked `pytest.mark.xfail(strict=True)` with a tracked Gap ID and target phase.
+- `test_browser_otp_login_and_role_navigation` (`backend/tests/test_browser_acceptance.py`) — **Active & Passing** (updated `"Send email code"` selector and `/auth/me/` mock).
+- `test_e2e_authentication_flow_and_viewports` (`backend/tests/test_playwright_e2e_verification.py`) — **Active & Passing**.
+- `test_e2e_faculty_workflows_and_modals` (`backend/tests/test_playwright_e2e_verification.py`) — **Active & Passing**.
+- `test_e2e_hod_workflows_and_modals` (`backend/tests/test_playwright_e2e_verification.py`) — **Active & Passing**.
+- `test_e2e_admin_workflows_and_modals` (`backend/tests/test_playwright_e2e_verification.py`) — **Active & Passing**.
+- `test_real_browser_to_django_live_workflow` (`backend/tests/test_live_browser_integration.py`) — **Active & Passing** (`409` on finalized session).
 
-| Test | File | Reason / Gap | Target Phase |
-|---|---|---|---|
-| `test_browser_otp_login_and_role_navigation` | `backend/tests/test_browser_acceptance.py` | Stale login button selector (`Send code`) after login UI update (GAP-QA-02) | R12.1 |
-| `test_e2e_authentication_flow_and_viewports` | `backend/tests/test_playwright_e2e_verification.py` | Stale Playwright E2E selector/flow after frontend updates (GAP-QA-02) | R12.1 |
-| `test_e2e_faculty_workflows_and_modals` | `backend/tests/test_playwright_e2e_verification.py` | Stale Playwright E2E selector/flow after frontend updates (GAP-QA-02) | R12.1 |
-| `test_e2e_admin_workflows_and_modals` | `backend/tests/test_playwright_e2e_verification.py` | Stale Playwright E2E selector/flow after frontend updates (GAP-QA-02) | R12.1 |
-| `test_concurrent_workers_do_not_double_deliver` | `backend/tests/test_notification_reliability.py` | SQLite lacks `SELECT FOR UPDATE SKIP LOCKED` (GAP-NOT-03); verified on PostgreSQL | R5 / R8 |
+No non-strict `@pytest.mark.xfail` markers remain in the test suite.

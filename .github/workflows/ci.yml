@@ -38,7 +38,12 @@ jobs:
     - name: Install Dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        pip install -r requirements.lock
+        pip install pip-audit
+
+    - name: Python Dependency Vulnerability Audit (pip-audit)
+      run: |
+        pip-audit -r requirements.lock
 
     - name: Verify Codebase Intelligence & Graph Integrity
       run: |
@@ -82,6 +87,14 @@ jobs:
         python manage.py migrate --noinput
         python -m pytest tests/ -q --ignore=tests/test_browser_acceptance.py --ignore=tests/test_live_browser_integration.py --ignore=tests/test_playwright_e2e_verification.py
 
+    - name: Verify PostgreSQL Suite Leaves Repository Clean
+      run: |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "ERROR: PostgreSQL test suite mutated tracked/untracked files:"
+          git status --short
+          exit 1
+        fi
+
   frontend-build:
     name: Frontend Typecheck, Unit Tests & Production Build
     runs-on: ubuntu-latest
@@ -101,6 +114,10 @@ jobs:
       working-directory: frontend
       run: npm ci
 
+    - name: Production Dependency Vulnerability Audit (npm audit --omit=dev)
+      working-directory: frontend
+      run: npm audit --omit=dev
+
     - name: TypeScript Type Check
       working-directory: frontend
       run: npm run typecheck
@@ -112,6 +129,14 @@ jobs:
     - name: Production Build
       working-directory: frontend
       run: npm run build
+
+    - name: Verify Frontend Job Leaves Repository Clean
+      run: |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "ERROR: Frontend job mutated tracked/untracked files:"
+          git status --short
+          exit 1
+        fi
 
   browser-acceptance:
     name: Playwright Browser Acceptance Suite
@@ -144,7 +169,7 @@ jobs:
     - name: Install Python Dependencies & Playwright Browsers
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        pip install -r requirements.lock
         pip install playwright
         python -m playwright install --with-deps chromium
 
@@ -154,4 +179,37 @@ jobs:
         SECRET_KEY: "ci-validation-dummy-secret-key-must-be-long-enough-for-django"
       run: |
         cd backend
-        python -m pytest tests/test_browser_acceptance.py tests/test_live_browser_integration.py -v
+        python -m pytest tests/test_browser_acceptance.py tests/test_live_browser_integration.py tests/test_playwright_e2e_verification.py -v
+
+    - name: Verify Browser Job Leaves Repository Clean
+      run: |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "ERROR: Browser job mutated tracked/untracked files:"
+          git status --short
+          exit 1
+        fi
+
+  docker-lock-smoke:
+    name: Production Docker Build (requirements.lock) & Startup Smoke Test
+    runs-on: ubuntu-latest
+    needs: [validate-and-test]
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Build Production Image from requirements.lock
+      run: |
+        docker build -f backend/Dockerfile -t ams-backend-ci-smoke .
+
+    - name: Smoke Test Django & WSGI Startup
+      run: |
+        docker run --rm -e DJANGO_SETTINGS_MODULE=config.settings -e DEBUG=False -e SECRET_KEY=ci-smoke-test-secret-key-at-least-fifty-characters-long-123456 -e ALLOWED_HOSTS=localhost -e DATABASE_URL=sqlite:////tmp/smoke.sqlite3 -e NOTIFICATION_DISPATCH_MODE=polling ams-backend-ci-smoke python -c "import django; django.setup(); from config.wsgi import application; print('WSGI_SMOKE_OK')"
+
+    - name: Verify Docker Job Leaves Repository Clean
+      run: |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "ERROR: Docker job mutated tracked/untracked files:"
+          git status --short
+          exit 1
+        fi

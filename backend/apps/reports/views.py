@@ -1204,10 +1204,10 @@ class DepartmentSubjectAnalyticsView(APIView):
             })
 
         # Multi-subject comparison summary
-        best_subject = max(subject_results, key=lambda x: x['attendance_pct']) if subject_results else None
-        worst_subject = min([s for s in subject_results if s['sessions_conducted'] > 0], key=lambda x: x['attendance_pct']) if any(s['sessions_conducted'] > 0 for s in subject_results) else None
-        active_subjs = [s for s in subject_results if s['sessions_conducted'] > 0]
-        avg_subj_pct = round(sum(s['attendance_pct'] for s in active_subjs) / len(active_subjs), 1) if active_subjs else 0.0
+        active_subjs = [s for s in subject_results if s['sessions_conducted'] > 0 and s['attendance_pct'] is not None]
+        best_subject = max(active_subjs, key=lambda x: x['attendance_pct']) if active_subjs else None
+        worst_subject = min(active_subjs, key=lambda x: x['attendance_pct']) if active_subjs else None
+        avg_subj_pct = round(sum(s['attendance_pct'] for s in active_subjs) / len(active_subjs), 2) if active_subjs else None
 
         return Response({
             'success': True,
