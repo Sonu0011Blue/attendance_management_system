@@ -249,6 +249,7 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry
                     to_update.append(st)
                 else:
                     new_st = Student(
+                        institution_id=item['division'].semester.program.department.institution_id,
                         prn=item['prn'],
                         roll_number=item['roll_number'],
                         full_name=item['full_name'],

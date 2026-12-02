@@ -200,7 +200,8 @@ def submit_correction_request(
     )
     is_within_window = elapsed_working_hours <= window_hours
     is_author = (user == record.marked_by or user == record.session.faculty)
-    is_hod_direct = (user.role == 'HOD' and not (is_within_window and is_author))
+    # INST-10 interim default: HOD direct attendance correction bypass is disabled.
+    is_hod_direct = False
 
     with transaction.atomic():
         record = AttendanceRecord.objects.select_for_update().get(pk=record.pk)

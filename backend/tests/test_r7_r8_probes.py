@@ -29,13 +29,19 @@ def test_probe_p06_cannot_publish_proposal_from_draft():
     div = Division.objects.create(semester=sem, name="CS-A")
     hod = User.objects.create_user(email="hod@gcoek.edu", full_name="HOD CS", role="HOD", institution=inst, department=dept)
 
+    office = User.objects.create_user(email="office@gcoek.edu", full_name="Office", role="INSTITUTE_OFFICE", institution=inst)
+
     prop = DepartmentTimetableProposal.objects.create(
         institution=inst, department=dept, academic_year=ay, semester=sem, division=div,
         title="Draft Proposal", created_by=hod, status="DEPARTMENT_DRAFT",
     )
 
     c_hod = _client(hod)
-    resp = c_hod.post(f"/api/v1/timetable/proposals/{prop.id}/publish/")
+    resp_hod = c_hod.post(f"/api/v1/timetable/proposals/{prop.id}/publish/")
+    assert resp_hod.status_code == 403
+
+    c_office = _client(office)
+    resp = c_office.post(f"/api/v1/timetable/proposals/{prop.id}/publish/")
     assert resp.status_code == 409
     assert resp.data["code"] == "ILLEGAL_TRANSITION"
     prop.refresh_from_db()

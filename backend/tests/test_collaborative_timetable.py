@@ -478,11 +478,15 @@ def test_collaborative_proposal_workflow_and_atomic_publish(setup_collab_data):
     assert resp_res.status_code == status.HTTP_200_OK
     assert resp_res.data['data']['faculty_responses']['prop-slot-101']['status'] == 'ACCEPTED'
 
-    # Step 5: HOD finalizes proposal
+    # Step 5: HOD finalizes proposal and submits for institutional review
     client.force_authenticate(user=d['hod_cse'])
     fin_res = client.post(f"/api/v1/timetable/proposals/{proposal_id}/finalize_department/")
     assert fin_res.status_code == status.HTTP_200_OK
     assert fin_res.data['data']['status'] == 'DEPARTMENT_FINALIZATION'
+
+    rev_res = client.post(f"/api/v1/timetable/proposals/{proposal_id}/submit_institutional_review/")
+    assert rev_res.status_code == status.HTTP_200_OK
+    assert rev_res.data['data']['status'] == 'INSTITUTIONAL_REVIEW'
 
     # Step 6: Institute Office publishes proposal
     client.force_authenticate(user=d['office_user'])

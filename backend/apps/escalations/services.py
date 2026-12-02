@@ -16,6 +16,11 @@ from .models import (
 )
 
 
+class HierarchyResolutionError(ValueError):
+    """Raised when academic hierarchy (Department/HOD/Principal) is missing for escalation routing."""
+    pass
+
+
 class EscalationWorkflowService:
     """
     Core Business Logic & Validated State Machine for Academic Escalations.
@@ -99,14 +104,20 @@ class EscalationWorkflowService:
     def resolve_academic_hierarchy(student: Student, division: Optional[Division] = None) -> Dict[str, Any]:
         """
         Resolves authoritative academic reporting roles for a student.
+        Fails explicitly (HierarchyResolutionError) if department, HOD, or Principal
+        is missing — never falls back to arbitrary departments or institutions.
         """
         div = division or student.division
         dept = None
         if div and div.semester and div.semester.program:
             dept = div.semester.program.department
         if not dept:
-            dept = Department.objects.first()
-        
+            raise HierarchyResolutionError(
+                f"Cannot resolve academic department for student '{student.roll_number}'."
+            )
+
+        institution_id = dept.institution_id
+
         # 1. Class Coordinator / Faculty Adviser
         coordinator = None
         if div:
@@ -124,15 +135,35 @@ class EscalationWorkflowService:
             if coord_assign:
                 coordinator = coord_assign.faculty
 
-        # 2. Head of Department (HOD)
-        hod = None
-        if dept:
-            hod = User.objects.filter(role='HOD', department=dept).first()
+        # 2. Head of Department (HOD) — strictly scoped to department & institution
+        hod = User.objects.filter(
+            role='HOD',
+            department=dept,
+            institution_id=institution_id,
+            is_active=True,
+        ).first()
         if not hod:
-            hod = User.objects.filter(role='HOD').first()
+            raise HierarchyResolutionError(
+                f"No active HOD configured for department '{dept.name}'."
+            )
 
-        # 3. Principal / Institutional Authority
-        principal = User.objects.filter(role__in=['PRINCIPAL', 'ADMIN']).first()
+        # 3. Principal / Institutional Authority — strictly scoped to institution
+        principal = (
+            User.objects.filter(
+                role='PRINCIPAL',
+                institution_id=institution_id,
+                is_active=True,
+            ).first()
+            or User.objects.filter(
+                role='ADMIN',
+                institution_id=institution_id,
+                is_active=True,
+            ).first()
+        )
+        if not principal:
+            raise HierarchyResolutionError(
+                f"No active Principal or Admin configured for institution of department '{dept.name}'."
+            )
 
         return {
             'department': dept,

@@ -786,6 +786,7 @@ from .proposal_services import (
     send_proposal_to_faculty,
     record_faculty_response,
     finalize_department_proposal,
+    submit_proposal_for_institutional_review,
     publish_timetable_proposal
 )
 
@@ -1185,6 +1186,28 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         except Exception as e:
             return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+    @action(detail=True, methods=['post'], url_path='submit_institutional_review')
+    def submit_institutional_review(self, request, pk=None):
+        """
+        HOD submits finalized departmental proposal for institutional review.
+        """
+        from .proposal_services import IllegalProposalTransitionError
+        proposal = self.get_object()
+        user = request.user
+        try:
+            updated = submit_proposal_for_institutional_review(proposal, user)
+            return Response({
+                'success': True,
+                'message': 'Proposal submitted for institutional review.',
+                'data': DepartmentTimetableProposalSerializer(updated).data
+            })
+        except IllegalProposalTransitionError as ite:
+            return Response({'success': False, 'code': 'ILLEGAL_TRANSITION', 'message': str(ite)}, status=status.HTTP_409_CONFLICT)
+        except PermissionDenied:
+            raise
+        except Exception as e:
+            return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
     @action(detail=True, methods=['post'], url_path='publish')
     def publish(self, request, pk=None):
         """
@@ -1192,7 +1215,7 @@ class DepartmentTimetableProposalViewSet(viewsets.ModelViewSet):
         """
         user = request.user
         role = getattr(user, 'role', '')
-        if role not in ['INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'HOD']:
+        if role not in ['INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'PLATFORM_ADMIN']:
             raise PermissionDenied("You do not have permission to publish authoritative timetables.")
 
         proposal = self.get_object()

@@ -328,9 +328,13 @@ ALLOWED_PROPOSAL_TRANSITIONS = {
         'from_states': ('FACULTY_COORDINATION',),
         'roles': ('HOD', 'ADMIN', 'PLATFORM_ADMIN'),
     },
+    'submit_institutional_review': {
+        'from_states': ('DEPARTMENT_FINALIZATION',),
+        'roles': ('HOD', 'ADMIN', 'PLATFORM_ADMIN'),
+    },
     'publish': {
-        'from_states': ('DEPARTMENT_FINALIZATION', 'INSTITUTIONAL_REVIEW'),
-        'roles': ('INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'HOD', 'PLATFORM_ADMIN'),
+        'from_states': ('INSTITUTIONAL_REVIEW',),
+        'roles': ('INSTITUTE_OFFICE', 'ADMIN', 'PRINCIPAL', 'PLATFORM_ADMIN'),
     },
 }
 
@@ -571,13 +575,52 @@ def finalize_department_proposal(
     return proposal
 
 
+def submit_proposal_for_institutional_review(
+    proposal: DepartmentTimetableProposal,
+    user
+) -> DepartmentTimetableProposal:
+    """
+    INST-08 / R7.1: HOD submits finalized departmental proposal for institutional review
+    before Institute Office / Principal can publish.
+    """
+    _assert_proposal_transition(proposal, user, 'submit_institutional_review')
+    conflict_report = detect_proposal_conflicts(proposal)
+    if conflict_report['has_hard_conflicts']:
+        proposal.status = 'CONFLICT_DETECTED'
+        proposal.save()
+        raise ValidationError({
+            "message": "Cannot submit for institutional review with active hard collisions.",
+            "conflicts": conflict_report['conflicts']
+        })
+
+    proposal.status = 'INSTITUTIONAL_REVIEW'
+    stamp = timezone.now().isoformat()
+
+    proposal.history.append({
+        'action': 'SUBMIT_INSTITUTIONAL_REVIEW',
+        'actor': user.full_name,
+        'timestamp': stamp,
+        'summary': "Submitted finalized proposal for institutional review."
+    })
+    proposal.save()
+
+    TimetableProposalComment.objects.create(
+        proposal=proposal,
+        author=user,
+        action_type='INSTITUTIONAL_REVIEW',
+        comment="Proposal submitted for institutional review prior to publication."
+    )
+
+    return proposal
+
+
 def publish_timetable_proposal(
     proposal: DepartmentTimetableProposal,
     user
 ) -> DepartmentTimetableProposal:
     """
     Atomic Publication of Approved Timetable Proposal:
-    0. Enforce RBAC (_assert_proposal_transition) and state machine (DEPARTMENT_FINALIZATION or INSTITUTIONAL_REVIEW).
+    0. Enforce RBAC (_assert_proposal_transition) and state machine (INSTITUTIONAL_REVIEW only).
     1. Pre-flight revalidation immediately before committing.
     2. Atomic database transaction:
        - Deactivates previous active slots for division & academic year.

@@ -76,6 +76,7 @@ class AdminStudentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Student
         fields = '__all__'
+        read_only_fields = ['institution']
 
     def get_attendance_summary(self, obj):
         return compute_student_summary(obj)

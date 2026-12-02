@@ -30,7 +30,7 @@ from .serializers import (
     EscalationAttachmentSerializer,
     EscalationActionDirectiveSerializer,
 )
-from .services import EscalationWorkflowService
+from .services import EscalationWorkflowService, HierarchyResolutionError
 
 
 class EscalationCaseListView(APIView):
@@ -183,25 +183,31 @@ class EscalationCaseListView(APIView):
             lectures_cond = calc.get('conducted_lectures', 0)
             lectures_att = calc.get('attended_lectures', 0)
 
-        case = EscalationWorkflowService.create_case(
-            initiator=request.user,
-            student=student,
-            concern_category=data['concern_category'],
-            severity=data.get('severity', EscalationCase.Severity.MEDIUM),
-            title=data['title'],
-            description=data['description'],
-            subject=subject,
-            division=division,
-            actions_attempted=data.get('actions_attempted', ''),
-            recommended_action=data.get('recommended_action', ''),
-            intended_recipient_role=data.get('intended_recipient_role', EscalationCase.EscalationLevel.HOD),
-            is_confidential=data.get('is_confidential', False),
-            attendance_percentage=att_pct,
-            lectures_conducted=lectures_cond,
-            lectures_attended=lectures_att,
-            evidence_summary=data.get('evidence_summary', ''),
-            ip_address=request.META.get('REMOTE_ADDR')
-        )
+        try:
+            case = EscalationWorkflowService.create_case(
+                initiator=request.user,
+                student=student,
+                concern_category=data['concern_category'],
+                severity=data.get('severity', EscalationCase.Severity.MEDIUM),
+                title=data['title'],
+                description=data['description'],
+                subject=subject,
+                division=division,
+                actions_attempted=data.get('actions_attempted', ''),
+                recommended_action=data.get('recommended_action', ''),
+                intended_recipient_role=data.get('intended_recipient_role', EscalationCase.EscalationLevel.HOD),
+                is_confidential=data.get('is_confidential', False),
+                attendance_percentage=att_pct,
+                lectures_conducted=lectures_cond,
+                lectures_attended=lectures_att,
+                evidence_summary=data.get('evidence_summary', ''),
+                ip_address=request.META.get('REMOTE_ADDR')
+            )
+        except HierarchyResolutionError as hre:
+            return Response(
+                {'detail': str(hre), 'code': 'HIERARCHY_NOT_CONFIGURED'},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
 
         detail_serializer = EscalationCaseDetailSerializer(case, context={'request': request})
         return Response(detail_serializer.data, status=status.HTTP_201_CREATED)

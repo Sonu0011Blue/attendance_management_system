@@ -304,11 +304,7 @@ def can(user: Any, action: str, obj: Any = None, *, extra: Optional[dict] = None
         return role in ("ADMIN", "INSTITUTE_OFFICE")
 
     if action == "publish_proposal":
-        if role in ("ADMIN", "PRINCIPAL", "INSTITUTE_OFFICE"):
-            return True
-        if role == "HOD":
-            return obj is not None and same_department(scope, obj)
-        return False
+        return role in ("ADMIN", "PRINCIPAL", "INSTITUTE_OFFICE")
 
     # 6. Interventions
     if action == "send_intervention":
