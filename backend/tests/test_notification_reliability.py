@@ -345,20 +345,29 @@ def test_concurrent_workers_do_not_double_deliver():
         return True
 
     with patch.object(ConsoleEmailProvider, 'send_email', counted_send):
+        from django.db import connections
         t1_count = []
         t2_count = []
+        errors = []
+        barrier = threading.Barrier(2)
 
         def worker1():
             try:
+                barrier.wait(timeout=5)
                 t1_count.append(process_outbox_queue(batch_size=5, max_retries=3))
-            except Exception:
-                pass
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                connections.close_all()
 
         def worker2():
             try:
+                barrier.wait(timeout=5)
                 t2_count.append(process_outbox_queue(batch_size=5, max_retries=3))
-            except Exception:
-                pass
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                connections.close_all()
 
         t1 = threading.Thread(target=worker1)
         t2 = threading.Thread(target=worker2)
@@ -367,18 +376,12 @@ def test_concurrent_workers_do_not_double_deliver():
         t1.join()
         t2.join()
 
-    # Crucial idempotency invariant: No recipient received a duplicate email
+    assert errors == [], f"Worker thread raised exception: {errors}"
+    assert len(delivered_ids) == 5, f"Expected 5 deliveries in single concurrent pass, got {len(delivered_ids)}: {delivered_ids}"
     assert len(delivered_ids) == len(set(delivered_ids)), (
         f"Duplicate emails were delivered across workers: {delivered_ids}"
     )
-
-    # Any item deferred due to lock contention in test DB is cleaned up cleanly
-    with patch.object(ConsoleEmailProvider, 'send_email', counted_send):
-        process_outbox_queue(batch_size=5, max_retries=3)
-
     assert NotificationOutbox.objects.filter(status='SENT').count() == 5
-    assert len(delivered_ids) == 5
-    assert len(delivered_ids) == len(set(delivered_ids))
 
 
 # ---------------------------------------------------------------------------

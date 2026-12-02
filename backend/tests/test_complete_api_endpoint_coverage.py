@@ -704,9 +704,9 @@ class TestDetailedOperationsLifecycle:
         assert patch_res.status_code == status.HTTP_200_OK
         assert patch_res.json()['full_name'] == 'Updated Faculty Member'
 
-        # DELETE user -> 204
+        # DELETE user -> 200 safe deactivation (SEC-V-08)
         del_res = auth_client_admin.delete(f'/api/v1/auth/users/{new_user_id}/')
-        assert del_res.status_code == status.HTTP_204_NO_CONTENT
+        assert del_res.status_code == status.HTTP_200_OK
 
     def test_students_records_crud_and_import_logs(self, auth_client_admin, base_test_data):
         div = base_test_data['div']

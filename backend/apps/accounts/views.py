@@ -286,6 +286,19 @@ class UserViewSet(viewsets.ModelViewSet):
                 institution=updated.institution,
             )
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        self.perform_destroy(instance)
+        return Response(
+            {
+                'success': True,
+                'message': 'User account deactivated.',
+                'id': instance.id,
+                'is_active': False,
+            },
+            status=status.HTTP_200_OK,
+        )
+
     def perform_destroy(self, instance):
         actor = self.request.user
         if instance.role == 'ADMIN':
