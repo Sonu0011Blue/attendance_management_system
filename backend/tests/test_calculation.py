@@ -224,7 +224,8 @@ def test_calculation_student_with_no_attendance_records(academic_setup, faculty_
     metrics = calculate_student_attendance(student, subject_id=sub.id)
     assert metrics['total_conducted'] == 0
     assert metrics['total_attended'] == 0
-    assert metrics['overall_percentage'] == 100.00
+    assert metrics['overall_percentage'] is None
+    assert metrics['display_status'] == 'No sessions held'
     assert metrics['is_deficient'] is False
 
     # Now Division B conducts 2 sessions which student should have attended, but has no marks yet
@@ -605,7 +606,8 @@ def test_zero_eligible_sessions_does_not_flag_deficiency(academic_setup, faculty
     assert metrics['total_conducted'] == 0
     assert metrics['total_attended'] == 0
     assert metrics['total_absent'] == 0
-    assert metrics['overall_percentage'] == 100.00
+    assert metrics['overall_percentage'] is None
+    assert metrics['display_status'] == 'No sessions held'
     assert metrics['is_deficient'] is False
 
     # Notification evaluator must skip zero-conducted students and NOT create warnings or state
@@ -613,13 +615,13 @@ def test_zero_eligible_sessions_does_not_flag_deficiency(academic_setup, faculty
     assert NotificationOutbox.objects.filter(student=student).count() == 0
     assert NotificationState.objects.filter(student=student, subject=sub).count() == 0
 
-    # Report builder must mark zero-conducted sessions as NORMAL, not DEFICIENT
+    # Report builder must mark zero-conducted sessions as No sessions held, not DEFICIENT
     _, _, _, headers, rows = build_report_data(div.id, sub.id)
     student_row = [r for r in rows if r[0] == student.roll_number][0]
     assert student_row[3] == 0  # Conducted = 0
     assert student_row[4] == 0  # Attended = 0
-    assert student_row[8] == "100.0%"  # Overall % default
-    assert student_row[9] == "NORMAL"  # Status is NORMAL, not DEFICIENT
+    assert student_row[8] == "No sessions held"
+    assert student_row[9] == "No sessions held"
 
 
 @pytest.mark.django_db

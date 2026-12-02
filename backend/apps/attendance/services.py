@@ -324,11 +324,10 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     Threshold defaults dynamically to student's institution statutory_attendance_threshold or 75.00%.
     Cancelled sessions are excluded from both numerator and denominator.
 
-    Zero-session convention:
+    Zero-session convention (INST-05):
     When total_conducted == 0 (e.g. semester just started or no conducted sessions exist yet),
-    overall_percentage, theory_percentage, and lab_percentage default to 100.00% and is_deficient is False.
-    This neutral default prevents penalizing or flagging newly enrolled students before classes take place.
-    Consumers should inspect total_conducted == 0 to distinguish 'no eligible sessions yet' from genuine 100% attendance.
+    overall_percentage, theory_percentage, and lab_percentage return None (displayed as
+    "No sessions held" in UI/reports), NEVER 100.0%, and is_deficient is False.
     """
     # Resolve statutory threshold: explicitly supplied -> student's institution -> division department institution -> settings/default 75.0
     effective_threshold: float = 75.00
@@ -365,8 +364,12 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
             if cached is not None:
                 res = dict(cached)
                 tot_conducted = res.get('total_conducted', 0)
-                unrounded_pct = res.get('unrounded_overall', res.get('overall_percentage', 100.00))
-                res['is_deficient'] = (unrounded_pct < effective_threshold) if tot_conducted > 0 else False
+                unrounded_pct = res.get('unrounded_overall', res.get('overall_percentage'))
+                res['is_deficient'] = (
+                    (unrounded_pct < effective_threshold)
+                    if (tot_conducted > 0 and unrounded_pct is not None)
+                    else False
+                )
                 res['statutory_threshold'] = effective_threshold
                 return res
         except Exception:
@@ -443,11 +446,11 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     theory_attended = records_qs.filter(session__session_type='THEORY', status='PRESENT').count()
     lab_attended = records_qs.filter(session__session_type='LAB', status='PRESENT').count()
 
-    theory_percentage = round((theory_attended / theory_conducted) * 100, 2) if theory_conducted > 0 else 100.00
-    lab_percentage = round((lab_attended / lab_conducted) * 100, 2) if lab_conducted > 0 else 100.00
-    unrounded_overall = (attended_count / total_conducted) * 100.0 if total_conducted > 0 else 100.00
-    overall_percentage = round(unrounded_overall, 2) if total_conducted > 0 else 100.00
-    is_deficient = (unrounded_overall < effective_threshold) if total_conducted > 0 else False
+    theory_percentage = round((theory_attended / theory_conducted) * 100, 2) if theory_conducted > 0 else None
+    lab_percentage = round((lab_attended / lab_conducted) * 100, 2) if lab_conducted > 0 else None
+    unrounded_overall = (attended_count / total_conducted) * 100.0 if total_conducted > 0 else None
+    overall_percentage = round(unrounded_overall, 2) if unrounded_overall is not None else None
+    is_deficient = (unrounded_overall < effective_threshold) if (total_conducted > 0 and unrounded_overall is not None) else False
 
     result = {
         'student_id': student.id,
@@ -458,7 +461,9 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
         'total_conducted': total_conducted,
         'total_attended': attended_count,
         'total_absent': total_conducted - attended_count,
+        'unrounded_overall': unrounded_overall,
         'overall_percentage': overall_percentage,
+        'display_status': 'No sessions held' if total_conducted == 0 else ('DEFICIENT' if is_deficient else 'COMPLIANT'),
         'theory_conducted': theory_conducted,
         'theory_attended': theory_attended,
         'theory_percentage': theory_percentage,
@@ -476,3 +481,156 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
             pass
 
     return result
+
+
+def calculate_bulk_student_attendance(
+    students_iterable,
+    conducted_sessions_qs=None,
+    subject_id: Optional[int] = None,
+    threshold: Optional[float] = None,
+) -> Dict[int, Dict[str, Any]]:
+    """
+    GAP-ATT-01 / INST-05: Single authoritative set-based attendance calculation service.
+    Executes in O(1) bulk queries for any number of students, matching `calculate_student_attendance`:
+    - Supports DivisionEnrollment history intervals (mid-term joiners & division transfers).
+    - Preserves recorded historical sessions outside current division.
+    - Enforces LAB batch isolation (RULE-ATT-003).
+    - Evaluates deficiency on unrounded ratio (< effective_threshold).
+    - Rounds display percentages to 2 decimal places.
+    - Returns None (display_status='No sessions held') when conducted == 0, NEVER 100.0%.
+    """
+    from apps.students.models import DivisionEnrollment
+
+    students_list = list(students_iterable)
+    if not students_list:
+        return {}
+
+    if threshold is not None:
+        effective_threshold = float(threshold)
+    else:
+        first_inst = getattr(students_list[0], 'institution', None)
+        if first_inst and getattr(first_inst, 'statutory_attendance_threshold', None) is not None:
+            effective_threshold = float(first_inst.statutory_attendance_threshold)
+        else:
+            effective_threshold = float(getattr(settings, 'STATUTORY_ATTENDANCE_THRESHOLD', 75.00))
+
+    if conducted_sessions_qs is None:
+        conducted_sessions_qs = LectureSession.objects.filter(status='CONDUCTED')
+    if subject_id is not None:
+        conducted_sessions_qs = conducted_sessions_qs.filter(subject_id=subject_id)
+
+    student_ids = [s.id for s in students_list]
+
+    # 1. Bulk fetch DivisionEnrollment intervals
+    enrollments_by_student: Dict[int, list] = {}
+    for enr in DivisionEnrollment.objects.filter(student_id__in=student_ids).values(
+        'student_id', 'division_id', 'start_date', 'end_date'
+    ):
+        enrollments_by_student.setdefault(enr['student_id'], []).append(enr)
+
+    # 2. Bulk fetch conducted sessions metadata
+    sessions_meta = list(
+        conducted_sessions_qs.values('id', 'division_id', 'session_type', 'batch', 'session_date')
+    )
+    sessions_by_div: Dict[int, list] = {}
+    session_meta_by_id: Dict[int, dict] = {}
+    for cs in sessions_meta:
+        sessions_by_div.setdefault(cs['division_id'], []).append(cs)
+        session_meta_by_id[cs['id']] = cs
+
+    # 3. Bulk fetch attendance records for these students in these sessions
+    all_recorded_by_student: Dict[int, set] = {}
+    present_by_student: Dict[int, set] = {}
+    for sid, sess_id, st_status in AttendanceRecord.objects.filter(
+        session__in=conducted_sessions_qs,
+        student_id__in=student_ids,
+    ).values_list('student_id', 'session_id', 'status'):
+        all_recorded_by_student.setdefault(sid, set()).add(sess_id)
+        if st_status == 'PRESENT':
+            present_by_student.setdefault(sid, set()).add(sess_id)
+
+    results: Dict[int, Dict[str, Any]] = {}
+    for s in students_list:
+        enrs = enrollments_by_student.get(s.id)
+        if enrs:
+            base_sessions = []
+            seen_base = set()
+            for enr in enrs:
+                for cs in sessions_by_div.get(enr['division_id'], []):
+                    if cs['id'] in seen_base:
+                        continue
+                    sdate = cs['session_date']
+                    if sdate >= enr['start_date'] and (enr['end_date'] is None or sdate <= enr['end_date']):
+                        base_sessions.append(cs)
+                        seen_base.add(cs['id'])
+        elif s.division_id:
+            base_sessions = sessions_by_div.get(s.division_id, [])
+        else:
+            base_sessions = []
+
+        recorded_ids = all_recorded_by_student.get(s.id, set())
+        present_ids = present_by_student.get(s.id, set())
+        s_batch = (getattr(s, 'batch', '') or '').strip()
+
+        theory_ids = {
+            cs['id'] for cs in base_sessions if cs['session_type'] == 'THEORY'
+        } | {
+            sid_sess for sid_sess in recorded_ids
+            if session_meta_by_id.get(sid_sess, {}).get('session_type') == 'THEORY'
+        }
+
+        lab_ids = {
+            cs['id'] for cs in base_sessions
+            if cs['session_type'] == 'LAB'
+            and (not s_batch or not (cs['batch'] or '').strip() or (cs['batch'] or '').strip() == s_batch or cs['id'] in recorded_ids)
+        } | {
+            sid_sess for sid_sess in recorded_ids
+            if session_meta_by_id.get(sid_sess, {}).get('session_type') == 'LAB'
+        }
+
+        eligible_ids = theory_ids | lab_ids
+        theory_conducted = len(theory_ids)
+        lab_conducted = len(lab_ids)
+        cond = len(eligible_ids)
+
+        theory_attended = len(present_ids & theory_ids)
+        lab_attended = len(present_ids & lab_ids)
+        att = len(present_ids & eligible_ids)
+
+        theory_pct = round((theory_attended / theory_conducted) * 100.0, 2) if theory_conducted > 0 else None
+        lab_pct = round((lab_attended / lab_conducted) * 100.0, 2) if lab_conducted > 0 else None
+
+        if cond == 0:
+            unrounded = None
+            pct = None
+            is_deficient = False
+            display_status = 'No sessions held'
+        else:
+            unrounded = (att / cond) * 100.0
+            pct = round(unrounded, 2)
+            is_deficient = unrounded < effective_threshold
+            display_status = 'DEFICIENT' if is_deficient else 'COMPLIANT'
+
+        results[s.id] = {
+            'student_id': s.id,
+            'attended': att,
+            'conducted': cond,
+            'total_attended': att,
+            'total_conducted': cond,
+            'total_absent': cond - att,
+            'unrounded': unrounded,
+            'unrounded_overall': unrounded,
+            'percentage': pct,
+            'overall_percentage': pct,
+            'theory_conducted': theory_conducted,
+            'theory_attended': theory_attended,
+            'theory_percentage': theory_pct,
+            'lab_conducted': lab_conducted,
+            'lab_attended': lab_attended,
+            'lab_percentage': lab_pct,
+            'is_deficient': is_deficient,
+            'display_status': display_status,
+            'statutory_threshold': effective_threshold,
+        }
+
+    return results

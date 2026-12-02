@@ -5,12 +5,12 @@ def compute_student_summary(obj):
     try:
         from apps.attendance.services import calculate_student_attendance
         metrics = calculate_student_attendance(obj, use_cache=True)
-        pct = metrics.get('overall_percentage', 100.0)
+        pct = metrics.get('overall_percentage')
         cond = metrics.get('total_conducted', 0)
         th = metrics.get('statutory_threshold', 75.0)
-        if cond == 0:
+        if cond == 0 or pct is None:
             risk = 'NEUTRAL'
-        elif pct < th:
+        elif metrics.get('is_deficient', False):
             risk = 'DEFAULTER'
         elif pct < 80.0:
             risk = 'WARNING'
@@ -27,7 +27,7 @@ def compute_student_summary(obj):
         }
     except Exception:
         return {
-            'overall_percentage': 100.0,
+            'overall_percentage': None,
             'total_conducted': 0,
             'total_attended': 0,
             'total_absent': 0,

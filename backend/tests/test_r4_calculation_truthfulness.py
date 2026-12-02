@@ -152,3 +152,135 @@ def test_b2_b3_golden_dataset_parity_and_verified_guardian_in_defaulter_report()
         assert all_by_prn["230102"]["attendance_pct"] == 100.0
         assert all_by_prn["230102"]["has_parent_email"] is True
         assert all_by_prn["230102"]["parent_email"] == "verified.mom@example.com"
+
+
+@pytest.mark.django_db
+def test_phase2_golden_dataset_full_surface_parity():
+    """
+    Phase 2 (GAP-ATT-01 / INST-05) Golden Dataset Parity Test:
+    Covers:
+    - Mid-term joiner (DivisionEnrollment start_date)
+    - Batch change (prior LAB batch record preserved + current LAB batch)
+    - Unmarked sessions (counted in denominator as non-attended)
+    - Zero-session subject (returns None / 'No sessions held', never 100.0%, non-deficient)
+    Asserts 100% identical percentages, counts, and defaulter sets across:
+    engine (single + bulk), student metrics API, student profile API,
+    institution-summary API, monthly CSV report, and statutory report.
+    """
+    from apps.academics.models import AcademicYear, Department, Division, Program, Semester, Subject
+    from apps.accounts.models import User, UserToken
+    from apps.attendance.models import AttendanceRecord
+    from apps.attendance.services import calculate_bulk_student_attendance, calculate_student_attendance
+    from apps.institutions.models import Institution
+    from apps.reports.services import build_statutory_report_data
+    from apps.reports.views import build_report_data
+    from apps.rooms.models import Room
+    from apps.students.models import DivisionEnrollment, Student
+    from apps.timetable.models import LectureSession
+    from rest_framework.test import APIClient
+
+    inst = Institution.objects.get_or_create(
+        code="GCOEK",
+        defaults={"name": "GCOEK", "slug": "gcoek", "statutory_attendance_threshold": 75.0},
+    )[0]
+    dept = Department.objects.create(name="CSE-G", code="CSEG", institution=inst)
+    ay = AcademicYear.objects.create(institution=inst, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 5, 31))
+    prog = Program.objects.create(department=dept, name="BTech CSE", code="BTCSEG")
+    sem = Semester.objects.create(program=prog, academic_year=ay, semester_number=3, term_type="ODD")
+    div = Division.objects.create(semester=sem, name="CSE-G")
+    sub_active = Subject.objects.create(institution=inst, department=dept, semester=sem, name="Algorithms", code="CS301G")
+    sub_zero = Subject.objects.create(institution=inst, department=dept, semester=sem, name="Seminar", code="CS302G")
+    room = Room.objects.create(institution=inst, name="G101", room_type="CLASSROOM", capacity=60)
+    faculty = User.objects.create_user(email="fac_g@gcoek.edu", full_name="Fac G", role="FACULTY", institution=inst, department=dept)
+    principal = User.objects.create_user(email="prin_g@gcoek.edu", full_name="Prin G", role="PRINCIPAL", institution=inst)
+
+    # s1: regular student, batch B1, 3 conducted sessions (2 present, 1 unmarked) -> 66.67% DEFICIENT
+    s1 = Student.objects.create(institution=inst, prn="24G01", roll_number="01", full_name="Regular", official_email="g1@gcoek.edu", division=div, batch="B1")
+    # s2: mid-term joiner (joined 2026-10-05), batch B2, 2 conducted sessions after join (2 present) -> 100.0% COMPLIANT
+    s2 = Student.objects.create(institution=inst, prn="24G02", roll_number="02", full_name="MidTerm", official_email="g2@gcoek.edu", division=div, batch="B2")
+    DivisionEnrollment.objects.create(student=s2, division=div, academic_year=ay, start_date=date(2026, 10, 5))
+    # s3: batch-changed student (now B2, had record in B1 lab session) -> 3 conducted (2 present, 1 absent) -> 66.67% DEFICIENT
+    s3 = Student.objects.create(institution=inst, prn="24G03", roll_number="03", full_name="BatchChange", official_email="g3@gcoek.edu", division=div, batch="B2")
+    # s4: student in zero-session division
+    div_empty = Division.objects.create(semester=sem, name="CSE-EMPTY")
+    s4 = Student.objects.create(institution=inst, prn="24G04", roll_number="04", full_name="ZeroSess", official_email="g4@gcoek.edu", division=div_empty, batch="B1")
+
+    t1 = LectureSession.objects.create(institution=inst, division=div, subject=sub_active, faculty=faculty, room=room, session_date=date(2026, 10, 1), start_time=time(9, 0), end_time=time(10, 0), session_type="THEORY", status="CONDUCTED")
+    t2 = LectureSession.objects.create(institution=inst, division=div, subject=sub_active, faculty=faculty, room=room, session_date=date(2026, 10, 6), start_time=time(9, 0), end_time=time(10, 0), session_type="THEORY", status="CONDUCTED")
+    l1_b1 = LectureSession.objects.create(institution=inst, division=div, subject=sub_active, faculty=faculty, room=room, session_date=date(2026, 10, 7), start_time=time(11, 0), end_time=time(12, 0), session_type="LAB", batch="B1", status="CONDUCTED")
+    l2_b2 = LectureSession.objects.create(institution=inst, division=div, subject=sub_active, faculty=faculty, room=room, session_date=date(2026, 10, 8), start_time=time(11, 0), end_time=time(12, 0), session_type="LAB", batch="B2", status="CONDUCTED")
+
+    # Marks
+    AttendanceRecord.objects.create(session=t1, student=s1, status="PRESENT", marked_by=faculty)
+    AttendanceRecord.objects.create(session=t2, student=s1, status="PRESENT", marked_by=faculty)
+    # l1_b1 unmarked for s1 -> counts in denominator (2/3 = 66.67%)
+
+    AttendanceRecord.objects.create(session=t2, student=s2, status="PRESENT", marked_by=faculty)
+    AttendanceRecord.objects.create(session=l2_b2, student=s2, status="PRESENT", marked_by=faculty)
+
+    AttendanceRecord.objects.create(session=t1, student=s3, status="PRESENT", marked_by=faculty)
+    AttendanceRecord.objects.create(session=t2, student=s3, status="ABSENT", marked_by=faculty)
+    AttendanceRecord.objects.create(session=l1_b1, student=s3, status="PRESENT", marked_by=faculty)  # prior B1 lab
+    AttendanceRecord.objects.create(session=l2_b2, student=s3, status="ABSENT", marked_by=faculty)  # current B2 lab -> 2/4 = 50.0%
+
+    students = [s1, s2, s3, s4]
+    bulk = calculate_bulk_student_attendance(students, threshold=75.0)
+
+    expected_defaulters = set()
+    for st in students:
+        single = calculate_student_attendance(st, use_cache=False, threshold=75.0)
+        b = bulk[st.id]
+        assert b["total_conducted"] == single["total_conducted"]
+        assert b["total_attended"] == single["total_attended"]
+        assert b["overall_percentage"] == single["overall_percentage"]
+        assert b["is_deficient"] == single["is_deficient"]
+        if single["is_deficient"]:
+            expected_defaulters.add(st.prn)
+
+    assert expected_defaulters == {"24G01", "24G03"}
+    assert bulk[s4.id]["overall_percentage"] is None
+    assert bulk[s4.id]["display_status"] == "No sessions held"
+    assert bulk[s4.id]["is_deficient"] is False
+
+    # Zero-session subject on s1 must also return None / No sessions held
+    zero_subj_metrics = calculate_student_attendance(s1, subject_id=sub_zero.id, use_cache=False)
+    assert zero_subj_metrics["overall_percentage"] is None
+    assert zero_subj_metrics["display_status"] == "No sessions held"
+    assert zero_subj_metrics["is_deficient"] is False
+
+    # API parity: student metrics + profile + institution-summary
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {UserToken.generate(principal).key}")
+
+    for st in students:
+        m_resp = client.get(f"/api/v1/attendance/students/{st.id}/metrics/").json()
+        p_resp = client.get(f"/api/v1/students/{st.id}/profile/").json()
+        assert m_resp["metrics"]["overall_percentage"] == bulk[st.id]["overall_percentage"]
+        assert p_resp["overall_metrics"]["overall_percentage"] == bulk[st.id]["overall_percentage"]
+        assert p_resp["overall_metrics"]["is_deficient"] == bulk[st.id]["is_deficient"]
+
+    summary_resp = client.get("/api/v1/reports/institution-summary/").json()
+    summary_defaulters = {d["prn"] for d in summary_resp["defaulters"]}
+    assert summary_defaulters == expected_defaulters
+    if "student_summaries" in summary_resp:
+        all_summary = {r["prn"]: r for r in summary_resp["student_summaries"]}
+        assert all_summary["24G04"]["attendance_pct"] is None
+
+    # Monthly report builder parity
+    _, _, _, _, rows_div = build_report_data(div.id)
+    by_roll = {r[0]: r for r in rows_div}
+    assert by_roll["01"][8] == "66.67%"
+    assert by_roll["01"][9] == "DEFICIENT"
+    assert by_roll["02"][8] == "100.00%"
+    assert by_roll["02"][9] == "NORMAL"
+    assert by_roll["03"][8] == "50.00%"
+    assert by_roll["03"][9] == "DEFICIENT"
+
+    _, _, _, _, rows_empty = build_report_data(div_empty.id)
+    assert rows_empty[0][8] == "No sessions held"
+    assert rows_empty[0][9] == "No sessions held"
+
+    # Statutory defaulter report parity
+    stat_def = build_statutory_report_data(inst, params={"report_type": "defaulter"}, user=principal)
+    stat_prns = {r["cells"][1] for r in stat_def["rows"]}
+    assert stat_prns == expected_defaulters

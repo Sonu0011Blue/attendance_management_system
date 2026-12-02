@@ -770,9 +770,9 @@ class AttendanceHistoryView(APIView):
         )
 
         finalization_rate = (
-            round((finalized_count / concluded_count) * 100, 1)
+            round((finalized_count / concluded_count) * 100, 2)
             if concluded_count > 0
-            else (100.0 if total_sessions_count == 0 else 0.0)
+            else None
         )
 
         correction_window = getattr(inst, 'faculty_correction_window_hours', 24)

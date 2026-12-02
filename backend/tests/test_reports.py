@@ -231,7 +231,7 @@ def test_department_subject_analytics_and_comparison(auth_client_hod, academic_s
     assert found['sessions_conducted'] == 1
     assert found['present_count'] == 1
     assert found['absent_count'] == 1
-    assert found['attendance_pct'] == 50.0
+    assert found['attendance_pct'] == 16.67
     assert found['is_below_threshold'] is True
     assert 'comparison_summary' in data
 

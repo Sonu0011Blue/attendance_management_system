@@ -280,7 +280,7 @@ def test_history_summary_metrics_and_denominators(history_setup):
     assert stats["total_recorded_marks"] == 26
     assert stats["recorded_sessions_count"] == 3
     assert stats["gross_turnout_percentage"] == 88.5
-    assert stats["finalization_rate"] == 33.3
+    assert stats["finalization_rate"] == 33.33
     assert stats["concluded_sessions"] == 3
 
 

@@ -149,10 +149,11 @@ def test_perf_01_attendance_calculation_caching_and_invalidation(setup_perf_env)
         start_date=timezone.now().date()
     )
 
-    # Initial calculation (0 sessions conducted with marks) -> Zero session convention: 100.00%
+    # Initial calculation (0 sessions conducted with marks) -> Zero session convention: None / No sessions held
     res0 = calculate_student_attendance(student)
     assert res0["total_conducted"] == 0
-    assert res0["overall_percentage"] == 100.00
+    assert res0["overall_percentage"] is None
+    assert res0["display_status"] == "No sessions held"
 
     session = setup_perf_env["session"]
     session.status = "CONDUCTED"

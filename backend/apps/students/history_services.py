@@ -91,7 +91,7 @@ def get_student_detailed_profile(student: Student, user=None) -> Dict[str, Any]:
     """
     # 1. Authoritative attendance calculation
     metrics = calculate_student_attendance(student, use_cache=True)
-    overall_pct = metrics.get('overall_percentage', 100.0)
+    overall_pct = metrics.get('overall_percentage')
     total_conducted = metrics.get('total_conducted', 0)
     total_attended = metrics.get('total_attended', 0)
     total_absent = metrics.get('total_absent', 0)
@@ -125,7 +125,7 @@ def get_student_detailed_profile(student: Student, user=None) -> Dict[str, Any]:
         risk_category = 'NEUTRAL'
         consecutive_needed = 0
         buffer_can_miss = 0
-    elif overall_pct < statutory_th:
+    elif metrics.get('is_deficient', False):
         risk_category = 'DEFAULTER'
         target = statutory_th / 100.0
         # (attended + x) / (total_conducted + x) >= target
@@ -175,7 +175,7 @@ def get_student_detailed_profile(student: Student, user=None) -> Dict[str, Any]:
         # Risk for this subject
         if sub_conducted == 0:
             sub_risk = 'NEUTRAL'
-        elif sub_pct < statutory_th:
+        elif sub_metrics.get('is_deficient', False):
             sub_risk = 'DEFAULTER'
         elif sub_pct < warning_th:
             sub_risk = 'WARNING'
@@ -262,7 +262,7 @@ def get_student_detailed_profile(student: Student, user=None) -> Dict[str, Any]:
                 session__session_date__lt=w_date + timezone.timedelta(days=7),
                 status='PRESENT'
             ).count()
-            w_pct = round((w_records / cond_cnt) * 100, 1) if cond_cnt > 0 else 100.0
+            w_pct = round((w_records / cond_cnt) * 100, 2) if cond_cnt > 0 else None
             weekly_trends.append({
                 'week_label': w_date.strftime('W/C %d %b'),
                 'start_date': w_date.isoformat(),
@@ -375,10 +375,10 @@ def get_student_detailed_profile(student: Student, user=None) -> Dict[str, Any]:
             'overall_percentage': overall_pct,
             'theory_conducted': metrics.get('theory_conducted', 0),
             'theory_attended': metrics.get('theory_attended', 0),
-            'theory_percentage': metrics.get('theory_percentage', 100.0),
+            'theory_percentage': metrics.get('theory_percentage'),
             'lab_conducted': metrics.get('lab_conducted', 0),
             'lab_attended': metrics.get('lab_attended', 0),
-            'lab_percentage': metrics.get('lab_percentage', 100.0),
+            'lab_percentage': metrics.get('lab_percentage'),
             'statutory_threshold': statutory_th,
             'warning_threshold': warning_th,
             'is_deficient': metrics.get('is_deficient', False),

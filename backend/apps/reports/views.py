@@ -104,53 +104,30 @@ def build_report_data(division_id, subject_id=None, division_obj=None, threshold
     students = list(Student.objects.filter(division=division, status='ACTIVE').order_by('roll_number'))
     headers = ["Roll No", "PRN (Last 4)", "Student Name", "Conducted", "Attended", "Absent", "Theory %", "Lab %", "Overall %", "Status"]
 
-    # 1. Bulk aggregate conducted sessions
-    base_sessions = LectureSession.objects.filter(division=division, status='CONDUCTED')
+    # 1. Authoritative set-based calculation via calculate_bulk_student_attendance (GAP-ATT-01 / INST-05)
+    from apps.attendance.services import calculate_bulk_student_attendance
+
+    base_sessions = LectureSession.objects.filter(status='CONDUCTED')
     if subject:
         base_sessions = base_sessions.filter(subject=subject)
 
-    theory_conducted = base_sessions.filter(session_type='THEORY').count()
-    lab_counts = {
-        item['batch']: item['count']
-        for item in base_sessions.filter(session_type='LAB').values('batch').annotate(count=Count('id'))
-    }
-
-    # 2. Bulk aggregate attendance records
-    attended_records = (
-        AttendanceRecord.objects.filter(
-            session__in=base_sessions,
-            student__division=division,
-            student__status='ACTIVE',
-            status='PRESENT'
-        )
-        .values('student_id', 'session__session_type')
-        .annotate(attended=Count('id'))
+    bulk_metrics = calculate_bulk_student_attendance(
+        students,
+        conducted_sessions_qs=base_sessions,
+        subject_id=subject.id if subject else None,
+        threshold=target_threshold,
     )
-
-    attended_map = {}
-    for rec in attended_records:
-        sid = rec['student_id']
-        stype = rec['session__session_type']
-        if sid not in attended_map:
-            attended_map[sid] = {'THEORY': 0, 'LAB': 0}
-        attended_map[sid][stype] = rec['attended']
 
     rows = []
     for s in students:
-        th_cond = theory_conducted
-        s_batch = (s.batch or '').strip()
-        lab_cond = (lab_counts.get(s_batch, 0) if s_batch else 0) + lab_counts.get('', 0)
-        tot_cond = th_cond + lab_cond
-
-        st_data = attended_map.get(s.id, {})
-        th_att = st_data.get('THEORY', 0)
-        lab_att = st_data.get('LAB', 0)
-        tot_att = th_att + lab_att
-
-        th_pct = round((th_att / th_cond) * 100, 2) if th_cond > 0 else 100.00
-        lab_pct = round((lab_att / lab_cond) * 100, 2) if lab_cond > 0 else 100.00
-        tot_pct = round((tot_att / tot_cond) * 100, 2) if tot_cond > 0 else 100.00
-        stat = "DEFICIENT" if tot_pct < target_threshold else "NORMAL"
+        m = bulk_metrics.get(s.id, {})
+        tot_cond = m.get('total_conducted', 0)
+        tot_att = m.get('total_attended', 0)
+        th_pct = m.get('theory_percentage')
+        lab_pct = m.get('lab_percentage')
+        tot_pct = m.get('overall_percentage')
+        is_def = m.get('is_deficient', False)
+        stat = "No sessions held" if tot_cond == 0 else ("DEFICIENT" if is_def else "NORMAL")
 
         rows.append([
             s.roll_number,
@@ -159,9 +136,9 @@ def build_report_data(division_id, subject_id=None, division_obj=None, threshold
             tot_cond,
             tot_att,
             max(0, tot_cond - tot_att),
-            f"{th_pct}%",
-            f"{lab_pct}%",
-            f"{tot_pct}%",
+            f"{th_pct:.2f}%" if th_pct is not None else "No sessions held",
+            f"{lab_pct:.2f}%" if lab_pct is not None else "No sessions held",
+            f"{tot_pct:.2f}%" if tot_pct is not None else "No sessions held",
             stat
         ])
 
@@ -348,7 +325,7 @@ class InstitutionSummaryView(APIView):
         student_summaries = []
         dept_student_map = {}
         for s in active_students:
-            m = student_metrics.get(s.id, {'attended': 0, 'conducted': 0, 'percentage': 100.0, 'is_deficient': False})
+            m = student_metrics.get(s.id, {'attended': 0, 'conducted': 0, 'percentage': None, 'is_deficient': False})
             tot = m['conducted']
             att = m['attended']
             pct = m['percentage'] if tot > 0 else None
@@ -752,7 +729,7 @@ class DepartmentSummaryView(APIView):
                 'semester_number': sem_num,
                 'year_key': year_key,
                 'class_key': class_key,
-                'attendance_pct': m.get('overall_percentage', 100.0),
+                'attendance_pct': m.get('overall_percentage'),
                 'attended': m.get('total_attended', 0),
                 'conducted': m.get('total_conducted', 0),
                 'is_deficient': m.get('is_deficient', False),
@@ -790,7 +767,8 @@ class DepartmentSummaryView(APIView):
             c_key = f"{y_key}-{sfx}"
             d_students = div_student_map.get(d.id, [])
             d_count = len(d_students)
-            d_avg = round(sum(x['attendance_pct'] for x in d_students) / d_count, 1) if d_count > 0 else 0.0
+            valid_pcts = [x['attendance_pct'] for x in d_students if x['attendance_pct'] is not None]
+            d_avg = round(sum(valid_pcts) / len(valid_pcts), 2) if valid_pcts else None
             d_below = sum(1 for x in d_students if x['is_deficient'])
 
             divisions_list.append({
@@ -809,10 +787,11 @@ class DepartmentSummaryView(APIView):
 
         # Calculate Department Cumulative Average
         total_students_count = len(all_students_data)
-        if total_students_count > 0:
-            dept_cumulative_avg = round(sum(x['attendance_pct'] for x in all_students_data) / total_students_count, 1)
+        valid_dept_pcts = [x['attendance_pct'] for x in all_students_data if x['attendance_pct'] is not None]
+        if valid_dept_pcts:
+            dept_cumulative_avg = round(sum(valid_dept_pcts) / len(valid_dept_pcts), 2)
         else:
-            dept_cumulative_avg = 0.0
+            dept_cumulative_avg = None
 
         # Incomplete sessions in department
         from django.utils import timezone
@@ -917,7 +896,7 @@ class DepartmentSummaryView(APIView):
 
         # Identify worst division
         worst_division = None
-        divs_with_students = [d for d in divisions_list if d['student_count'] > 0]
+        divs_with_students = [d for d in divisions_list if d['student_count'] > 0 and d['avg_pct'] is not None]
         if divs_with_students:
             worst_div = min(divs_with_students, key=lambda x: x['avg_pct'])
             worst_division = {
@@ -1147,20 +1126,25 @@ class DepartmentSubjectAnalyticsView(APIView):
                 enrolled_students = enrolled_students.filter(division_id__in=div_ids)
             enrolled_count = enrolled_students.count()
 
-            # Records
+            from apps.attendance.services import calculate_bulk_student_attendance
+            subj_metrics = calculate_bulk_student_attendance(
+                enrolled_students,
+                conducted_sessions_qs=conducted_sess,
+                subject_id=subj.id,
+                threshold=target_threshold,
+            )
+            tot_cond_all = sum(m['conducted'] for m in subj_metrics.values())
+            tot_att_all = sum(m['attended'] for m in subj_metrics.values())
             records_qs = AttendanceRecord.objects.filter(session__in=conducted_sess)
             total_marks = records_qs.count()
             present_count = records_qs.filter(status='PRESENT').count()
             absent_count = total_marks - present_count
-            overall_pct = round((present_count / total_marks * 100.0), 1) if total_marks > 0 else 0.0
+            overall_pct = round((tot_att_all / tot_cond_all * 100.0), 2) if tot_cond_all > 0 else None
 
-            # Defaulters in this subject (< target_threshold)
-            student_stats = records_qs.values('student_id').annotate(
-                total=Count('id'),
-                present=Count('id', filter=Q(status='PRESENT'))
-            )
-            defaulters_count = sum(1 for m in student_stats if (m['present'] / m['total'] * 100.0) < target_threshold)
-            defaulters_pct = round((defaulters_count / len(student_stats) * 100.0), 1) if len(student_stats) > 0 else 0.0
+            # Defaulters in this subject (< target_threshold on unrounded ratio)
+            defaulters_count = sum(1 for m in subj_metrics.values() if m['is_deficient'])
+            with_sessions_count = sum(1 for m in subj_metrics.values() if m['conducted'] > 0)
+            defaulters_pct = round((defaulters_count / with_sessions_count * 100.0), 2) if with_sessions_count > 0 else 0.0
 
             # Assigned faculty
             fac_assignments = FacultyAssignment.objects.filter(subject=subj, is_active=True).select_related('faculty')
@@ -1185,7 +1169,7 @@ class DepartmentSubjectAnalyticsView(APIView):
 
             trend = []
             for w_label, v in week_map.items():
-                p_pct = round(v['present'] / v['total'] * 100.0, 1) if v['total'] > 0 else 0.0
+                p_pct = round(v['present'] / v['total'] * 100.0, 2) if v['total'] > 0 else None
                 trend.append({
                     'week': w_label,
                     'attendance_pct': p_pct,
@@ -1299,18 +1283,19 @@ class DepartmentYearComparisonView(APIView):
             )
             total_students = students_qs.count()
 
-            records_qs = AttendanceRecord.objects.filter(session__in=sess_qs)
-            total_marks = records_qs.count()
-            present_marks = records_qs.filter(status='PRESENT').count()
-            overall_pct = round((present_marks / total_marks * 100.0), 1) if total_marks > 0 else 0.0
-
-            # Defaulters in this period
-            student_stats = records_qs.values('student_id').annotate(
-                total=Count('id'),
-                present=Count('id', filter=Q(status='PRESENT'))
+            from apps.attendance.services import calculate_bulk_student_attendance
+            period_metrics = calculate_bulk_student_attendance(
+                students_qs,
+                conducted_sessions_qs=sess_qs,
+                threshold=target_threshold,
             )
-            defaulters_count = sum(1 for m in student_stats if (m['present'] / m['total'] * 100.0) < target_threshold)
-            defaulters_pct = round((defaulters_count / len(student_stats) * 100.0), 1) if len(student_stats) > 0 else 0.0
+            tot_cond_p = sum(m['conducted'] for m in period_metrics.values())
+            tot_att_p = sum(m['attended'] for m in period_metrics.values())
+            overall_pct = round((tot_att_p / tot_cond_p * 100.0), 2) if tot_cond_p > 0 else None
+
+            defaulters_count = sum(1 for m in period_metrics.values() if m['is_deficient'])
+            with_sessions_p = sum(1 for m in period_metrics.values() if m['conducted'] > 0)
+            defaulters_pct = round((defaulters_count / with_sessions_p * 100.0), 2) if with_sessions_p > 0 else 0.0
 
             # Per-subject breakdown in this period
             subj_breakdown = []
@@ -1320,10 +1305,15 @@ class DepartmentYearComparisonView(APIView):
 
             for s in distinct_subjects:
                 s_sess = sess_qs.filter(subject=s)
-                s_recs = records_qs.filter(session__in=s_sess)
-                s_tot = s_recs.count()
-                s_pres = s_recs.filter(status='PRESENT').count()
-                s_pct = round((s_pres / s_tot * 100.0), 1) if s_tot > 0 else 0.0
+                s_metrics = calculate_bulk_student_attendance(
+                    students_qs,
+                    conducted_sessions_qs=s_sess,
+                    subject_id=s.id,
+                    threshold=target_threshold,
+                )
+                s_tot = sum(m['conducted'] for m in s_metrics.values())
+                s_pres = sum(m['attended'] for m in s_metrics.values())
+                s_pct = round((s_pres / s_tot * 100.0), 2) if s_tot > 0 else None
                 subj_breakdown.append({
                     'subject_id': s.id,
                     'code': s.code,
@@ -1340,12 +1330,12 @@ class DepartmentYearComparisonView(APIView):
                 'end_date': ay.end_date.isoformat() if ay.end_date else None,
                 'conducted_sessions': conducted_sessions,
                 'total_students': total_students,
-                'total_marks': total_marks,
+                'total_marks': tot_cond_p,
                 'attendance_pct': overall_pct,
                 'defaulters_count': defaulters_count,
                 'defaulters_pct': defaulters_pct,
                 'subjects': subj_breakdown,
-                'has_records': conducted_sessions > 0 and total_marks > 0,
+                'has_records': conducted_sessions > 0 and tot_cond_p > 0,
             })
 
         # Calculate comparative deltas if at least 2 periods exist with records
