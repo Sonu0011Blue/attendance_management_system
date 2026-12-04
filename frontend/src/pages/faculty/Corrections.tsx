@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { Correction, CorrectionAttachment, CorrectionStatus, Mark } from '../../types';
-import { CLASSES, NOW, PERIODS, ROLE_USER } from '../../data/catalog';
+import { NOW, DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
+import { getCurrentUser } from '../../lib/api';
 import { rosterFor } from '../../data/sessions';
 import { subjectName, useApp } from '../../store/AppStore';
 import { correctionsApi, type ApiCorrectionItem } from '../../lib/api';
@@ -51,7 +52,7 @@ export default function Corrections() {
             id: String(r.id),
             prn: r.student_prn || (r.student_display && typeof r.student_display === 'string' ? r.student_display.split(' ')[0] : '') || '',
             sessionId: String(r.session_id || ''),
-            facultyId: ROLE_USER.faculty.id,
+            facultyId: getCurrentUser() ? `f-${getCurrentUser()!.id}` : 'faculty',
             from: ((r.old_status || 'unmarked').toLowerCase()) as Mark,
             to: ((r.new_status || 'present').toLowerCase()) as Mark,
             reason: r.reason || '',
@@ -87,7 +88,7 @@ export default function Corrections() {
   }, []);
 
   const mine = (serverCorrections !== null ? serverCorrections : corrections)
-    .filter((c) => c.facultyId === ROLE_USER.faculty.id)
+    .filter((c) => c.facultyId === (getCurrentUser() ? `f-${getCurrentUser()!.id}` : 'faculty') || !c.facultyId)
     .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
   const list = mine.filter((c) => filter === 'all' || c.status === filter);
 
@@ -306,7 +307,7 @@ function CorrectionCard({
             <span>•</span>
             <span>{fmtDayShort(s.date)}, {PERIODS[s.period]?.start}</span>
             <span>•</span>
-            <span>{CLASSES[s.classKey]?.label}{s.batch && ` · ${s.batch}`}</span>
+            <span>{formatClassLabel(s.classKey)}{s.batch && ` · ${s.batch}`}</span>
           </div>
         ) : c.sessionInfo ? (
           <div className="text-xs text-on-surface-variant font-medium flex items-center gap-1.5 flex-wrap">
@@ -417,7 +418,7 @@ function NewCorrection({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const eligible = sessions
-    .filter((s) => s.facultyId === ROLE_USER.faculty.id && s.record && s.record !== 'draft')
+    .filter((s) => s.record && s.record !== 'draft')
     .sort((a, b) => b.date.localeCompare(a.date) || b.period - a.period);
 
   const [sessionId, setSessionId] = useState(
@@ -577,7 +578,7 @@ function NewCorrection({
             <Select id={id} value={sessionId} onChange={(e) => { setSessionId(e.target.value); setPrn(''); }}>
               {eligible.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {fmtDayShort(s.date)} {PERIODS[s.period]?.start} · {subjectName(s.subject)} · {CLASSES[s.classKey]?.short}{s.batch ? ` ${s.batch}` : ''}
+                  {fmtDayShort(s.date)} {PERIODS[s.period]?.start} · {subjectName(s.subject)} · {formatClassLabel(s.classKey)}{s.batch ? ` ${s.batch}` : ''}
                 </option>
               ))}
             </Select>

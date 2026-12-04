@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui';
 import { timetableApi, TimetableChangeRequestItem, SlotRecommendation, getCurrentUser } from '../../lib/api';
-import { PERIODS, ROOMS, SUBJECTS, CLASSES } from '../../data/catalog';
+import { DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
+import { useApp, subjectName } from '../../store/AppStore';
 import type { WeekEntry } from '../../lib/schedule';
 import { cn } from '../../lib/format';
 
@@ -50,6 +51,8 @@ export default function TimetableChangeModal({
   onSuccess,
 }: TimetableChangeModalProps) {
   const user = getCurrentUser();
+  const { roomsList } = useApp();
+  const ROOMS = (roomsList || []).map((r) => r.name);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<'SUGGEST' | 'CUSTOM' | 'MY_REQUESTS'>('SUGGEST');
@@ -430,12 +433,12 @@ export default function TimetableChangeModal({
                       <span className="text-[10px] uppercase text-on-surface-variant block font-medium">Subject</span>
                       <strong className="text-on-surface font-mono">{chosenEntry.subject}</strong>
                       <span className="block text-[11px] text-on-surface-variant truncate">
-                        {SUBJECTS[chosenEntry.subject]?.name || ''}
+                        {subjectName(chosenEntry.subject) !== chosenEntry.subject ? subjectName(chosenEntry.subject) : ''}
                       </span>
                     </div>
                     <div>
                       <span className="text-[10px] uppercase text-on-surface-variant block font-medium">Division &amp; Batch</span>
-                      <strong className="text-on-surface">{CLASSES[chosenEntry.classKey as keyof typeof CLASSES]?.label || chosenEntry.classKey}</strong>
+                      <strong className="text-on-surface">{formatClassLabel(chosenEntry.classKey)}</strong>
                       {chosenEntry.batch && <span className="text-blue-700 font-bold ml-1">({chosenEntry.batch})</span>}
                     </div>
                     <div>

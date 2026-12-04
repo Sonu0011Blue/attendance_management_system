@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { COLLEGE, NOW, ROLE_USER } from '../../data/catalog';
+import { DEFAULT_INSTITUTION as COLLEGE, NOW } from '../../lib/constants';
+import { getCurrentUser } from '../../lib/api';
 import { useApp } from '../../store/AppStore';
 import {
   reportsApi,
@@ -226,7 +227,8 @@ export default function Reports() {
     }
   }, [availableSubjects, subjectId, type]);
 
-  const user = ROLE_USER[role ?? 'hod'];
+  const currentUser = getCurrentUser();
+  const user = { name: currentUser?.full_name || currentUser?.email || (role ? role.toUpperCase() : 'HOD') };
   const dateError = from > to ? 'Start date cannot be after End date.' : '';
   const period = `${fmtDate(from)} – ${fmtDate(to)}`;
 

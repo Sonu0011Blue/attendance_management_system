@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { LectureSession } from '../../types';
-import { CLASSES, PERIODS, ROLE_USER, TODAY, PROTOTYPE_DATE } from '../../data/catalog';
+import { DEFAULT_PERIODS as PERIODS, TODAY, PROTOTYPE_DATE, formatClassLabel } from '../../lib/constants';
 import { rosterFor } from '../../data/sessions';
 import { markCounts, subjectName, useApp } from '../../store/AppStore';
 import { Page } from '../../components/Shell';
@@ -37,8 +37,8 @@ export default function Today() {
   const toast = useToast();
   const [syncing, setSyncing] = useState(false);
   const currentUser = getCurrentUser();
-  const facultyName = currentUser?.full_name || ROLE_USER.faculty.name;
-  const facultyId = currentUser ? `f-${currentUser.id}` : ROLE_USER.faculty.id;
+  const facultyName = currentUser?.full_name || 'Faculty Member';
+  const facultyId = currentUser ? `f-${currentUser.id}` : 'faculty';
 
   useEffect(() => {
     refreshSessions().catch(() => {});
@@ -276,7 +276,7 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
               Slot {s.period + 1} • {period.start} – {period.end}
             </span>
             <span className="rounded-md bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 text-xs font-semibold">
-              {CLASSES[s.classKey]?.label || s.classKey}
+              {formatClassLabel(s.classKey)}
             </span>
             <span className="flex items-center gap-1 text-xs font-medium text-slate-600 bg-slate-50 px-2.5 py-1 rounded border border-slate-200/80">
               <MapPin className="h-3.5 w-3.5 text-slate-500" />
@@ -408,7 +408,7 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
                 {s.subject} {subjectName(s.subject)}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200">
-                {CLASSES[s.classKey]?.label || s.classKey}
+                {formatClassLabel(s.classKey)}
               </span>
               <SessionPill status={s.status} />
               {s.record && <RecordPill state={s.record} />}

@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 import type { Mark, MarkMode } from '../../types';
-import { CLASSES, PERIODS } from '../../data/catalog';
+import { DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
 import { rosterFor } from '../../data/sessions';
 import { subjectName, useApp } from '../../store/AppStore';
 import { useInstitution } from '../../context/InstitutionContext';
@@ -496,7 +496,7 @@ export default function MarkAttendance() {
                 )}
               </div>
               <div className="text-xs text-on-surface-variant font-medium flex items-center gap-2 mt-0.5 truncate">
-                <span>{CLASSES[session.classKey]?.label || session.classKey}</span>
+                <span>{formatClassLabel(session.classKey)}</span>
                 <span>•</span>
                 <span>{fmtDayShort(session.date)}, {period?.start} – {period?.end}</span>
                 <span>•</span>
@@ -566,7 +566,7 @@ export default function MarkAttendance() {
               <div className="flex flex-wrap items-center gap-y-1 gap-x-2.5 text-xs text-slate-600 font-medium mt-0.5">
                 <span className="font-mono font-bold text-slate-800">{session.subject}</span>
                 <span>•</span>
-                <span>Class: <strong className="text-slate-900 font-semibold">{CLASSES[session.classKey]?.label || session.classKey}</strong></span>
+                <span>Class: <strong className="text-slate-900 font-semibold">{formatClassLabel(session.classKey)}</strong></span>
                 <span>•</span>
                 <span>Hall: <strong className="text-slate-900 font-semibold">{session.room}</strong></span>
                 <span>•</span>
@@ -979,7 +979,7 @@ export default function MarkAttendance() {
                       ••••{prn4(s.prn)}
                       {s.classKey && (
                         <span className="font-sans text-[11px] text-slate-400 ml-1.5">
-                          ({CLASSES[s.classKey]?.short || s.classKey})
+                          ({formatClassLabel(s.classKey)})
                         </span>
                       )}
                     </div>
@@ -1219,7 +1219,7 @@ export default function MarkAttendance() {
               </div>
             )}
             <p className="text-sm text-ink-700">
-              You are about to finalize attendance for <strong>{subjectName(session.subject)}</strong> ({CLASSES[session.classKey]?.label || session.classKey}). Once submitted, records become an authoritative statutory ledger entry.
+              You are about to finalize attendance for <strong>{subjectName(session.subject)}</strong> ({formatClassLabel(session.classKey)}). Once submitted, records become an authoritative statutory ledger entry.
             </p>
             <div className="rounded-lg bg-surface-container-low p-3.5 text-xs text-on-surface grid grid-cols-3 gap-2 border border-outline-variant text-center font-medium">
               <div>

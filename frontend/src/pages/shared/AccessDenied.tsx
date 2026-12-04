@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useApp } from '../../store/AppStore';
 import { ROLE_HOME } from '../../components/Shell';
-import { COLLEGE } from '../../data/catalog';
+import { DEFAULT_INSTITUTION as COLLEGE } from '../../lib/constants';
 import { Logo } from '../../components/ui';
 
 /**

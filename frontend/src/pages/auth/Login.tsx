@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type 
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Mail, RefreshCw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
 import type { Role } from '../../types';
-import { COLLEGE } from '../../data/catalog';
+import { DEFAULT_INSTITUTION as COLLEGE } from '../../lib/constants';
 import { ALLOW_DEMO_SEED, useApp } from '../../store/AppStore';
 import { authApi, mfaApi } from '../../lib/api';
 import { ROLE_HOME } from '../../components/Shell';
@@ -610,7 +610,7 @@ export default function Login() {
                     {/* Clean OR Divider */}
                     <div className="relative my-5 flex items-center justify-center">
                       <div className="w-full border-t border-slate-200" />
-                      <span className="absolute bg-white px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span className="absolute bg-white px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                         OR
                       </span>
                     </div>
@@ -679,7 +679,7 @@ export default function Login() {
                             <button
                               type="button"
                               onClick={() => setShowPassword(!showPassword)}
-                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-600 p-1"
                               aria-label={showPassword ? 'Hide password' : 'Show password'}
                             >
                               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -736,7 +736,7 @@ export default function Login() {
                     {/* Clean OR Divider */}
                     <div className="relative my-5 flex items-center justify-center">
                       <div className="w-full border-t border-slate-200" />
-                      <span className="absolute bg-white px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span className="absolute bg-white px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                         OR
                       </span>
                     </div>
@@ -771,12 +771,12 @@ export default function Login() {
                 {!isProduction && (
                   <div className="mt-4 pt-3 border-t border-slate-100">
                     <details className="group" open={!isProduction}>
-                      <summary className="flex items-center justify-between cursor-pointer text-[11px] font-medium text-slate-400 hover:text-slate-600 select-none py-0.5">
+                      <summary className="flex items-center justify-between cursor-pointer text-[11px] font-medium text-slate-600 hover:text-slate-600 select-none py-0.5">
                         <span className="flex items-center gap-1.5">
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                           <span>Synthetic Test Accounts <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200">DEMO</span></span>
                         </span>
-                        <span className="text-[10px] text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+                        <span className="text-[10px] text-slate-600 group-open:rotate-180 transition-transform">▼</span>
                       </summary>
                       <div className="mt-2 space-y-2">
                         <select
@@ -802,7 +802,7 @@ export default function Login() {
                             ))}
                           </optgroup>
                         </select>
-                        <p className="text-[10px] text-slate-400 leading-tight">
+                        <p className="text-[10px] text-slate-600 leading-tight">
                           Demo Password: <span className="font-mono font-semibold text-slate-600">Demo@AMS2026!</span> &bull; TOTP Secret: <span className="font-mono font-semibold text-slate-600">JBSWY3DPEHPK3PXP</span>
                         </p>
                       </div>
@@ -900,14 +900,14 @@ export default function Login() {
                     }}
                     className={cn(
                       'font-medium transition-colors',
-                      resendIn > 0 ? 'text-slate-400 cursor-not-allowed' : 'text-navy hover:underline'
+                      resendIn > 0 ? 'text-slate-600 cursor-not-allowed' : 'text-navy hover:underline'
                     )}
                   >
                     {resendIn > 0 ? `Resend code in 0:${String(resendIn).padStart(2, '0')}` : 'Resend code'}
                   </button>
                 </div>
 
-                <p className="mt-5 text-center text-2xs text-slate-400">
+                <p className="mt-5 text-center text-2xs text-slate-600">
                   Codes expire after 5 minutes.
                 </p>
               </form>
@@ -1081,7 +1081,7 @@ export default function Login() {
         </div>
 
         {/* Minimalist Single-Line Institutional Footer */}
-        <footer className="mt-6 text-center text-xs text-slate-400 leading-normal max-w-2xl px-4">
+        <footer className="mt-6 text-center text-xs text-slate-600 leading-normal max-w-2xl px-4">
           <p className="hidden sm:block whitespace-nowrap">
             {footerText}
           </p>

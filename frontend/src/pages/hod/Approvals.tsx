@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Correction, CorrectionAttachment } from '../../types';
-import { CLASSES, PEOPLE, PERIODS } from '../../data/catalog';
+import { DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
 import { subjectName, useApp } from '../../store/AppStore';
 import { correctionsApi, type ApiCorrectionItem } from '../../lib/api';
 import { Page } from '../../components/Shell';
@@ -267,7 +267,7 @@ export default function Approvals() {
                 const s = lc ? info(lc) : null;
                 const st = lc ? student(lc.prn) : null;
                 const rowKey = isServer ? `srv-${sc!.id}` : String((c as unknown as Correction).id);
-                const facultyDisplay = isServer ? sc!.facultyName : (PEOPLE[(lc!).facultyId]?.name || lc!.facultyId);
+                const facultyDisplay = isServer ? sc!.facultyName : lc!.facultyId;
                 const studentDisplay = isServer ? sc!.studentDisplay : (st?.name || 'Student');
                 const studentPrn = isServer ? (sc!.prn || '') : lc!.prn;
                 const fromMark = c.from as string;
@@ -384,7 +384,7 @@ export default function Approvals() {
             const lc = isServer ? null : (c as unknown as Correction);
             const s = lc ? info(lc) : null;
             const rowKey = isServer ? `srv-${sc!.id}` : String((c as unknown as Correction).id);
-            const facultyDisplay = isServer ? sc!.facultyName : (PEOPLE[(lc!).facultyId]?.name || lc!.facultyId);
+            const facultyDisplay = isServer ? sc!.facultyName : lc!.facultyId;
             const studentDisplay = isServer ? sc!.studentDisplay : (student(lc!.prn)?.name ?? lc!.prn);
             const fromMark = c.from as string;
             const toMark = c.to as string;
@@ -586,11 +586,11 @@ function ReviewDialog({
 
             <dt className="font-bold text-on-surface-variant">Lecture Session</dt>
             <dd className="text-on-surface font-medium">
-              {s ? `${subjectName(s.subject)} (${s.subject}) · ${CLASSES[s.classKey]?.label || ''} · ${fmtDayShort(s.date)}, ${PERIODS[s.period]?.start}` : (c as any).subjectName || 'Scheduled Lecture'}
+              {s ? `${subjectName(s.subject)} (${s.subject}) · ${formatClassLabel(s.classKey)} · ${fmtDayShort(s.date)}, ${PERIODS[s.period]?.start}` : (c as any).subjectName || 'Scheduled Lecture'}
             </dd>
 
             <dt className="font-bold text-on-surface-variant">Faculty Member</dt>
-            <dd className="text-on-surface font-medium">{(c as any).facultyName || PEOPLE[c.facultyId]?.name || c.facultyId}</dd>
+            <dd className="text-on-surface font-medium">{(c as any).facultyName || c.facultyId}</dd>
 
             <dt className="font-bold text-on-surface-variant">Requested Change</dt>
             <dd className="flex items-center gap-2">

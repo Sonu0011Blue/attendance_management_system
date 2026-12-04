@@ -1,4 +1,4 @@
-import { NOW, PERIODS } from '../data/catalog';
+import { NOW, DEFAULT_PERIODS as PERIODS } from '../lib/constants';
 
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
 

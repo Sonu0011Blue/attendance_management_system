@@ -1446,6 +1446,13 @@ export const timetableApi = {
     );
   },
 
+  async submitInstitutionalReview(id: number | string) {
+    return apiRequest<{ success: boolean; message: string; data: DepartmentTimetableProposalItem }>(
+      `/timetable/proposals/${id}/submit_institutional_review/`,
+      { method: 'POST' }
+    );
+  },
+
   async publishProposal(id: number | string) {
     return apiRequest<{ success: boolean; message: string; data: DepartmentTimetableProposalItem }>(
       `/timetable/proposals/${id}/publish/`,
@@ -2012,6 +2019,62 @@ export const studentsApi = {
     }>(`/students/records/${studentIdOrPrn}/`, {
       method: 'PATCH',
       body: JSON.stringify({ status: status.toUpperCase(), reason }),
+    });
+  },
+
+  async getGuardianContacts(studentId?: number) {
+    const qs = studentId ? `?student=${studentId}` : '';
+    return apiRequest<{
+      count?: number;
+      results?: Array<{
+        id: number;
+        student: number;
+        relationship: string;
+        full_name: string;
+        email: string;
+        phone: string;
+        is_primary: boolean;
+        is_verified: boolean;
+        consent_given: boolean;
+      }>;
+    } | Array<{
+      id: number;
+      student: number;
+      relationship: string;
+      full_name: string;
+      email: string;
+      phone: string;
+      is_primary: boolean;
+      is_verified: boolean;
+      consent_given: boolean;
+    }>>(`/students/guardian-contacts/${qs}`);
+  },
+
+  async createGuardianContact(payload: {
+    student: number;
+    relationship: string;
+    full_name: string;
+    email: string;
+    phone?: string;
+    is_primary?: boolean;
+    consent_given?: boolean;
+  }) {
+    return apiRequest<Record<string, unknown>>('/students/guardian-contacts/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async verifyGuardianContact(id: number) {
+    return apiRequest<Record<string, unknown>>(`/students/guardian-contacts/${id}/verify/`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  async deleteGuardianContact(id: number) {
+    return apiRequest<void>(`/students/guardian-contacts/${id}/`, {
+      method: 'DELETE',
     });
   },
 };
@@ -2890,6 +2953,100 @@ export const academicsApi = {
       count: number;
       results: Array<{ id: number; label: string; is_current: boolean }>;
     }>(`/academics/academic-years/${qs ? `?${qs}` : ''}`);
+  },
+
+  async getFacultyAdvisers(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count?: number;
+      results?: Array<{
+        id: number;
+        faculty: number;
+        faculty_name?: string;
+        division: number;
+        division_name?: string;
+        academic_year: number;
+        is_active: boolean;
+      }>;
+    }>(`/academics/faculty-advisers/${qs ? `?${qs}` : ''}`);
+  },
+
+  async createFacultyAdviser(payload: { faculty: number; division: number; academic_year: number; is_active?: boolean }) {
+    return apiRequest<Record<string, unknown>>('/academics/faculty-advisers/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteFacultyAdviser(id: number) {
+    return apiRequest<void>(`/academics/faculty-advisers/${id}/`, { method: 'DELETE' });
+  },
+
+  async getTimeSlots(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count?: number;
+      results?: Array<{
+        id: number;
+        label: string;
+        slot_order: number;
+        start_time: string;
+        end_time: string;
+        is_break: boolean;
+        is_active: boolean;
+      }>;
+    }>(`/academics/time-slots/${qs ? `?${qs}` : ''}`);
+  },
+
+  async createTimeSlot(payload: {
+    label: string;
+    slot_order: number;
+    start_time: string;
+    end_time: string;
+    is_break?: boolean;
+  }) {
+    return apiRequest<Record<string, unknown>>('/academics/time-slots/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteTimeSlot(id: number) {
+    return apiRequest<void>(`/academics/time-slots/${id}/`, { method: 'DELETE' });
+  },
+
+  async getCalendarEvents(params: Record<string, string> = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return apiRequest<{
+      count?: number;
+      results?: Array<{
+        id: number;
+        title: string;
+        event_type: string;
+        start_date: string;
+        end_date: string;
+        is_working_day: boolean;
+        academic_year?: number | null;
+      }>;
+    }>(`/academics/calendar-events/${qs ? `?${qs}` : ''}`);
+  },
+
+  async createCalendarEvent(payload: {
+    title: string;
+    event_type: string;
+    start_date: string;
+    end_date: string;
+    is_working_day?: boolean;
+    academic_year?: number | null;
+  }) {
+    return apiRequest<Record<string, unknown>>('/academics/calendar-events/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteCalendarEvent(id: number) {
+    return apiRequest<void>(`/academics/calendar-events/${id}/`, { method: 'DELETE' });
   },
 };
 

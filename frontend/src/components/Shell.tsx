@@ -38,7 +38,6 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { Role } from '../types';
-import { ROLE_USER } from '../data/catalog';
 import { useApp } from '../store/AppStore';
 import { useInstitution } from '../context/InstitutionContext';
 import { getAllPendingOperations } from '../lib/offlineStorage';
@@ -576,7 +575,7 @@ const roleBadge = (role: Role) => {
 
 export function AccountMenu({ role, compact }: { role: Role; compact?: boolean }) {
   const currentUser = getCurrentUser();
-  const fallbackPerson = (role && ROLE_USER[role]) || {
+  const fallbackPerson = {
     id: role || 'user',
     name: role ? role.toUpperCase() : 'User',
     initials: role ? role.slice(0, 2).toUpperCase() : 'US',

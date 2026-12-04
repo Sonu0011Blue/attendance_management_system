@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import type { ClassKey, Student, StudentStatus } from '../../types';
-import { CLASSES, CLASS_KEYS, COLLEGE } from '../../data/catalog';
+import { DEFAULT_INSTITUTION as COLLEGE, formatClassLabel } from '../../lib/constants';
+const FALLBACK_CLASS_KEYS = ['FE-1', 'FE-2', 'SY-A', 'SY-B', 'TY-A', 'TY-B', 'BT-A', 'BT-B', 'AIDS-A', 'AIDS-B'] as const;
 import { useApp } from '../../store/AppStore';
 import { Page } from '../../components/Shell';
 import {
@@ -196,8 +197,8 @@ export default function Students() {
             className="lg:w-52 text-xs font-semibold"
           >
             <option value="all">All Classes &amp; Divisions</option>
-            {CLASS_KEYS.map((k) => (
-              <option key={k} value={k}>{CLASSES[k]?.label}</option>
+            {FALLBACK_CLASS_KEYS.map((k) => (
+              <option key={k} value={k}>{formatClassLabel(k)}</option>
             ))}
           </Select>
           <Chips<StatusFilter>
@@ -236,8 +237,8 @@ export default function Students() {
                   <td className="px-5 py-3.5 tabular-nums font-mono text-xs font-bold text-on-surface">{s.prn}</td>
                   <td className="px-5 py-3.5 font-bold text-on-surface">{s.name}</td>
                   <td className="px-4 py-3.5 text-on-surface-variant font-medium">B.Tech CSE</td>
-                  <td className="px-4 py-3.5 text-on-surface-variant">{CLASSES[s.classKey]?.sem}</td>
-                  <td className="px-4 py-3.5 text-on-surface font-bold">{CLASSES[s.classKey]?.div}</td>
+                  <td className="px-4 py-3.5 text-on-surface-variant">{s.classKey.split('-')[0]}</td>
+                  <td className="px-4 py-3.5 text-on-surface font-bold">{s.classKey.split('-')[1] || s.classKey}</td>
                   <td className="px-5 py-3.5 text-on-surface-variant text-xs font-mono">{s.email}</td>
                   <td className="px-4 py-3.5"><StatusPill status={s.status} /></td>
                   <td className="px-5 py-3.5 text-right">
@@ -261,7 +262,7 @@ export default function Students() {
                   <StatusPill status={s.status} />
                 </div>
                 <div className="text-xs text-on-surface-variant font-mono mt-0.5">
-                  {s.prn} · {CLASSES[s.classKey]?.short}
+                  {s.prn} · {formatClassLabel(s.classKey)}
                 </div>
                 <div className="truncate text-xs text-on-surface-variant font-mono mt-0.5">{s.email}</div>
               </div>
@@ -345,7 +346,7 @@ function StatusDialog({ student, onClose }: { student: Student; onClose: () => v
       <div className="space-y-4">
         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant text-xs">
           <div className="font-bold text-sm text-on-surface">{student.name}</div>
-          <div className="text-on-surface-variant font-mono mt-0.5">PRN: {student.prn} · {CLASSES[student.classKey]?.label}</div>
+          <div className="text-on-surface-variant font-mono mt-0.5">PRN: {student.prn} · {formatClassLabel(student.classKey)}</div>
           <div className="mt-2 flex items-center gap-2">
             <span className="text-on-surface-variant font-medium">Current Status:</span>
             <StatusPill status={student.status} />
@@ -389,7 +390,7 @@ function parseCsv(text: string): { rows: Student[]; errors: string[] } {
   const start = /prn/i.test(lines[0] ?? '') ? 1 : 0;
   lines.slice(start).forEach((line, i) => {
     const [prn, name, cls, email] = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-    const classKey = CLASS_KEYS.find((k) => k === cls?.toUpperCase() || CLASSES[k]?.label === cls || CLASSES[k]?.short === cls);
+    const classKey = FALLBACK_CLASS_KEYS.find((k) => k === cls?.toUpperCase()) as any;
     if (!/^\d{4}BCS\d{4}$/i.test(prn ?? '')) {
       errors.push(`Row ${i + start + 1}: invalid PRN format "${prn ?? ''}"`);
       return;
@@ -409,7 +410,7 @@ function parseCsv(text: string): { rows: Student[]; errors: string[] } {
       classKey,
       email: email || `${p.toLowerCase()}@${COLLEGE.emailDomain}`,
       status: 'Active',
-      batch: `${CLASSES[classKey].div}1`,
+      batch: `${String(classKey).split('-')[1] || 'A'}1`,
     });
   });
   return { rows, errors };
@@ -521,7 +522,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
                       <tr key={r.prn} className={existing.has(r.prn) ? 'text-outline bg-surface-container-low/50' : 'hover:bg-surface-container-low'}>
                         <td className="px-3 py-2 font-mono tabular-nums">{r.prn}</td>
                         <td className="px-3 py-2 font-semibold text-on-surface">{r.name}</td>
-                        <td className="px-3 py-2">{CLASSES[r.classKey]?.short}</td>
+                        <td className="px-3 py-2">{formatClassLabel(r.classKey)}</td>
                         <td className="px-3 py-2 font-mono text-on-surface-variant">{r.email}</td>
                       </tr>
                     ))}

@@ -15,7 +15,10 @@ export default function StudentProfile() {
   const { id } = useParams<{ id: string }>();
   const { goBack, fromTitle } = useContextualBack('/office/students');
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'timeline' | 'subjects' | 'history'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'timeline' | 'subjects' | 'history' | 'guardians'>('overview');
+  const [guardians, setGuardians] = useState<any[]>([]);
+  const [guardianForm, setGuardianForm] = useState({ relationship: 'FATHER', full_name: '', email: '', phone: '', is_primary: true });
+  const [guardianMsg, setGuardianMsg] = useState<string | null>(null);
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
   const [timeline, setTimeline] = useState<StudentTimelineResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -88,6 +91,12 @@ export default function StudentProfile() {
 
   useEffect(() => {
     fetchProfile();
+    if (id) {
+      studentsApi.getGuardianContacts(Number(id)).then((res) => {
+        const list = Array.isArray(res.data) ? res.data : res.data?.results;
+        if (res.ok && list) setGuardians(list);
+      }).catch(() => {});
+    }
   }, [id]);
 
   useEffect(() => {
@@ -427,6 +436,19 @@ export default function StudentProfile() {
         >
           <History className="h-4 w-4" />
           Enrollment History & Audit
+        </button>
+
+        <button
+          onClick={() => setActiveTab('guardians')}
+          className={cn(
+            "px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors",
+            activeTab === 'guardians'
+              ? "border-blue-600 text-blue-600"
+              : "border-transparent text-slate-500 hover:text-slate-800"
+          )}
+        >
+          <User className="h-4 w-4" />
+          Guardians ({guardians.length})
         </button>
       </div>
 
@@ -1022,6 +1044,118 @@ export default function StudentProfile() {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'guardians' && (
+        <div className="space-y-4">
+          {guardianMsg && <Banner tone="green">{guardianMsg}</Banner>}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
+            <h2 className="text-sm font-bold text-slate-900">Add Verified Guardian Contact</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
+              <select
+                aria-label="Relationship"
+                value={guardianForm.relationship}
+                onChange={(e) => setGuardianForm((p) => ({ ...p, relationship: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              >
+                <option value="FATHER">Father</option>
+                <option value="MOTHER">Mother</option>
+                <option value="GUARDIAN">Guardian</option>
+              </select>
+              <input
+                type="text"
+                placeholder="Guardian Full Name"
+                value={guardianForm.full_name}
+                onChange={(e) => setGuardianForm((p) => ({ ...p, full_name: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <input
+                type="email"
+                placeholder="Email"
+                value={guardianForm.email}
+                onChange={(e) => setGuardianForm((p) => ({ ...p, email: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <input
+                type="tel"
+                placeholder="Phone"
+                value={guardianForm.phone}
+                onChange={(e) => setGuardianForm((p) => ({ ...p, phone: e.target.value }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-2"
+              />
+              <Button
+                variant="primary"
+                onClick={async () => {
+                  if (!id || !guardianForm.full_name) return;
+                  const res = await studentsApi.createGuardianContact({
+                    student: Number(id),
+                    ...guardianForm,
+                  });
+                  if (res.ok) {
+                    setGuardianMsg('Guardian contact added.');
+                    setGuardianForm({ relationship: 'FATHER', full_name: '', email: '', phone: '', is_primary: true });
+                    const refreshed = await studentsApi.getGuardianContacts(Number(id));
+                    const list = Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results;
+                    if (refreshed.ok && list) setGuardians(list);
+                  }
+                }}
+              >
+                Add Contact
+              </Button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
+            {guardians.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">No guardian contacts registered for this student.</div>
+            ) : (
+              guardians.map((g: any) => (
+                <div key={g.id} className="p-4 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      {g.full_name} <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">{g.relationship}</span>
+                      {g.is_verified && (
+                        <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Verified</span>
+                      )}
+                    </div>
+                    <div className="text-slate-500 mt-0.5">{g.email || 'No email'} • {g.phone || 'No phone'}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!g.is_verified && (
+                      <Button
+                        variant="secondary"
+                        onClick={async () => {
+                          await studentsApi.verifyGuardianContact(g.id);
+                          setGuardianMsg('Guardian contact verified.');
+                          if (id) {
+                            const refreshed = await studentsApi.getGuardianContacts(Number(id));
+                            const list = Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results;
+                            if (refreshed.ok && list) setGuardians(list);
+                          }
+                        }}
+                      >
+                        Verify
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      onClick={async () => {
+                        await studentsApi.deleteGuardianContact(g.id);
+                        if (id) {
+                          const refreshed = await studentsApi.getGuardianContacts(Number(id));
+                          const list = Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results;
+                          if (refreshed.ok && list) setGuardians(list);
+                        }
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </div>

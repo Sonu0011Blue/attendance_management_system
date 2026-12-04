@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Day } from '../../types';
-import { CLASSES, COLLEGE, DAYS, PERIODS, ROLE_USER, SUBJECTS, TODAY, WEEK_START } from '../../data/catalog';
+import { DEFAULT_INSTITUTION as COLLEGE, DAYS, DEFAULT_PERIODS as PERIODS, TODAY, WEEK_START, formatClassLabel } from '../../lib/constants';
+import { subjectName } from '../../store/AppStore';
 import { useApp } from '../../store/AppStore';
 import { facultyWeek, span, type WeekEntry } from '../../lib/schedule';
 import { MobileHero, Page } from '../../components/Shell';
@@ -142,9 +143,9 @@ export default function FacultyTimetable() {
   const [selectedTerm, setSelectedTerm] = useState<string>('ALL');
 
   const currentUser = getCurrentUser();
-  const currentFacultyId = currentUser ? `f-${currentUser.id}` : ROLE_USER.faculty.id;
+  const currentFacultyId = currentUser ? `f-${currentUser.id}` : 'faculty';
   const userEntries = facultyWeek(slots, sessions, currentFacultyId, weekStart);
-  const allEntries = userEntries.length > 0 ? userEntries : facultyWeek(slots, sessions, ROLE_USER.faculty.id, weekStart);
+  const allEntries = userEntries.length > 0 ? userEntries : facultyWeek(slots, sessions, 'faculty', weekStart);
 
   // Extract unique departments, year levels, divisions, subjects from all teaching assignments
   const deptOptions = Array.from(
@@ -715,7 +716,7 @@ export default function FacultyTimetable() {
                     <option value="ALL">All Divisions</option>
                     {divisionOptions.map((div) => (
                       <option key={div} value={div}>
-                        {CLASSES[div]?.label || div}
+                        {formatClassLabel(div)}
                       </option>
                     ))}
                   </select>
@@ -735,7 +736,7 @@ export default function FacultyTimetable() {
                     <option value="ALL">All Subjects ({subjectOptions.length})</option>
                     {subjectOptions.map((code) => (
                       <option key={code} value={code}>
-                        {code} {SUBJECTS[code]?.name ? `— ${SUBJECTS[code].name}` : ''}
+                        {code} {subjectName(code) !== code ? `— ${subjectName(code)}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1640,7 +1641,7 @@ function PrintTableCell({
     >
       <div className="flex flex-col h-full justify-between gap-0.5 text-left">
         {entries.map((e, idx) => {
-          const subName = SUBJECTS[e.subject]?.name;
+          const subName = subjectName(e.subject) !== e.subject ? subjectName(e.subject) : undefined;
           const dept = getEntryDept(e);
           return (
             <div key={idx} className={cn(idx > 0 && 'pt-1 mt-1 border-t border-slate-200')}>
@@ -1672,7 +1673,7 @@ function PrintTableCell({
 
               {/* Class & Division & Batch */}
               <div className="text-[8.5px] font-semibold text-slate-700 mt-0.5">
-                {CLASSES[e.classKey]?.label || e.classKey}
+                {formatClassLabel(e.classKey)}
                 {e.batch && <span className="font-bold text-blue-800 ml-1">({e.batch})</span>}
               </div>
 
@@ -1756,13 +1757,13 @@ function GridCard({
         )}
 
         <h4 className="font-headline-sm text-xs font-bold text-on-surface line-clamp-2 leading-snug">
-          {e.subject} {SUBJECTS[e.subject]?.name ? `— ${SUBJECTS[e.subject].name}` : ''}
+          {e.subject} {subjectName(e.subject) !== e.subject ? `— ${subjectName(e.subject)}` : ''}
         </h4>
         <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-on-surface-variant">
           <span className="px-1 py-0.2 rounded bg-surface-container-highest text-[10px] font-semibold text-on-surface">
             {yearLevel}
           </span>
-          <span className="truncate">{CLASSES[e.classKey]?.label || e.classKey}</span>
+          <span className="truncate">{formatClassLabel(e.classKey)}</span>
           {e.batch && <span className="font-bold text-primary">({e.batch})</span>}
         </div>
       </div>
@@ -1843,10 +1844,10 @@ function DayCard({
             )}
           </div>
           <h3 className="text-sm font-bold text-on-surface">
-            {e.subject} {SUBJECTS[e.subject]?.name ? `— ${SUBJECTS[e.subject].name}` : ''}
+            {e.subject} {subjectName(e.subject) !== e.subject ? `— ${subjectName(e.subject)}` : ''}
           </h3>
           <p className="text-xs text-on-surface-variant mt-0.5">
-            {CLASSES[e.classKey]?.label || e.classKey} {e.batch && `· ${e.batch}`}
+            {formatClassLabel(e.classKey)} {e.batch && `· ${e.batch}`}
           </p>
         </div>
         <div className="flex flex-col items-end gap-2">

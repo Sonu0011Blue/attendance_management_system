@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AuditRole, AuditEntry } from '../../types';
-import { TODAY } from '../../data/catalog';
+import { TODAY } from '../../lib/constants';
 import { useApp } from '../../store/AppStore';
 import { auditApi } from '../../lib/api';
 import { Page } from '../../components/Shell';

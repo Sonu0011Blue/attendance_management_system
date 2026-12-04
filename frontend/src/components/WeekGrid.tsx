@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BREAKS, DAYS, PERIODS } from '../data/catalog';
+import { DEFAULT_BREAKS as BREAKS, DAYS, DEFAULT_PERIODS as PERIODS } from '../lib/constants';
 import { cn } from '../lib/format';
 
 /** Grid row for a period: header is row 1, Break sits after period 1, Lunch after period 3. */

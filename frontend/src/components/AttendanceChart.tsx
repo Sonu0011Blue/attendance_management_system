@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { THRESHOLD } from '../data/catalog';
+import { DEFAULT_THRESHOLD } from '../lib/constants';
 import { cn } from '../lib/format';
 
 export interface Bar { key: string; label: string; pct: number; detail?: string }
@@ -12,7 +12,7 @@ export function AttendanceChart({
   bars,
   selected,
   onSelect,
-  threshold = THRESHOLD
+  threshold = DEFAULT_THRESHOLD
 }: {
   bars: Bar[];
   selected?: string | null;

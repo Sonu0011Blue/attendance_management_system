@@ -19,6 +19,7 @@ import {
   roomsApi,
   academicsApi,
   attendanceApi,
+  getCurrentUser,
   TeachingRequirementsResponse,
   DepartmentTimetableProposalItem,
   ProposedSlotItem,
@@ -404,11 +405,18 @@ export default function DepartmentTimetablePlanner() {
   const handleFinalizeProposal = async () => {
     if (!activeProposal) return;
     setLoading(true);
+    setError(null);
     try {
       const res = await timetableApi.finalizeProposal(activeProposal.id);
       if (res.ok && res.data?.data) {
         setActiveProposal(res.data.data);
-        setSuccessMessage('Proposal finalized by HOD. Ready for publication.');
+        setSuccessMessage('Proposal finalized by HOD. Next step: Submit for Institutional Review.');
+        fetchRequirementsAndProposals();
+      } else if ((res.error as any)?.status === 409 || res.error?.code === 'CONFLICT') {
+        setError('Conflict (409): Proposal state changed or unresolved collisions remain. Refreshing latest state.');
+        fetchRequirementsAndProposals();
+      } else if ((res.error as any)?.status === 428 || res.error?.code === 'PRECONDITION_REQUIRED') {
+        setError('Precondition Required (428): Missing or stale If-Match version tag. Refreshing latest proposal.');
         fetchRequirementsAndProposals();
       } else {
         setError(res.error?.message || 'Failed to finalize proposal.');
@@ -420,17 +428,50 @@ export default function DepartmentTimetablePlanner() {
     }
   };
 
+  const handleSubmitInstitutionalReview = async () => {
+    if (!activeProposal) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await timetableApi.submitInstitutionalReview(activeProposal.id);
+      if (res.ok && res.data?.data) {
+        setActiveProposal(res.data.data);
+        setSuccessMessage('Proposal submitted for Institutional Review (Institute Office / Principal).');
+        fetchRequirementsAndProposals();
+      } else if ((res.error as any)?.status === 409 || res.error?.code === 'CONFLICT') {
+        setError('Conflict (409): Proposal cannot enter Institutional Review from its current state. Refreshing.');
+        fetchRequirementsAndProposals();
+      } else if ((res.error as any)?.status === 428 || res.error?.code === 'PRECONDITION_REQUIRED') {
+        setError('Precondition Required (428): Missing or stale If-Match version tag. Refreshing latest proposal.');
+        fetchRequirementsAndProposals();
+      } else {
+        setError(res.error?.message || 'Failed to submit for institutional review.');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Error submitting for institutional review.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handlePublishProposal = async () => {
     if (!activeProposal) return;
     if (!window.confirm('Publishing will commit these timetable slots and make them authoritative for attendance marking. Proceed?')) {
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const res = await timetableApi.publishProposal(activeProposal.id);
       if (res.ok && res.data?.data) {
         setActiveProposal(res.data.data);
         setSuccessMessage('Authoritative timetable published successfully! Timetable slots are now active.');
+        fetchRequirementsAndProposals();
+      } else if ((res.error as any)?.status === 409 || res.error?.code === 'CONFLICT') {
+        setError('Conflict (409): Timetable must be in INSTITUTIONAL_REVIEW state and free of version conflicts before publishing.');
+        fetchRequirementsAndProposals();
+      } else if ((res.error as any)?.status === 428 || res.error?.code === 'PRECONDITION_REQUIRED') {
+        setError('Precondition Required (428): Missing or stale If-Match ETag header. Refreshing latest version.');
         fetchRequirementsAndProposals();
       } else {
         setError(res.error?.message || 'Failed to publish timetable proposal.');
@@ -848,17 +889,38 @@ export default function DepartmentTimetablePlanner() {
                   </>
                 )}
 
-                {(activeProposal.status === 'DEPARTMENT_FINALIZATION' ||
-                  activeProposal.status === 'INSTITUTIONAL_REVIEW') && (
+                {activeProposal.status === 'DEPARTMENT_FINALIZATION' && (
                   <Button
                     variant="primary"
-                    onClick={handlePublishProposal}
-                    className="flex items-center gap-1.5 text-xs bg-green-600 hover:bg-green-700 text-white"
+                    onClick={handleSubmitInstitutionalReview}
+                    className="flex items-center gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    Publish Authoritative Timetable
+                    <Send className="h-3.5 w-3.5" />
+                    Submit for Institutional Review
                   </Button>
                 )}
+
+                {activeProposal.status === 'INSTITUTIONAL_REVIEW' && (() => {
+                  const userRole = String(getCurrentUser()?.role || '').toUpperCase();
+                  const canPublish = ['INSTITUTE_OFFICE', 'PRINCIPAL', 'ADMIN', 'PLATFORM_ADMIN'].includes(userRole);
+                  if (canPublish) {
+                    return (
+                      <Button
+                        variant="primary"
+                        onClick={handlePublishProposal}
+                        className="flex items-center gap-1.5 text-xs bg-green-600 hover:bg-green-700 text-white"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Publish Authoritative Timetable
+                      </Button>
+                    );
+                  }
+                  return (
+                    <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200 flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5" /> Awaiting Institute Office / Principal Publication (INST-08)
+                    </span>
+                  );
+                })()}
               </>
             )}
           </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { ClassKey, Day, Slot, SlotType } from '../../types';
-import { CLASSES, CLASS_KEYS, COLLEGE, DAYS, FACULTY_IDS, LAB_START_PERIODS, PEOPLE, PERIODS, ROOMS, SUBJECTS } from '../../data/catalog';
+import { DEFAULT_INSTITUTION as COLLEGE, DAYS, LAB_START_PERIODS, DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
 import { subjectName, useApp } from '../../store/AppStore';
 import { findClashes, span, type Clash } from '../../lib/schedule';
 import { Page } from '../../components/Shell';
@@ -11,11 +11,11 @@ import { cn } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { academicsApi, roomsApi, facultyApi, timetableApi } from '../../lib/api';
 
-const isLabSubject = (code: string) => /Lab$/.test(SUBJECTS[code]?.name ?? '');
+const isLabSubject = (code: string) => /Lab$/i.test(subjectName(code));
 
 export default function TimetableSetup() {
   useDocumentTitle('Timetable Setup');
-  const { slots, addSlot, refreshSlots } = useApp();
+  const { slots, addSlot, refreshSlots, classesMap, subjectsMap, roomsList } = useApp();
   const toast = useToast();
   const [viewing, setViewing] = useState<ClassKey>('TY-A');
   const [draft, setDraft] = useState<Omit<Slot, 'id'>>({
@@ -86,8 +86,7 @@ export default function TimetableSetup() {
   }, []);
 
   const set = (patch: Partial<Omit<Slot, 'id'>>) => { setDraft((d) => ({ ...d, ...patch })); setClashes(null); setServerError(null); };
-  const year = CLASSES[draft.classKey]?.year || 'TY';
-  const subjects = Object.values(SUBJECTS).filter((s) => s.classYear === year);
+  const subjects = Object.values(subjectsMap || {});
   const startOptions = draft.type === 'lab' ? LAB_START_PERIODS : PERIODS.map((_, i) => i);
 
   const handleCreateSlot = async (overrideReason?: string) => {
@@ -131,7 +130,7 @@ export default function TimetableSetup() {
         s.id === lastAdded && 'ring-2 ring-secondary border-secondary',
       )}>
         <div className="text-xs font-bold text-on-surface truncate">{subjectName(s.subject).replace(/ Lab$/, '')}</div>
-        <div className="text-[11px] text-on-surface-variant font-medium truncate">{PEOPLE[s.facultyId]?.name || s.facultyId}</div>
+        <div className="text-[11px] text-on-surface-variant font-medium truncate">{s.facultyId}</div>
         <div className="text-[10px] text-on-surface-variant flex items-center gap-1 mt-1">
           <span className="material-symbols-outlined text-[13px] text-outline">location_on</span>
           <span>{s.room}{s.batch && ` · ${s.batch}`}</span>
@@ -202,8 +201,8 @@ export default function TimetableSetup() {
               onChange={(e) => setViewing(e.target.value as ClassKey)}
               className="w-48 text-xs font-bold"
             >
-              {CLASS_KEYS.map((k) => (
-                <option key={k} value={k}>{CLASSES[k]?.label}</option>
+              {(Object.keys(classesMap || {}).length > 0 ? Object.keys(classesMap || {}) : ['SY-A', 'SY-B', 'TY-A', 'TY-B', 'BT-A', 'BT-B']).map((k) => (
+                <option key={k} value={k}>{formatClassLabel(k, classesMap)}</option>
               ))}
             </Select>
           </div>
@@ -313,7 +312,7 @@ export default function TimetableSetup() {
                       subject: e.target.value,
                       type: lab ? 'lab' : 'theory',
                       ...(lab
-                        ? { period: LAB_START_PERIODS.includes(draft.period) ? draft.period : 0, batch: `${CLASSES[draft.classKey]?.div || 'A'}1` }
+                        ? { period: LAB_START_PERIODS.includes(draft.period) ? draft.period : 0, batch: `${String(draft.classKey).split('-')[1] || 'A'}1` }
                         : { batch: undefined }),
                     });
                   }}
@@ -328,8 +327,8 @@ export default function TimetableSetup() {
             <Field label="Faculty Member" required>
               {(id) => (
                 <Select id={id} value={draft.facultyId} onChange={(e) => set({ facultyId: e.target.value })}>
-                  {FACULTY_IDS.map((f) => (
-                    <option key={f} value={f}>{PEOPLE[f]?.name || f}</option>
+                  {backendFaculty.map((f: any) => (
+                    <option key={f.id} value={String(f.id)}>{f.full_name || f.email || `Faculty ${f.id}`}</option>
                   ))}
                 </Select>
               )}
@@ -343,16 +342,14 @@ export default function TimetableSetup() {
                     value={draft.classKey}
                     onChange={(e) => {
                       const k = e.target.value as ClassKey;
-                      const sameYear = CLASSES[k]?.year === year;
                       set({
                         classKey: k,
-                        subject: sameYear ? draft.subject : Object.values(SUBJECTS).find((s) => s.classYear === CLASSES[k]?.year)?.code || draft.subject,
-                        batch: draft.type === 'lab' ? `${CLASSES[k]?.div || 'A'}1` : undefined,
+                        batch: draft.type === 'lab' ? `${String(k).split('-')[1] || 'A'}1` : undefined,
                       });
                     }}
                   >
-                    {CLASS_KEYS.map((k) => (
-                      <option key={k} value={k}>{CLASSES[k]?.label}</option>
+                    {(Object.keys(classesMap || {}).length > 0 ? Object.keys(classesMap || {}) : ['SY-A', 'SY-B', 'TY-A', 'TY-B', 'BT-A', 'BT-B']).map((k) => (
+                      <option key={k} value={k}>{formatClassLabel(k, classesMap)}</option>
                     ))}
                   </Select>
                 )}
@@ -361,8 +358,8 @@ export default function TimetableSetup() {
               <Field label="Assigned Room">
                 {(id) => (
                   <Select id={id} value={draft.room} onChange={(e) => set({ room: e.target.value })}>
-                    {ROOMS.map((r) => (
-                      <option key={r} value={r}>{r}</option>
+                    {(roomsList || []).map((r) => (
+                      <option key={r.name} value={r.name}>{r.name}</option>
                     ))}
                   </Select>
                 )}
@@ -399,7 +396,7 @@ export default function TimetableSetup() {
                     onClick={() => set({
                       type: t,
                       period: t === 'lab' && !LAB_START_PERIODS.includes(draft.period) ? draft.period - 1 : draft.period,
-                      batch: t === 'lab' ? `${CLASSES[draft.classKey]?.div || 'A'}1` : undefined,
+                      batch: t === 'lab' ? `${String(draft.classKey).split('-')[1] || 'A'}1` : undefined,
                     })}
                     className={cn(
                       'h-10 rounded-xl border text-xs font-bold transition-all shadow-xs',
@@ -419,8 +416,8 @@ export default function TimetableSetup() {
                 {(id) => (
                   <Select id={id} value={draft.batch} onChange={(e) => set({ batch: e.target.value })}>
                     {[1, 2].map((n) => (
-                      <option key={n} value={`${CLASSES[draft.classKey]?.div || 'A'}${n}`}>
-                        Batch {CLASSES[draft.classKey]?.div || 'A'}{n}
+                      <option key={n} value={`${String(draft.classKey).split('-')[1] || 'A'}${n}`}>
+                        Batch {String(draft.classKey).split('-')[1] || 'A'}{n}
                       </option>
                     ))}
                   </Select>
@@ -443,7 +440,7 @@ export default function TimetableSetup() {
                     {clashes.map((c, i) => (
                       <li key={i}>
                         <strong className="capitalize">{c.kind}:</strong>{' '}
-                        {c.kind === 'faculty' ? PEOPLE[c.slot.facultyId]?.name || c.slot.facultyId : c.kind === 'room' ? c.slot.room : CLASSES[c.slot.classKey]?.label || c.slot.classKey} already assigned to {c.slot.subject} ({DAYS[c.slot.day]?.short} {PERIODS[c.slot.period]?.start})
+                        {c.kind === 'faculty' ? c.slot.facultyId : c.kind === 'room' ? c.slot.room : formatClassLabel(c.slot.classKey, classesMap)} already assigned to {c.slot.subject} ({DAYS[c.slot.day]?.short} {PERIODS[c.slot.period]?.start})
                       </li>
                     ))}
                   </ul>

@@ -1,6 +1,6 @@
 import type { ClassKey, Day, LectureSession, Slot, SlotType } from '../types';
 import { WEEK_EXCEPTIONS } from '../data/timetable';
-import { WEEK_START } from '../data/catalog';
+import { WEEK_START } from '../lib/constants';
 import { addDays, parseDate } from './format';
 
 export interface WeekEntry {

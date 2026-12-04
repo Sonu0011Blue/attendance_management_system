@@ -2,12 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type {
   AuditEntry, AuditRole, ClassKey, Correction, LectureSession, Mark, MarkMode, Role, Slot, Student, StudentStatus,
 } from '../types';
-import { CLASSES, COLLEGE, NOW, PEOPLE, PERIODS, ROLE_USER, SUBJECTS, TODAY } from '../data/catalog';
+import { DEFAULT_INSTITUTION, DEFAULT_PERIODS, DEFAULT_THRESHOLD, NOW, TODAY, type ClassMeta, type PeriodDef } from '../lib/constants';
 import { SEED_STUDENTS, computeStats, type StudentStat } from '../data/students';
 import { SEED_SLOTS } from '../data/timetable';
 import { EXTERNAL_SESSIONS, SEED_AUDIT, SEED_CORRECTIONS, seedSessions } from '../data/sessions';
 import { fmtDayMonth, hoursBetween, sessionStart } from '../lib/format';
-import { authApi, correctionsApi, timetableApi, attendanceApi, studentsApi, getCurrentUser, setStoredUser } from '../lib/api';
+import {
+  authApi, correctionsApi, timetableApi, attendanceApi, studentsApi,
+  academicsApi, roomsApi, institutionsApi, getCurrentUser, setStoredUser,
+} from '../lib/api';
 import {
   savePendingOperation,
   getAllPendingOperations,
@@ -39,8 +42,28 @@ function stamp(): string {
   return `${TODAY}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+let liveSubjectsMap: Record<string, string> = ALLOW_DEMO_SEED
+  ? {
+      CS301: 'Data Structures',
+      CS302: 'Discrete Mathematics',
+      CS303: 'Computer Organisation',
+      CS601: 'Machine Learning',
+      CS602: 'Compiler Design',
+      CS603: 'Computer Networks',
+      CS604: 'Software Engineering',
+      CS651: 'Machine Learning Lab',
+      CS652: 'Compiler Design Lab',
+      CS653: 'Computer Networks Lab',
+      CS701: 'Cloud Computing',
+      CS702: 'Information Security',
+      CS703: 'Big Data Analytics',
+    }
+  : {};
+let liveClassesMap: Record<string, ClassMeta> = {};
+let livePeriods: PeriodDef[] = DEFAULT_PERIODS;
+
 export const sessionLabel = (s: Pick<LectureSession, 'subject' | 'classKey' | 'date' | 'period'> & { batch?: string }) =>
-  `${s.subject} · ${CLASSES[s.classKey]?.label || s.classKey}${s.batch ? ` · ${s.batch}` : ''} · ${fmtDayMonth(s.date)} ${PERIODS[s.period].start}`;
+  `${s.subject} · ${liveClassesMap[s.classKey]?.label || s.classKey}${s.batch ? ` · ${s.batch}` : ''} · ${fmtDayMonth(s.date)} ${(livePeriods[s.period] || DEFAULT_PERIODS[s.period] || { start: '09:15' }).start}`;
 
 export function markCounts(session: LectureSession, roster: Student[]) {
   let present = 0, absent = 0, unmarked = 0;
@@ -84,6 +107,12 @@ export interface AppValue {
   hasUnsavedMarks: boolean;
   setHasUnsavedMarks: (v: boolean) => void;
   log: (action: string, entity: string, old: string, next: string) => void;
+  institution?: typeof DEFAULT_INSTITUTION & { threshold?: number };
+  threshold?: number;
+  periods?: PeriodDef[];
+  classesMap?: Record<string, ClassMeta>;
+  subjectsMap?: Record<string, { code: string; name: string; type?: string }>;
+  roomsList?: Array<{ id: number; name: string; room_type?: string; capacity?: number }>;
 }
 
 const Ctx = createContext<AppValue | null>(null);
@@ -119,10 +148,96 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [hasUnsavedMarks, setHasUnsavedMarks] = useState<boolean>(false);
+  const [institution, setInstitution] = useState<typeof DEFAULT_INSTITUTION & { threshold?: number }>({
+    ...DEFAULT_INSTITUTION,
+    threshold: DEFAULT_THRESHOLD,
+  });
+  const [threshold, setThreshold] = useState<number>(DEFAULT_THRESHOLD);
+  const [periods, setPeriods] = useState<PeriodDef[]>(DEFAULT_PERIODS);
+  const [classesMap, setClassesMap] = useState<Record<string, ClassMeta>>({});
+  const [subjectsMap, setSubjectsMap] = useState<Record<string, { code: string; name: string; type?: string }>>({});
+  const [roomsList, setRoomsList] = useState<Array<{ id: number; name: string; room_type?: string; capacity?: number }>>([]);
+
+  useEffect(() => {
+    if (IS_TEST) return;
+    let active = true;
+    const loadMetadata = async () => {
+      try {
+        const instRes = await institutionsApi.getPublicConfig();
+        if (active && instRes.ok && instRes.data) {
+          const d = instRes.data;
+          const th = Number(d.statutory_attendance_threshold ?? DEFAULT_THRESHOLD);
+          setThreshold(Number.isFinite(th) ? th : DEFAULT_THRESHOLD);
+          setInstitution((prev) => ({
+            ...prev,
+            name: d.name || prev.name,
+            short: d.short_name || prev.short,
+            emailDomain: (d as any).domain || prev.emailDomain,
+            threshold: Number.isFinite(th) ? th : DEFAULT_THRESHOLD,
+          }));
+        }
+      } catch { /* fallback to defaults */ }
+      if (!getCurrentUser()) return;
+      try {
+        const [subjRes, divRes, slotRes, roomRes] = await Promise.all([
+          academicsApi.getSubjects().catch(() => null),
+          academicsApi.getDivisions().catch(() => null),
+          academicsApi.getTimeSlots().catch(() => null),
+          roomsApi.getRooms().catch(() => null),
+        ]);
+        if (!active) return;
+        if (subjRes?.ok && subjRes.data?.results) {
+          const map: Record<string, { code: string; name: string; type?: string }> = {};
+          const nameMap: Record<string, string> = {};
+          subjRes.data.results.forEach((s: any) => {
+            if (s.code) {
+              map[s.code] = { code: s.code, name: s.name || s.code, type: s.subject_type };
+              nameMap[s.code] = s.name || s.code;
+            }
+          });
+          liveSubjectsMap = nameMap;
+          setSubjectsMap(map);
+        }
+        if (divRes?.ok && divRes.data?.results) {
+          const cmap: Record<string, ClassMeta> = {};
+          divRes.data.results.forEach((d: any) => {
+            const key = toClassKey(d.name);
+            cmap[key] = {
+              key,
+              year: (key.split('-')[0] as any) || 'TY',
+              div: d.name || key,
+              label: d.display_name || d.name || key,
+              short: d.name || key,
+              sem: String(d.semester_number || ''),
+              semLabel: d.semester_name || '',
+              prnYear: '',
+            };
+          });
+          liveClassesMap = cmap;
+          setClassesMap(cmap);
+        }
+        if (slotRes?.ok && slotRes.data?.results && slotRes.data.results.length > 0) {
+          const mappedPeriods: PeriodDef[] = slotRes.data.results.map((ts: any) => ({
+            start: String(ts.start_time || '').slice(0, 5),
+            end: String(ts.end_time || '').slice(0, 5),
+            label: ts.label || ts.name,
+          }));
+          livePeriods = mappedPeriods;
+          setPeriods(mappedPeriods);
+        }
+        if (roomRes?.ok && roomRes.data?.results) {
+          setRoomsList(roomRes.data.results);
+        }
+      } catch { /* fallback to defaults */ }
+    };
+    loadMetadata();
+    return () => { active = false; };
+  }, [role]);
 
   const stats = useMemo(() => computeStats(students), [students]);
 
-  const actor = (role && ROLE_USER[role]?.name) || (role ? String(role) : 'unknown');
+  const currentUser = getCurrentUser();
+  const actor = currentUser?.full_name || currentUser?.email || (role ? String(role) : 'unknown');
   const actorRole: AuditRole = (role && AUDIT_ROLE[role]) || 'Faculty';
 
   const log = useCallback(
@@ -225,7 +340,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             prn: prnVal,
             name: r.full_name,
             classKey: targetClassKey,
-            email: `${prnVal.toLowerCase()}@${COLLEGE.emailDomain}`,
+            email: `${prnVal.toLowerCase()}@${institution.emailDomain}`,
             batch: `${targetClassKey.split('-')[1] || 'A'}1`,
             rollNumber: r.roll_number,
             classroomDisplay: r.classroom_display,
@@ -336,7 +451,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           rollNumber: st.roll_number,
           classroomDisplay: st.classroom_display,
           classKey: toClassKey(st.division_name),
-          email: `${((st as any).prn || `stu${st.id}`).toLowerCase()}@${COLLEGE.emailDomain}`,
+          email: `${((st as any).prn || `stu${st.id}`).toLowerCase()}@${institution.emailDomain}`,
           status: toStudentStatus(st.status),
           batch: (st as any).batch || 'A1',
         }));
@@ -628,7 +743,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     setCorrections((prev) => [cor, ...prev]);
     if (withinWindow) patchSession(sessionId, (x) => ({ ...x, marks: { ...x.marks, [prn]: to } }));
-    log(withinWindow ? 'Correction auto-applied' : 'Correction requested', `${prn} · ${s.subject} · ${fmtDayMonth(s.date)} ${PERIODS[s.period].start}`,
+    log(withinWindow ? 'Correction auto-applied' : 'Correction requested', `${prn} · ${s.subject} · ${fmtDayMonth(s.date)} ${(periods[s.period] || DEFAULT_PERIODS[s.period] || { start: '09:15' }).start}`,
       cap(from), withinWindow ? cap(to) : `${cap(to)} (pending HOD)`);
 
     if (/^\d+$/.test(sessionId)) {
@@ -650,7 +765,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCorrections((prev) => prev.map((c) => (c.id === id ? { ...c, status: approve ? 'approved' : 'rejected', decidedAt: stamp(), decisionNote: note } : c)));
     if (approve) patchSession(cor.sessionId, (x) => ({ ...x, marks: { ...x.marks, [cor.prn]: cor.to } }));
     const ses = sessions.find((x) => x.id === cor.sessionId) ?? EXTERNAL_SESSIONS.find((x) => x.id === cor.sessionId);
-    const entity = ses ? `${cor.prn} · ${ses.subject} · ${fmtDayMonth(ses.date)} ${PERIODS[ses.period].start}` : cor.prn;
+    const entity = ses ? `${cor.prn} · ${ses.subject} · ${fmtDayMonth(ses.date)} ${(periods[ses.period] || DEFAULT_PERIODS[ses.period] || { start: '09:15' }).start}` : cor.prn;
     log(approve ? 'Correction approved' : 'Correction rejected', entity, cap(cor.from), approve ? cap(cor.to) : `${cap(cor.from)} (unchanged)`);
 
     if (/^\d+$/.test(id)) {
@@ -707,13 +822,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSlots((prev) => [...prev, { ...slot, id: localId }]);
     const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][slot.day];
     log(overrideReason ? 'Slot saved with override' : 'Slot saved',
-      `${slot.subject} · ${CLASSES[slot.classKey]?.label || slot.classKey} · ${day} ${PERIODS[slot.period].start}`,
-      '—', overrideReason ? `Clash overridden — ${overrideReason}` : `${slot.room} · ${PEOPLE[slot.facultyId]?.name || 'Faculty'}`);
+      `${slot.subject} · ${classesMap[slot.classKey]?.label || slot.classKey} · ${day} ${(periods[slot.period] || DEFAULT_PERIODS[slot.period] || { start: '09:15' }).start}`,
+      '—', overrideReason ? `Clash overridden — ${overrideReason}` : `${slot.room} · ${slot.facultyId || 'Faculty'}`);
 
     try {
-      const periodInfo = PERIODS[slot.period];
+      const periodInfo = periods[slot.period] || DEFAULT_PERIODS[slot.period] || { start: '09:15', end: '10:15' };
       const startTime = `${periodInfo.start}:00`;
-      const endTime = slot.type === 'lab' ? `${PERIODS[slot.period + 1]?.end || '17:00'}:00` : `${periodInfo.end}:00`;
+      const endTime = slot.type === 'lab' ? `${(periods[slot.period + 1] || DEFAULT_PERIODS[slot.period + 1])?.end || '17:00'}:00` : `${periodInfo.end}:00`;
 
       const res = await timetableApi.createSlot({
         academic_year: 1,
@@ -750,6 +865,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveDraft, submitSession, cancelSession, syncPending, requestCorrection, decideCorrection,
     setStudentStatus, importStudents, addSlot, log,
     hasUnsavedMarks, setHasUnsavedMarks,
+    institution, threshold, periods, classesMap, subjectsMap, roomsList,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -763,4 +879,4 @@ export function useApp() {
   return v;
 }
 
-export const subjectName = (code: string) => SUBJECTS[code]?.name ?? code;
+export const subjectName = (code: string) => liveSubjectsMap[code] ?? code;
