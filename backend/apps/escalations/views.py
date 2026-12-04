@@ -17,6 +17,7 @@ from apps.attendance.services import calculate_student_attendance
 from .models import (
     EscalationCase,
     EscalationActionDirective,
+    EscalationAuditLog,
     EscalationComment,
     EscalationAttachment,
 )
@@ -427,6 +428,34 @@ class DownloadEscalationAttachmentView(APIView):
         )
 
 
+class AcknowledgeDirectiveView(APIView):
+    """
+    Acknowledge receipt of an assigned directive (R9.5) with immutable audit trail.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        directive = get_object_or_404(EscalationActionDirective, id=pk)
+        _assert_case_access(request.user, directive.case)
+        if directive.assigned_to_id != request.user.id and request.user.role not in ['HOD', 'PRINCIPAL', 'ADMIN']:
+            return Response({'error': 'Not authorized to acknowledge this directive.'}, status=status.HTTP_403_FORBIDDEN)
+
+        if directive.status == EscalationActionDirective.Status.PENDING:
+            directive.status = EscalationActionDirective.Status.IN_PROGRESS
+            directive.save(update_fields=['status'])
+
+        EscalationAuditLog.objects.create(
+            case=directive.case,
+            actor=request.user,
+            actor_role=request.user.role,
+            action='DIRECTIVE_ACKNOWLEDGED',
+            from_status=directive.case.status,
+            to_status=directive.case.status,
+            details=f"Directive #{directive.id} ({directive.get_action_type_display()}) acknowledged by {request.user.full_name or request.user.email}.",
+        )
+        return Response(EscalationActionDirectiveSerializer(directive).data, status=status.HTTP_200_OK)
+
+
 class CompleteDirectiveView(APIView):
     """
     Mark an assigned directive/action completed with outcome notes.
@@ -444,6 +473,16 @@ class CompleteDirectiveView(APIView):
         directive.completion_notes = notes
         directive.completed_at = timezone.now()
         directive.save()
+
+        EscalationAuditLog.objects.create(
+            case=directive.case,
+            actor=request.user,
+            actor_role=request.user.role,
+            action='DIRECTIVE_COMPLETED',
+            from_status=directive.case.status,
+            to_status=directive.case.status,
+            details=f"Directive #{directive.id} ({directive.get_action_type_display()}) completed: {notes}",
+        )
 
         # Add comment to case
         EscalationWorkflowService.add_comment(

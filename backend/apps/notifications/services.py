@@ -52,17 +52,28 @@ def _schedule_dispatch(outbox_id: int) -> None:
 
     transaction.on_commit(_enqueue)
 
+
+enqueue_outbox_dispatch = _schedule_dispatch
+
 class BaseEmailProvider(ABC):
+    provider_label: str = 'unknown'
+    is_simulated: bool = False
+
     @abstractmethod
     def send_email(self, to_email: str, subject: str, body: str) -> bool:
         pass
 
 class ConsoleEmailProvider(BaseEmailProvider):
+    provider_label = 'SIMULATED_CONSOLE'
+    is_simulated = True
+
     def send_email(self, to_email: str, subject: str, body: str) -> bool:
-        logger.info("[Console Email] TO: %s | SUBJECT: %s\n%s", to_email, subject, body)
+        logger.info("[SIMULATED Console Email - NOT DELIVERED] TO: %s | SUBJECT: %s\n%s", to_email, subject, body)
         return True
 
 class SMTPEmailProvider(BaseEmailProvider):
+    provider_label = 'SMTP'
+    is_simulated = False
     def send_email(self, to_email: str, subject: str, body: str) -> bool:
         cb = get_circuit_breaker('smtp_email', failure_threshold=3, recovery_timeout=60.0)
         if not cb.can_execute():
@@ -284,10 +295,19 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
                 body=outbox_item.body_text
             )
             if success:
-                outbox_item.status = 'SENT'
-                outbox_item.sent_at = timezone.now()
+                now_ts = timezone.now()
+                outbox_item.status = 'ACCEPTED_BY_PROVIDER'
+                outbox_item.provider_name = email_service.provider_label
+                outbox_item.is_simulated = email_service.is_simulated
+                outbox_item.sent_at = now_ts
                 outbox_item.error_message = ""
-                outbox_item.save(update_fields=['status', 'sent_at', 'error_message', 'updated_at'])
+                outbox_item.save(update_fields=['status', 'provider_name', 'is_simulated', 'sent_at', 'error_message', 'updated_at'])
+                outbox_item.interventions.update(
+                    status='ACCEPTED_BY_PROVIDER',
+                    is_simulated=email_service.is_simulated,
+                    sent_at=now_ts,
+                    error_message='',
+                )
                 dispatched_count += 1
         except CircuitOpenException as coe:
             logger.warning("[CIRCUIT_BREAKER_ACTIVE] Halting outbox sweep: %s", str(coe))
@@ -361,7 +381,7 @@ def get_notification_queue_health() -> dict:
 
     # Last successful send
     last_sent_seconds_ago = -1
-    last_sent = NotificationOutbox.objects.filter(status='SENT').order_by('-sent_at').values('sent_at').first()
+    last_sent = NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').order_by('-sent_at').values('sent_at').first()
     if last_sent and last_sent['sent_at']:
         last_sent_seconds_ago = int((now - last_sent['sent_at']).total_seconds())
 

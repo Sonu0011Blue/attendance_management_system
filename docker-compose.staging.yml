@@ -17,6 +17,18 @@ services:
     networks:
       - ams-staging-net
 
+  redis:
+    image: redis:7-alpine
+    container_name: ams-staging-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ams-staging-net
+
   backend:
     image: attendance_management_system-backend:latest
     build:
@@ -26,6 +38,8 @@ services:
     restart: unless-stopped
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     environment:
       DJANGO_SETTINGS_MODULE: config.settings
@@ -44,7 +58,9 @@ services:
       EMAIL_HOST_USER: ${EMAIL_HOST_USER:-resend}
       EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
-      NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-polling}
+      NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
       NOTIFICATION_WORKER_HEARTBEAT_FILE: /var/run/ams/worker_heartbeat.json
     volumes:
       - staging_static_data:/app/staticfiles
@@ -56,9 +72,7 @@ services:
     networks:
       - ams-staging-net
 
-  # Continuous background notification worker daemon (PROD-OPS-01 / OPS-01-STG).
-  # Polls outbox every 15 seconds, dispatches emails, handles dead letters, and terminates cleanly on SIGTERM.
-  # Eliminates host docker.sock exposure and reduces notification latency from 60 minutes to <=15s.
+  # Celery worker daemon aligned with settings.py NOTIFICATION_DISPATCH_MODE=celery.
   notification-worker:
     image: attendance_management_system-backend:latest
     build:
@@ -69,9 +83,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       backend:
         condition: service_started
-    command: python manage.py run_notification_worker --poll-interval 15 --batch-size 50
+    command: celery -A config worker -l info
     environment:
       DJANGO_SETTINGS_MODULE: config.settings
       DEBUG: "False"
@@ -86,16 +102,45 @@ services:
       EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
-      NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-polling}
+      NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
       NOTIFICATION_WORKER_HEARTBEAT_FILE: /var/run/ams/worker_heartbeat.json
     volumes:
       - staging_worker_heartbeat:/var/run/ams
     healthcheck:
-      test: ["CMD", "python", "manage.py", "run_notification_worker", "--check-health", "--max-stale", "45"]
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 15s
+      start_period: 20s
+    networks:
+      - ams-staging-net
+
+  celery-beat:
+    image: attendance_management_system-backend:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ams-staging-celery-beat
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: celery -A config beat -l info
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings
+      DEBUG: "False"
+      DEV_MFA_TESTING: "False"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-ams_staging}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
     networks:
       - ams-staging-net
 

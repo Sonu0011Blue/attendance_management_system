@@ -204,7 +204,7 @@ const mockStudentContext = {
       lectures_conducted: 24,
       lectures_attended: 15,
       statutory_threshold: 75.0,
-      status: 'SENT' as const,
+      status: 'ACCEPTED_BY_PROVIDER' as const,
       created_at: '2026-10-25T10:00:00Z',
     },
   ],

@@ -369,6 +369,11 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': float(os.getenv('CELERY_ABANDONED_RECOVERY_INTERVAL_SECONDS', '300')),
         'options': {'expires': 120},
     },
+    'escalation-overdue-sla-scan': {
+        'task': 'apps.escalations.tasks.scan_overdue_escalations',
+        'schedule': float(os.getenv('CELERY_ESCALATION_SLA_INTERVAL_SECONDS', '900')),
+        'options': {'expires': 300},
+    },
 }
 
 # Security Hardening & HTTP Response Headers

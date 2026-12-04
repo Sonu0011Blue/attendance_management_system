@@ -1,6 +1,7 @@
 import math
 import logging
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Q
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
@@ -15,9 +16,9 @@ from apps.accounts.models import User
 from apps.faculty.models import FacultyAssignment
 from apps.timetable.models import LectureSession
 from apps.attendance.services import calculate_student_attendance
-from .models import AttendanceIntervention, AppNotification
+from .models import AttendanceIntervention, AppNotification, NotificationOutbox
 from .serializers import AttendanceInterventionSerializer
-from .services import get_email_service
+from .services import enqueue_outbox_dispatch
 
 logger = logging.getLogger(__name__)
 
@@ -393,7 +394,7 @@ class StudentInterventionContextView(APIView):
                 'division_name': division.name,
                 'department_name': department.name if department else 'General Engineering',
                 'department_code': department.code if department else 'GEN',
-                'attendance_pct': f"{overall_percentage:.1f}",
+                'attendance_pct': f"{overall_percentage:.1f}" if overall_percentage is not None else "No sessions held",
                 'lectures_attended': total_attended,
                 'lectures_conducted': total_conducted,
                 'total_absent': total_absent,
@@ -451,7 +452,7 @@ class StudentInterventionContextView(APIView):
                 'statutory_threshold': statutory_threshold,
                 'is_deficient': is_deficient,
                 'recovery_lectures_needed': recovery_lectures,
-                'gap_percentage': round(max(0.0, statutory_threshold - overall_percentage), 2),
+                'gap_percentage': round(max(0.0, statutory_threshold - overall_percentage), 2) if overall_percentage is not None else 0.0,
                 'is_provisional': has_pending_sessions,
                 'provisional_note': 'Some past sessions are still marked as SCHEDULED. Figures may adjust after faculty finalize rosters.' if has_pending_sessions else None,
             },
@@ -555,54 +556,49 @@ class SendInterventionView(APIView):
         if subject_id:
             subject_obj = Subject.objects.filter(id=subject_id).first()
 
-        # Send Email
-        email_service = get_email_service()
-        delivery_status = 'SENT'
-        error_msg = ''
-        sent_timestamp = timezone.now()
-
-        try:
-            email_service.send_email(
-                to_email=recipient_email,
-                subject=subject_line,
-                body=message_body
+        # Route through transactional NotificationOutbox (R8.1) — never synchronous send
+        with transaction.atomic():
+            outbox_item = NotificationOutbox.objects.create(
+                recipient_email=recipient_email,
+                student=student,
+                subject_line=subject_line,
+                body_text=message_body,
+                notification_type='SYSTEM_ALERT',
+                status='PENDING',
             )
-        except Exception as e:
-            logger.error("Failed to send intervention email to %s: %s", recipient_email, e)
-            delivery_status = 'FAILED'
-            error_msg = str(e)
+            intervention = AttendanceIntervention.objects.create(
+                institution=student.institution,
+                student=student,
+                initiated_by=request.user,
+                recipient_type=recipient_type,
+                recipient_name=recipient_name or recipient_email,
+                recipient_email=recipient_email,
+                template_type=template_type,
+                subject_line=subject_line,
+                message_body=message_body,
+                attendance_percentage=percentage if percentage is not None else 0.0,
+                lectures_conducted=conducted,
+                lectures_attended=attended,
+                statutory_threshold=threshold,
+                subject=subject_obj,
+                outbox_item=outbox_item,
+                status='QUEUED',
+            )
+            enqueue_outbox_dispatch(outbox_item.id)
 
-        # Create persistent audit record
-        intervention = AttendanceIntervention.objects.create(
-            institution=student.institution,
-            student=student,
-            initiated_by=request.user,
-            recipient_type=recipient_type,
-            recipient_name=recipient_name or recipient_email,
-            recipient_email=recipient_email,
-            template_type=template_type,
-            subject_line=subject_line,
-            message_body=message_body,
-            attendance_percentage=percentage,
-            lectures_conducted=conducted,
-            lectures_attended=attended,
-            statutory_threshold=threshold,
-            subject=subject_obj,
-            status=delivery_status,
-            error_message=error_msg,
-            sent_at=sent_timestamp if delivery_status == 'SENT' else None
-        )
+        intervention.refresh_from_db()
 
         # In-app notification for internal system users
         target_user = User.objects.filter(email=recipient_email, is_active=True).first()
-        if target_user and delivery_status == 'SENT':
+        if target_user and intervention.status in ('QUEUED', 'ACCEPTED_BY_PROVIDER', 'DELIVERED'):
             try:
+                pct_label = f"{percentage:.1f}%" if percentage is not None else "No sessions held"
                 AppNotification.objects.create(
                     institution=student.institution,
                     recipient=target_user,
                     category='ATTENDANCE',
-                    severity='WARNING' if percentage < threshold else 'INFO',
-                    title=f"Attendance Intervention: {student.full_name} ({percentage:.1f}%)",
+                    severity='WARNING' if (percentage is not None and percentage < threshold) else 'INFO',
+                    title=f"Attendance Intervention: {student.full_name} ({pct_label})",
                     description=f"An official attendance intervention has been logged by {request.user.full_name or request.user.email} regarding {student.classroom_display}.",
                     context_label=f"{student.roll_number} · {student.division.name}",
                     resource_type='ATTENDANCE_INTERVENTION',
@@ -615,11 +611,15 @@ class SendInterventionView(APIView):
                 logger.warning("Could not create in-app notification: %s", e)
 
         serializer = AttendanceInterventionSerializer(intervention)
+        is_ok = intervention.status != 'FAILED'
         return Response({
-            'success': delivery_status == 'SENT',
-            'message': 'Intervention notice sent successfully.' if delivery_status == 'SENT' else f"Failed to send email: {error_msg}",
+            'success': is_ok,
+            'message': (
+                'Intervention notice queued/accepted by provider.'
+                if is_ok else f"Failed to send email: {intervention.error_message}"
+            ),
             'intervention': serializer.data
-        }, status=status.HTTP_201_CREATED if delivery_status == 'SENT' else status.HTTP_500_INTERNAL_SERVER_ERROR)
+        }, status=status.HTTP_201_CREATED if is_ok else status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class BulkSendInterventionView(APIView):
@@ -660,7 +660,6 @@ class BulkSendInterventionView(APIView):
         if getattr(request.user, 'role', '') != 'PLATFORM_ADMIN' and getattr(request.user, 'institution_id', None):
             students = students.filter(institution_id=request.user.institution_id)
 
-        email_service = get_email_service()
         sent_records = []
         skipped_missing = []
         failed_records = []
@@ -717,7 +716,7 @@ class BulkSendInterventionView(APIView):
                 'division_name': student.division.name if student.division else 'N/A',
                 'department_name': dept.name if dept else 'General Engineering',
                 'department_code': dept.code if dept else 'GEN',
-                'attendance_pct': f"{pct:.1f}",
+                'attendance_pct': f"{pct:.1f}" if pct is not None else "No sessions held",
                 'lectures_attended': attended,
                 'lectures_conducted': conducted,
                 'total_absent': absent,
@@ -741,39 +740,37 @@ class BulkSendInterventionView(APIView):
                 final_subj = subject_tpl
                 final_body = body_tpl
 
-            delivery_status = 'SENT'
-            err_msg = ''
-            try:
-                email_service.send_email(
-                    to_email=target_email,
-                    subject=final_subj,
-                    body=final_body
+            with transaction.atomic():
+                outbox_item = NotificationOutbox.objects.create(
+                    recipient_email=target_email,
+                    student=student,
+                    subject_line=final_subj,
+                    body_text=final_body,
+                    notification_type='SYSTEM_ALERT',
+                    status='PENDING',
                 )
-            except Exception as e:
-                logger.error("Bulk dispatch error for student %s (%s): %s", student.id, target_email, e)
-                delivery_status = 'FAILED'
-                err_msg = str(e)
+                intervention = AttendanceIntervention.objects.create(
+                    institution=student.institution,
+                    student=student,
+                    initiated_by=request.user,
+                    recipient_type=recipient_category,
+                    recipient_name=target_name,
+                    recipient_email=target_email,
+                    template_type=template_type,
+                    subject_line=final_subj,
+                    message_body=final_body,
+                    attendance_percentage=pct if pct is not None else 0.0,
+                    lectures_conducted=conducted,
+                    lectures_attended=attended,
+                    statutory_threshold=threshold,
+                    outbox_item=outbox_item,
+                    status='QUEUED',
+                )
+                enqueue_outbox_dispatch(outbox_item.id)
 
-            intervention = AttendanceIntervention.objects.create(
-                institution=student.institution,
-                student=student,
-                initiated_by=request.user,
-                recipient_type=recipient_category,
-                recipient_name=target_name,
-                recipient_email=target_email,
-                template_type=template_type,
-                subject_line=final_subj,
-                message_body=final_body,
-                attendance_percentage=pct,
-                lectures_conducted=conducted,
-                lectures_attended=attended,
-                statutory_threshold=threshold,
-                status=delivery_status,
-                error_message=err_msg,
-                sent_at=timezone.now() if delivery_status == 'SENT' else None
-            )
+            intervention.refresh_from_db()
 
-            if delivery_status == 'SENT':
+            if intervention.status != 'FAILED':
                 sent_records.append({
                     'intervention_id': intervention.id,
                     'student_id': student.id,

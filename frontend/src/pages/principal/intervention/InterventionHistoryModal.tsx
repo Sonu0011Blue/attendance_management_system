@@ -159,7 +159,7 @@ export default function InterventionHistoryModal({
                       </span>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          record.status === 'SENT' || record.status === 'DELIVERED'
+                          record.status === 'ACCEPTED_BY_PROVIDER' || record.status === 'DELIVERED'
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-rose-100 text-rose-800'
                         }`}

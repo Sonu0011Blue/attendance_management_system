@@ -582,7 +582,8 @@ export interface AttendanceInterventionRecord {
   subject?: number | null;
   subject_name?: string | null;
   subject_code?: string | null;
-  status: 'SENT' | 'QUEUED' | 'DELIVERED' | 'FAILED';
+  status: 'ACCEPTED_BY_PROVIDER' | 'QUEUED' | 'DELIVERED' | 'FAILED';
+  is_simulated?: boolean;
   error_message?: string;
   sent_at?: string | null;
   created_at: string;

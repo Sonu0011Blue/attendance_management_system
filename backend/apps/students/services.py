@@ -41,10 +41,17 @@ def enroll_student_in_division(student: Student, division: Division, start_date=
         student.save(update_fields=['division', 'updated_at'])
     return enr
 
-def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry_run: bool = False) -> Dict[str, Any]:
+def parse_student_file(
+    file_obj,
+    default_division_id=None,
+    uploaded_by=None,
+    dry_run: bool = False,
+    strict: bool = False,
+) -> Dict[str, Any]:
     """
     Parses a CSV or Excel (.xlsx) file and non-destructively upserts students into the database.
     NEW-05: Supports dry_run=True for safe pre-validation of errors, duplicates, and division mappings.
+    R6.5: Supports strict=True to abort partial imports when any validation error or duplicate is detected.
     """
     filename = getattr(file_obj, 'name', 'uploaded_roster.csv')
     content = file_obj.read()
@@ -92,7 +99,8 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry
     # Pre-cache existing PRNs to avoid row-by-row queries
     existing_prns = set(Student.objects.values_list('prn', flat=True))
 
-    if dry_run:
+    if dry_run or strict:
+        duplicate_prns = []
         for idx, row in enumerate(rows, start=2):
             prn = extract_val(row, ['prn', 'university_prn', 'registration_number', 'student_id'])
             roll_no = extract_val(row, ['roll_number', 'roll_no', 'roll'])
@@ -110,6 +118,7 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry
 
             if prn in seen_file_prns:
                 error_count += 1
+                duplicate_prns.append(prn)
                 error_details.append({'row': idx, 'error': f"Duplicate PRN '{prn}' within uploaded file at row {idx}."})
                 continue
             seen_file_prns.add(prn)
@@ -145,18 +154,25 @@ def parse_student_file(file_obj, default_division_id=None, uploaded_by=None, dry
             else:
                 imported_count += 1
 
-        return {
-            'is_dry_run': True,
-            'import_log_id': None,
-            'total_rows': total_rows,
-            'valid_rows': imported_count + updated_count,
-            'would_import': imported_count,
-            'would_update': updated_count,
-            'imported': imported_count,
-            'updated': updated_count,
-            'errors': error_count,
-            'error_details': error_details[:50]
-        }
+        if dry_run or (strict and error_count > 0):
+            return {
+                'is_dry_run': dry_run,
+                'partial_aborted': bool(strict and not dry_run and error_count > 0),
+                'import_log_id': None,
+                'total_rows': total_rows,
+                'valid_rows': imported_count + updated_count,
+                'would_import': imported_count,
+                'would_update': updated_count,
+                'imported': 0 if (strict and not dry_run and error_count > 0) else imported_count,
+                'updated': 0 if (strict and not dry_run and error_count > 0) else updated_count,
+                'errors': error_count,
+                'duplicate_prns': duplicate_prns,
+                'error_details': error_details[:50]
+            }
+        # strict=True and 0 errors: reset counters before actual DB import pass
+        imported_count = 0
+        updated_count = 0
+        seen_file_prns = set()
 
     with transaction.atomic():
         import_log = StudentImportLog.objects.create(

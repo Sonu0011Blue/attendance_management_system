@@ -233,7 +233,7 @@ def test_duplicate_task_execution_is_idempotent():
         dispatch_outbox_notification(item.id)   # Second — must be idempotent
 
     item.refresh_from_db()
-    assert item.status == 'SENT'
+    assert item.status == 'ACCEPTED_BY_PROVIDER'
     assert len(send_calls) == 1, (
         f"Email was sent {len(send_calls)} times — duplicate delivery occurred!"
     )
@@ -381,7 +381,7 @@ def test_concurrent_workers_do_not_double_deliver():
     assert len(delivered_ids) == len(set(delivered_ids)), (
         f"Duplicate emails were delivered across workers: {delivered_ids}"
     )
-    assert NotificationOutbox.objects.filter(status='SENT').count() == 5
+    assert NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').count() == 5
 
 
 # ---------------------------------------------------------------------------
@@ -406,7 +406,7 @@ def test_sweep_pending_notifications_dispatches_missed_items():
         sweep_pending_notifications()
 
     item.refresh_from_db()
-    assert item.status == 'SENT'
+    assert item.status == 'ACCEPTED_BY_PROVIDER'
     assert len(delivered) == 1
 
 
@@ -439,7 +439,7 @@ def test_development_mode_tasks_run_synchronously():
         dispatch_outbox_notification(item.id)
 
     item.refresh_from_db()
-    assert item.status == 'SENT'
+    assert item.status == 'ACCEPTED_BY_PROVIDER'
     assert len(delivered) == 1, "Synchronous task did not execute email delivery"
 
 

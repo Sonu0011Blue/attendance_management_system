@@ -93,8 +93,8 @@ def dispatch_outbox_notification(self, outbox_id: int) -> None:
                 logger.info("[NOTIFY-TASK] Outbox item #%d locked by another worker — skipping.", outbox_id)
                 return
 
-            # Skip if already delivered or permanently failed (idempotency)
-            if item.status in ('SENT', 'FAILED_PERMANENT'):
+            # Skip if already accepted by provider or permanently failed (idempotency)
+            if item.status in ('ACCEPTED_BY_PROVIDER', 'FAILED_PERMANENT'):
                 logger.info("[NOTIFY-TASK] Outbox item #%d already %s — no action needed.", outbox_id, item.status)
                 return
 
@@ -135,13 +135,23 @@ def dispatch_outbox_notification(self, outbox_id: int) -> None:
             body=body_text,
         )
         if success:
+            now_ts = timezone.now()
             NotificationOutbox.objects.filter(id=outbox_id).update(
-                status='SENT',
-                sent_at=timezone.now(),
+                status='ACCEPTED_BY_PROVIDER',
+                provider_name=email_service.provider_label,
+                is_simulated=email_service.is_simulated,
+                sent_at=now_ts,
                 error_message='',
-                updated_at=timezone.now(),
+                updated_at=now_ts,
             )
-            logger.info("[NOTIFY-TASK] Outbox #%d delivered successfully.", outbox_id)
+            from .models import AttendanceIntervention
+            AttendanceIntervention.objects.filter(outbox_item_id=outbox_id).update(
+                status='ACCEPTED_BY_PROVIDER',
+                is_simulated=email_service.is_simulated,
+                sent_at=now_ts,
+                error_message='',
+            )
+            logger.info("[NOTIFY-TASK] Outbox #%d accepted by provider (%s).", outbox_id, email_service.provider_label)
 
     except CircuitOpenException as coe:
         # Circuit open: reset to PENDING (no retry count increment), schedule Celery retry
@@ -169,6 +179,11 @@ def dispatch_outbox_notification(self, outbox_id: int) -> None:
                 retry_count=new_retry_count,
                 error_message=sanitized,
                 updated_at=timezone.now(),
+            )
+            from .models import AttendanceIntervention
+            AttendanceIntervention.objects.filter(outbox_item_id=outbox_id).update(
+                status='FAILED',
+                error_message=sanitized,
             )
             logger.critical(
                 "[NOTIFY-DEAD-LETTER] Outbox #%d permanently failed after %d attempts. Error: %s",

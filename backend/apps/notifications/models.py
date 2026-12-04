@@ -42,7 +42,7 @@ class NotificationOutbox(TimeStampedModel):
     STATUS_CHOICES = [
         ('PENDING', 'Pending Transmission'),
         ('PROCESSING', 'Claimed & In-Flight Transmission'),
-        ('SENT', 'Transmitted Successfully'),
+        ('ACCEPTED_BY_PROVIDER', 'Accepted by Email Provider'),
         ('FAILED', 'Transmission Failed (Retrying)'),
         ('FAILED_PERMANENT', 'Permanently Failed / Dead-Letter'),
     ]
@@ -58,7 +58,9 @@ class NotificationOutbox(TimeStampedModel):
     subject_line = models.CharField(max_length=255)
     body_text = models.TextField()
     notification_type = models.CharField(max_length=30, choices=TYPE_CHOICES, default='THRESHOLD_75_WARNING')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING', db_index=True)
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='PENDING', db_index=True)
+    provider_name = models.CharField(max_length=30, default='console', blank=True)
+    is_simulated = models.BooleanField(default=False)
     retry_count = models.PositiveSmallIntegerField(default=0)
     error_message = models.TextField(blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
@@ -164,7 +166,7 @@ class AttendanceIntervention(TimeStampedModel):
 
     STATUS_CHOICES = [
         ('QUEUED', 'Queued for Delivery'),
-        ('SENT', 'Sent Successfully'),
+        ('ACCEPTED_BY_PROVIDER', 'Accepted by Provider'),
         ('DELIVERED', 'Delivered to Recipient'),
         ('FAILED', 'Delivery Failed'),
     ]
@@ -211,7 +213,15 @@ class AttendanceIntervention(TimeStampedModel):
     )
 
     # Delivery status
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='SENT', db_index=True)
+    outbox_item = models.ForeignKey(
+        NotificationOutbox,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='interventions'
+    )
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='QUEUED', db_index=True)
+    is_simulated = models.BooleanField(default=False)
     error_message = models.TextField(blank=True, default='')
     sent_at = models.DateTimeField(null=True, blank=True)
 

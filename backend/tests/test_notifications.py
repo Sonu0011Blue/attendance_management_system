@@ -60,7 +60,7 @@ def test_notification_threshold_crossing_and_recovery(academic_setup, faculty_us
     dispatched = process_outbox_queue()
     assert dispatched >= 1
     outbox_item.refresh_from_db()
-    assert outbox_item.status == 'SENT'
+    assert outbox_item.status == 'ACCEPTED_BY_PROVIDER'
 
     # 3. Simulate Student Recovery: Student attends 6 consecutive lectures -> 8/10 = 80.00% (>= 75%)
     for i in range(4, 10):
@@ -107,7 +107,7 @@ def test_process_notification_outbox_command(academic_setup):
     call_command('process_notification_outbox', stdout=out)
     output = out.getvalue()
     assert "Successfully processed outbox: 1 notification(s) dispatched." in output
-    assert NotificationOutbox.objects.filter(status='SENT').count() == 1
+    assert NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').count() == 1
 
 @pytest.mark.django_db
 def test_notification_dead_letter_queue_and_endpoint(auth_client_admin, auth_client_faculty, academic_setup, monkeypatch, settings):
@@ -189,7 +189,7 @@ def test_run_notification_worker_daemon_bounded_run(academic_setup):
     assert "Starting AMS Notification Worker" in output
     assert "Dispatched 1 notification(s)" in output
     assert "AMS Notification Worker cleanly stopped." in output
-    assert NotificationOutbox.objects.filter(status='SENT').count() == 1
+    assert NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').count() == 1
 
 
 @pytest.mark.django_db
@@ -323,8 +323,8 @@ def test_outbox_processing_lease_claiming_and_recovery(academic_setup):
 
     stale_item.refresh_from_db()
     fresh_item.refresh_from_db()
-    assert stale_item.status == 'SENT'
-    assert fresh_item.status == 'SENT'
+    assert stale_item.status == 'ACCEPTED_BY_PROVIDER'
+    assert fresh_item.status == 'ACCEPTED_BY_PROVIDER'
 
 
 @pytest.mark.django_db
@@ -408,14 +408,14 @@ def test_concurrent_workers_claim_isolation(academic_setup):
     assert w1_count == 5
 
     # Verify that the first 5 are SENT and remaining 5 are still PENDING
-    assert NotificationOutbox.objects.filter(status='SENT').count() == 5
+    assert NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').count() == 5
     assert NotificationOutbox.objects.filter(status='PENDING').count() == 5
 
     # Worker 2 sweeps and claims the remaining 5 without any double-claiming
     w2_count = process_outbox_queue(batch_size=5, max_retries=3)
     assert w2_count == 5
 
-    assert NotificationOutbox.objects.filter(status='SENT').count() == 10
+    assert NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').count() == 10
     assert NotificationOutbox.objects.filter(status='PENDING').count() == 0
 
 
@@ -482,7 +482,7 @@ def test_crash_after_smtp_acceptance_demonstrates_at_least_once_delivery(academi
     def crashing_save(self, *args, **kwargs):
         nonlocal first_save
         if self.id == outbox_item.id and kwargs.get('update_fields') and 'status' in kwargs['update_fields']:
-            if self.status == 'SENT' and first_save:
+            if self.status == 'ACCEPTED_BY_PROVIDER' and first_save:
                 first_save = False
                 raise SystemExit("Simulated Worker Process SIGKILL / Power Loss right after SMTP delivery")
         orig_save(self, *args, **kwargs)
@@ -510,7 +510,7 @@ def test_crash_after_smtp_acceptance_demonstrates_at_least_once_delivery(academi
     assert dispatched == 1
     assert send_count == 2 # Delivered twice (at-least-once semantic)
     outbox_item.refresh_from_db()
-    assert outbox_item.status == 'SENT'
+    assert outbox_item.status == 'ACCEPTED_BY_PROVIDER'
 
 
 

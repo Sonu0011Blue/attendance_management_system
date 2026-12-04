@@ -112,7 +112,7 @@ def test_student_intervention_context_missing_parent_contact(auth_client_princip
     assert parent_contact['missing_reason'] is not None
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_send_single_intervention_success(auth_client_principal, academic_setup):
     student = academic_setup['students'][0]
     GuardianContact.objects.create(
@@ -141,13 +141,18 @@ def test_send_single_intervention_success(auth_client_principal, academic_setup)
     data = res.json()
     assert data['success'] is True
     assert data['intervention']['recipient_email'] == 'guardian@example.com'
-    assert data['intervention']['status'] == 'SENT'
+    assert data['intervention']['status'] in ('QUEUED', 'ACCEPTED_BY_PROVIDER')
 
     # Check database persistence
     saved = AttendanceIntervention.objects.get(id=data['intervention']['id'])
     assert saved.student == student
     assert saved.recipient_email == 'guardian@example.com'
-    assert saved.status == 'SENT'
+    assert saved.outbox_item is not None
+    if saved.status == 'QUEUED':
+        from apps.notifications.tasks import dispatch_outbox_notification
+        dispatch_outbox_notification(saved.outbox_item_id)
+        saved.refresh_from_db()
+    assert saved.status == 'ACCEPTED_BY_PROVIDER'
     assert saved.sent_at is not None
 
 
@@ -207,7 +212,7 @@ def test_intervention_history_filtering_and_search(auth_client_principal, academ
         subject_line='Attendance Deficiency Notice Alpha',
         message_body='Details Alpha',
         attendance_percentage=60.0,
-        status='SENT'
+        status='ACCEPTED_BY_PROVIDER'
     )
     AttendanceIntervention.objects.create(
         student=student,
@@ -219,7 +224,7 @@ def test_intervention_history_filtering_and_search(auth_client_principal, academ
         subject_line='Attendance Warning Beta',
         message_body='Details Beta',
         attendance_percentage=60.0,
-        status='SENT'
+        status='ACCEPTED_BY_PROVIDER'
     )
 
     # Filter by recipient_type=PARENT
