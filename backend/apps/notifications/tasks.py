@@ -32,6 +32,7 @@ Sensitive data policy:
     is already in structured app logs.
 """
 import logging
+import time
 from datetime import timedelta
 from django.conf import settings as django_settings
 from django.utils import timezone
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 # Lease timeout: if a notification is PROCESSING for longer than this, it is abandoned
 LEASE_TIMEOUT_SECONDS = int(360)  # 6 minutes — generous for slow SMTP
+SWEEP_SECONDS = 100  # finish before the next sweep starts
 
 # Exponential backoff delays for per-notification retries (in seconds)
 # Retry 1: 30s, Retry 2: 120s, Retry 3: 480s, Retry 4: 1920s, Retry 5: 7680s
@@ -154,7 +156,8 @@ def dispatch_outbox_notification(self, outbox_id: int) -> None:
             logger.info("[NOTIFY-TASK] Outbox #%d accepted by provider (%s).", outbox_id, email_service.provider_label)
 
     except CircuitOpenException as coe:
-        # Circuit open: reset to PENDING (no retry count increment), schedule Celery retry
+        # Mail server down: leave it PENDING for the periodic sweep. Retrying here made every queued notice wake
+        # at the same moment, again and again, which kept all CPUs busy until the mail server came back.
         cooldown = int(getattr(coe, 'cooldown_remaining', 60))
         logger.warning("[NOTIFY-TASK][CIRCUIT-OPEN] Outbox #%d deferred %ds: %s", outbox_id, cooldown, str(coe))
         NotificationOutbox.objects.filter(id=outbox_id).update(
@@ -162,7 +165,6 @@ def dispatch_outbox_notification(self, outbox_id: int) -> None:
             error_message=f"Deferred: Circuit breaker open ({cooldown}s cooldown)",
             updated_at=timezone.now(),
         )
-        raise self.retry(exc=coe, countdown=cooldown)
 
     except Exception as e:
         raw_err = str(e)
@@ -237,7 +239,14 @@ def sweep_pending_notifications() -> None:
         return
 
     logger.info("[NOTIFY-SWEEP] Recovery sweep triggered: %d pending/failed notification(s) found.", pending_count)
-    dispatched = process_outbox_queue(batch_size=50, max_retries=3, lease_timeout_seconds=LEASE_TIMEOUT_SECONDS)
+    # Keep going while mail is flowing, so a backlog clears in minutes. Overlapping sweeps claim different rows.
+    dispatched = 0
+    deadline = time.monotonic() + SWEEP_SECONDS
+    while time.monotonic() < deadline:
+        sent = process_outbox_queue(batch_size=50, max_retries=3, lease_timeout_seconds=LEASE_TIMEOUT_SECONDS)
+        dispatched += sent
+        if sent < 50:
+            break
     logger.info("[NOTIFY-SWEEP] Recovery sweep completed: %d notification(s) dispatched.", dispatched)
 
 

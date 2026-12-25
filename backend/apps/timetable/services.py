@@ -709,25 +709,31 @@ def implement_timetable_change_request(
                 else:
                     # Look up or create session for that specific date without altering recurring slot
                     resched_reason = f"Temporary Change #{change_request.id}: {change_request.reason}"
-                    existing_sess = LectureSession.objects.filter(
+                    # The lecture to move is the one on the original date, not on the day it moves to.
+                    candidates = LectureSession.objects.filter(
                         division_id=change_request.division_id,
                         subject_id=change_request.subject_id,
-                        session_date=target_date
-                    ).first()
-                    if existing_sess:
-                        new_session = reschedule_lecture_session(
-                            original_session=existing_sess,
-                            new_date=target_date,
-                            new_start_time=change_request.proposed_start_time,
-                            new_end_time=change_request.proposed_end_time,
-                            user=actor,
-                            new_room_id=target_room_id,
-                            reason=resched_reason
-                        )
-                        if change_request.proposed_faculty_id:
-                            new_session.faculty_id = change_request.proposed_faculty_id
-                            new_session.save(update_fields=['faculty'])
-                        change_request.implemented_session = new_session
+                        session_date=change_request.current_date or target_date,
+                        status='SCHEDULED',
+                    )
+                    existing_sess = candidates.filter(
+                        start_time=change_request.current_start_time).first() or candidates.first()
+                    if not existing_sess:
+                        raise ValidationError(
+                            f"There is no scheduled lecture on {change_request.current_date or target_date} to move.")
+                    new_session = reschedule_lecture_session(
+                        original_session=existing_sess,
+                        new_date=target_date,
+                        new_start_time=change_request.proposed_start_time,
+                        new_end_time=change_request.proposed_end_time,
+                        user=actor,
+                        new_room_id=target_room_id,
+                        reason=resched_reason
+                    )
+                    if change_request.proposed_faculty_id:
+                        new_session.faculty_id = change_request.proposed_faculty_id
+                        new_session.save(update_fields=['faculty'])
+                    change_request.implemented_session = new_session
 
                 # CRITICAL: Recurring TimetableSlot is NEVER touched for temporary changes
 

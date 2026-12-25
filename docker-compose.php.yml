@@ -16,6 +16,7 @@ services:
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY is required}
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-https://staging.college-ams.edu}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
+      CAMPUS_NETWORKS: ${CAMPUS_NETWORKS:-}
       EMAIL_PROVIDER: smtp
       EMAIL_HOST: ${EMAIL_HOST:-smtp.resend.com}
       EMAIL_PORT: ${EMAIL_PORT:-587}

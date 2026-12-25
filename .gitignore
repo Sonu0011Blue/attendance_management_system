@@ -111,3 +111,7 @@ test-results/
 # Ephemeral Endpoint Dumps & Reference Binaries
 docs/09-frontend/all_endpoints_*.json
 docs/09-frontend/design-research/reference-docs/
+
+# TLS certificates and private keys
+deploy/certs/*
+!deploy/certs/.gitkeep

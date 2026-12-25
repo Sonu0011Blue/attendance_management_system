@@ -381,7 +381,8 @@ export default function AcademicConfiguration() {
                     type="button"
                     aria-label="Remove Faculty Adviser"
                     onClick={async () => {
-                      await academicsApi.deleteFacultyAdviser(a.id);
+                      const res = await academicsApi.deleteFacultyAdviser(a.id);
+                      if (!res.ok) setError(res.error?.message || 'Could not delete this entry.');
                       fetchR6Data();
                     }}
                     className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
@@ -469,7 +470,8 @@ export default function AcademicConfiguration() {
                     type="button"
                     aria-label="Delete Time Slot"
                     onClick={async () => {
-                      await academicsApi.deleteTimeSlot(ts.id);
+                      const res = await academicsApi.deleteTimeSlot(ts.id);
+                      if (!res.ok) setError(res.error?.message || 'Could not delete this entry.');
                       fetchR6Data();
                     }}
                     className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
@@ -561,7 +563,8 @@ export default function AcademicConfiguration() {
                     type="button"
                     aria-label="Delete Calendar Event"
                     onClick={async () => {
-                      await academicsApi.deleteCalendarEvent(ev.id);
+                      const res = await academicsApi.deleteCalendarEvent(ev.id);
+                      if (!res.ok) setError(res.error?.message || 'Could not delete this entry.');
                       fetchR6Data();
                     }}
                     className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"

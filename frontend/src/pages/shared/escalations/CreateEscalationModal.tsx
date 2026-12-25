@@ -9,6 +9,7 @@ import {
   Search,
 } from 'lucide-react';
 import { Button } from '../../../components/ui';
+import { useToast } from '../../../components/Toast';
 import {
   escalationsApi,
   type EligibleStudent,
@@ -68,6 +69,7 @@ export default function CreateEscalationModal({
   // Evidence file
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -141,7 +143,8 @@ export default function CreateEscalationModal({
         formData.append('file', attachmentFile);
         formData.append('description', 'Supporting evidence attached during case creation.');
         formData.append('is_confidential', String(isConfidential));
-        await escalationsApi.uploadAttachment(caseId, formData);
+        const uploaded = await escalationsApi.uploadAttachment(caseId, formData);
+        if (!uploaded.ok) toast(`Case created, but the file was not attached: ${uploaded.error?.message || 'upload failed'}`, 'warning');
       }
 
       onSuccess(caseId);

@@ -322,8 +322,8 @@ function StatusDialog({ student, onClose }: { student: Student; onClose: () => v
       await setStudentStatus(student.prn, next, reason.trim());
       toast(`${student.name} status updated to ${next}.`);
       onClose();
-    } catch {
-      toast('Failed to update student status on server.', 'warning');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update student status on server.');
     } finally {
       setSaving(false);
     }

@@ -8,7 +8,7 @@ import { SEED_SLOTS } from '../data/timetable';
 import { EXTERNAL_SESSIONS, SEED_AUDIT, SEED_CORRECTIONS, seedSessions } from '../data/sessions';
 import { fmtDayMonth, hoursBetween, sessionStart } from '../lib/format';
 import {
-  authApi, correctionsApi, timetableApi, attendanceApi, studentsApi,
+  authApi, correctionsApi, orThrow, timetableApi, attendanceApi, studentsApi,
   academicsApi, roomsApi, institutionsApi, getCurrentUser, setStoredUser,
 } from '../lib/api';
 import {
@@ -95,7 +95,7 @@ export interface AppValue {
   loadSessionRoster: (sessionId: string | number) => Promise<Student[]>;
   saveDraft: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<void>;
   submitSession: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<'finalized' | 'queued'>;
-  cancelSession: (id: string, reason: string) => void;
+  cancelSession: (id: string, reason: string) => Promise<void>;
   syncPending: (forceRetryAll?: boolean) => Promise<number>;
   requestCorrection: (input: CorrectionInput) => Correction;
   decideCorrection: (id: string, approve: boolean, note: string) => void;
@@ -299,6 +299,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
             academicTerm: item.academic_term,
             divisionName: item.division_name,
             assignmentId: item.assignment,
+            divisionId: item.division,
+            subjectId: item.subject,
+            roomId: item.room,
+            startTime: item.start_time?.slice(0, 5),
+            endTime: item.end_time?.slice(0, 5),
           };
         });
 
@@ -497,6 +502,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
             academicTerm: item.academic_term,
             divisionName: item.division_name,
             assignmentId: item.assignment,
+            divisionId: item.division,
+            subjectId: item.subject,
+            roomId: item.room,
+            startTime: item.start_time?.slice(0, 5),
+            endTime: item.end_time?.slice(0, 5),
           };
         });
         setSlots(liveSlots);
@@ -702,13 +712,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   // POST /api/v1/timetable/sessions/{id}/cancel/
-  const cancelSession: AppValue['cancelSession'] = (id, reason) => {
+  const cancelSession: AppValue['cancelSession'] = async (id, reason) => {
     const s = sessions.find((x) => x.id === id)!;
+    if (/^\d+$/.test(id)) await orThrow(timetableApi.cancelSession(id, reason));
     patchSession(id, (x) => ({ ...x, status: 'cancelled', cancelReason: reason }));
     log('Session cancelled', sessionLabel(s), 'Scheduled', `Cancelled — ${reason}`);
-    if (/^\d+$/.test(id)) {
-      timetableApi.cancelSession(id, reason).catch(() => {});
-    }
   };
 
   // POST /api/v1/sync/attendance/ (idempotent batch queue drain with cross-tab Web Locks)
@@ -782,18 +790,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setStudentStatus: AppValue['setStudentStatus'] = async (prn, status, reason) => {
     const st = students.find((s) => s.prn === prn);
     const oldStatus = st ? st.status : 'Active';
+    if (st?.id || !ALLOW_DEMO_SEED) await orThrow(studentsApi.updateStatus(st?.id || prn, status, reason));
     setStudents((prev) => prev.map((s) => (s.prn === prn ? { ...s, status } : s)));
     log('Status changed', `${prn} · ${st?.name || prn}`, oldStatus, `${status} — ${reason}`);
-
-    try {
-      const targetId = st?.id || prn;
-      const res = await studentsApi.updateStatus(targetId, status, reason);
-      if (!res.ok) {
-        console.warn('Server student status update failed:', res.error);
-      }
-    } catch (err) {
-      console.warn('Network error during student status update:', err);
-    }
   };
 
   // POST /api/v1/students/import/

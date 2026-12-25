@@ -31,6 +31,15 @@ def invalidate_student_attendance_cache(student_id: int) -> None:
         except Exception:
             pass
 
+def invalidate_student_attendance_caches(student_ids) -> None:
+    """Same as above for many students, in one read and one write."""
+    keys = [f"ams:stu_ver:{student_id}" for student_id in student_ids]
+    try:
+        versions = cache.get_many(keys)
+        cache.set_many({key: versions.get(key, 1) + 1 for key in keys}, timeout=86400 * 30)
+    except Exception:
+        pass
+
 def get_division_cache_version(division_id: Optional[int]) -> Optional[int]:
     if not division_id:
         return 1
@@ -103,7 +112,7 @@ def record_roster_attendance(
         changed_records = []
 
         # Record / upsert attendance marks
-        marked_student_ids = set()
+        statuses: Dict[int, str] = {}
         seen_payload_ids = set()
         for item in records_data:
             s_id = item.get('student_id')
@@ -133,15 +142,19 @@ def record_roster_attendance(
                     'new_status': status_val,
                 })
 
-            AttendanceRecord.objects.update_or_create(
-                session=session,
-                student_id=s_id,
-                defaults={
-                    'status': status_val,
-                    'marked_by': user
-                }
-            )
-            marked_student_ids.add(s_id)
+            statuses[s_id] = status_val
+
+        # The locked state row above keeps other submissions for this session out until this commits.
+        now = timezone.now()
+        for status_val in ('PRESENT', 'ABSENT'):
+            ids = [s_id for s_id, value in statuses.items() if value == status_val and s_id in existing_map]
+            if ids:
+                AttendanceRecord.objects.filter(session=session, student_id__in=ids).update(
+                    status=status_val, marked_by=user, updated_at=now)
+        AttendanceRecord.objects.bulk_create([
+            AttendanceRecord(session=session, student_id=s_id, status=status_val, marked_by=user)
+            for s_id, status_val in statuses.items() if s_id not in existing_map
+        ])
 
         # Check total recorded records for this session
         total_recorded = AttendanceRecord.objects.filter(session=session).count()
@@ -204,8 +217,7 @@ def record_roster_attendance(
             )
 
     # Invalidate calculation cache for updated students
-    for s_id in marked_student_ids:
-        invalidate_student_attendance_cache(s_id)
+    invalidate_student_attendance_caches(statuses)
 
     return {
         'success': True,
@@ -483,6 +495,79 @@ def calculate_student_attendance(student: Student, subject_id: Optional[int] = N
     return result
 
 
+def iter_student_sessions(students_list, conducted_sessions_qs, extra_fields=()):
+    """
+    Loads attendance once for all given students. Returns (sessions, rows): `sessions` maps a session id to its fields
+    (id, division_id, session_type, batch, session_date and extra_fields); `rows` yields, per student,
+    (student, eligible theory session ids, eligible lab session ids, session ids attended).
+
+    A session's eligibility never depends on the other sessions, so totals per subject, month or department can be
+    summed from one call instead of repeating it on smaller querysets.
+    """
+    from apps.students.models import DivisionEnrollment
+
+    student_ids = [s.id for s in students_list]
+
+    # 1. Division enrollment intervals (mid-term joiners and transfers)
+    enrollments_by_student: Dict[int, list] = {}
+    for sid, div_id, start, end in DivisionEnrollment.objects.filter(student_id__in=student_ids).values_list(
+        'student_id', 'division_id', 'start_date', 'end_date'
+    ):
+        enrollments_by_student.setdefault(sid, []).append((div_id, start, end))
+
+    # 2. Conducted sessions
+    sessions = {
+        cs['id']: cs for cs in conducted_sessions_qs.order_by().values(
+            'id', 'division_id', 'session_type', 'batch', 'session_date', *extra_fields)
+    }
+    sessions_by_div: Dict[int, list] = {}
+    for cs in sessions.values():
+        sessions_by_div.setdefault(cs['division_id'], []).append(cs)
+    all_theory = {i for i, cs in sessions.items() if cs['session_type'] == 'THEORY'}
+    all_lab = {i for i, cs in sessions.items() if cs['session_type'] == 'LAB'}
+
+    # 3. Attendance records
+    recorded: Dict[int, set] = {}
+    present: Dict[int, set] = {}
+    for sid, sess_id, status in AttendanceRecord.objects.filter(
+        session__in=conducted_sessions_qs.order_by(),
+        student_id__in=student_ids,
+    ).order_by().values_list('student_id', 'session_id', 'status').iterator(chunk_size=20000):
+        recorded.setdefault(sid, set()).add(sess_id)
+        if status == 'PRESENT':
+            present.setdefault(sid, set()).add(sess_id)
+
+    # Classmates share the same intervals and batch, so these sets are worked out once per class.
+    scheduled_cache: Dict[tuple, tuple] = {}
+
+    def scheduled(intervals, batch):
+        key = (intervals, batch)
+        if key not in scheduled_cache:
+            theory, lab = set(), set()
+            for div_id, start, end in intervals:
+                for cs in sessions_by_div.get(div_id, []):
+                    if (start and cs['session_date'] < start) or (end and cs['session_date'] > end):
+                        continue
+                    if cs['session_type'] == 'THEORY':
+                        theory.add(cs['id'])
+                    elif cs['session_type'] == 'LAB':
+                        cs_batch = (cs['batch'] or '').strip()
+                        if not batch or not cs_batch or cs_batch == batch:
+                            lab.add(cs['id'])
+            scheduled_cache[key] = (theory, lab)
+        return scheduled_cache[key]
+
+    def rows():
+        nothing: set = set()
+        for s in students_list:
+            intervals = tuple(enrollments_by_student.get(s.id) or ([(s.division_id, None, None)] if s.division_id else ()))
+            theory, lab = scheduled(intervals, (getattr(s, 'batch', '') or '').strip())
+            marked = recorded.get(s.id, nothing)
+            yield s, theory | (marked & all_theory), lab | (marked & all_lab), present.get(s.id, nothing)
+
+    return sessions, rows()
+
+
 def calculate_bulk_student_attendance(
     students_iterable,
     conducted_sessions_qs=None,
@@ -499,8 +584,6 @@ def calculate_bulk_student_attendance(
     - Rounds display percentages to 2 decimal places.
     - Returns None (display_status='No sessions held') when conducted == 0, NEVER 100.0%.
     """
-    from apps.students.models import DivisionEnrollment
-
     students_list = list(students_iterable)
     if not students_list:
         return {}
@@ -519,75 +602,9 @@ def calculate_bulk_student_attendance(
     if subject_id is not None:
         conducted_sessions_qs = conducted_sessions_qs.filter(subject_id=subject_id)
 
-    student_ids = [s.id for s in students_list]
-
-    # 1. Bulk fetch DivisionEnrollment intervals
-    enrollments_by_student: Dict[int, list] = {}
-    for enr in DivisionEnrollment.objects.filter(student_id__in=student_ids).values(
-        'student_id', 'division_id', 'start_date', 'end_date'
-    ):
-        enrollments_by_student.setdefault(enr['student_id'], []).append(enr)
-
-    # 2. Bulk fetch conducted sessions metadata
-    sessions_meta = list(
-        conducted_sessions_qs.values('id', 'division_id', 'session_type', 'batch', 'session_date')
-    )
-    sessions_by_div: Dict[int, list] = {}
-    session_meta_by_id: Dict[int, dict] = {}
-    for cs in sessions_meta:
-        sessions_by_div.setdefault(cs['division_id'], []).append(cs)
-        session_meta_by_id[cs['id']] = cs
-
-    # 3. Bulk fetch attendance records for these students in these sessions
-    all_recorded_by_student: Dict[int, set] = {}
-    present_by_student: Dict[int, set] = {}
-    for sid, sess_id, st_status in AttendanceRecord.objects.filter(
-        session__in=conducted_sessions_qs,
-        student_id__in=student_ids,
-    ).values_list('student_id', 'session_id', 'status'):
-        all_recorded_by_student.setdefault(sid, set()).add(sess_id)
-        if st_status == 'PRESENT':
-            present_by_student.setdefault(sid, set()).add(sess_id)
-
+    _, rows = iter_student_sessions(students_list, conducted_sessions_qs)
     results: Dict[int, Dict[str, Any]] = {}
-    for s in students_list:
-        enrs = enrollments_by_student.get(s.id)
-        if enrs:
-            base_sessions = []
-            seen_base = set()
-            for enr in enrs:
-                for cs in sessions_by_div.get(enr['division_id'], []):
-                    if cs['id'] in seen_base:
-                        continue
-                    sdate = cs['session_date']
-                    if sdate >= enr['start_date'] and (enr['end_date'] is None or sdate <= enr['end_date']):
-                        base_sessions.append(cs)
-                        seen_base.add(cs['id'])
-        elif s.division_id:
-            base_sessions = sessions_by_div.get(s.division_id, [])
-        else:
-            base_sessions = []
-
-        recorded_ids = all_recorded_by_student.get(s.id, set())
-        present_ids = present_by_student.get(s.id, set())
-        s_batch = (getattr(s, 'batch', '') or '').strip()
-
-        theory_ids = {
-            cs['id'] for cs in base_sessions if cs['session_type'] == 'THEORY'
-        } | {
-            sid_sess for sid_sess in recorded_ids
-            if session_meta_by_id.get(sid_sess, {}).get('session_type') == 'THEORY'
-        }
-
-        lab_ids = {
-            cs['id'] for cs in base_sessions
-            if cs['session_type'] == 'LAB'
-            and (not s_batch or not (cs['batch'] or '').strip() or (cs['batch'] or '').strip() == s_batch or cs['id'] in recorded_ids)
-        } | {
-            sid_sess for sid_sess in recorded_ids
-            if session_meta_by_id.get(sid_sess, {}).get('session_type') == 'LAB'
-        }
-
+    for s, theory_ids, lab_ids, present_ids in rows:
         eligible_ids = theory_ids | lab_ids
         theory_conducted = len(theory_ids)
         lab_conducted = len(lab_ids)

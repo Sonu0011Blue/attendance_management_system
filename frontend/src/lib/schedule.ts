@@ -27,6 +27,15 @@ export interface WeekEntry {
   academicTerm?: string;
   divisionName?: string;
   assignmentId?: number;
+  divisionId?: number;
+  subjectId?: number;
+  roomId?: number;
+  /** HH:MM as scheduled on the server. Prefer these to the period table, which only covers the standard periods. */
+  startTime?: string;
+  endTime?: string;
+  /** Server ids of the recurring slot and of this date's lecture, when they exist. */
+  slotId?: number;
+  sessionId?: number;
 }
 
 export const span = (type: SlotType) => (type === 'lab' ? 2 : 1);
@@ -39,6 +48,8 @@ export function facultyWeek(slots: Slot[], sessions: LectureSession[], facultyId
       const date = addDays(weekStart, s.day);
       const ex = WEEK_EXCEPTIONS.cancelled.find((c) => c.date === date && c.period === s.period && c.classKey === s.classKey);
       const ses = sessions.find((x) => x.date === date && x.period === s.period && x.classKey === s.classKey && x.status === 'cancelled');
+      const lecture = sessions.find((x) => s.divisionId !== undefined && x.date === date && x.divisionId === s.divisionId
+        && x.subjectId === s.subjectId && x.startTime === s.startTime && (x.batch || '') === (s.batch || ''));
       return {
         key: s.id, date, day: s.day, period: s.period, type: s.type, subject: s.subject, facultyId: s.facultyId,
         classKey: s.classKey, batch: s.batch, room: s.room, cancelledReason: ses?.cancelReason ?? ex?.reason,
@@ -53,6 +64,13 @@ export function facultyWeek(slots: Slot[], sessions: LectureSession[], facultyId
         academicTerm: s.academicTerm,
         divisionName: s.divisionName,
         assignmentId: s.assignmentId,
+        divisionId: s.divisionId,
+        subjectId: s.subjectId,
+        roomId: s.roomId,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        slotId: /^\d+$/.test(s.id) ? Number(s.id) : undefined,
+        sessionId: lecture && /^\d+$/.test(lecture.id) ? Number(lecture.id) : undefined,
       };
     });
   WEEK_EXCEPTIONS.rescheduled

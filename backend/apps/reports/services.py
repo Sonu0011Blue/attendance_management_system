@@ -7,7 +7,8 @@ and standardized export builders (CSV with injection protection, print-ready PDF
 import io
 import csv
 from datetime import datetime, date
-from django.db.models import Count, Q, Avg
+from collections import Counter
+from django.db.models import Count, F, Q, Avg
 from django.utils import timezone
 from django.conf import settings
 from apps.academics.models import Department, AcademicYear, Semester, Program, Subject, Division
@@ -148,15 +149,44 @@ def build_executive_analytics(institution, filters=None):
 
     total_students_count = students_qs.count()
 
-    # Bulk fetch marks
-    student_metrics = _compute_bulk_student_metrics(students_qs, conducted_sessions, target_threshold)
-    total_eligible_marks = sum(m['conducted'] for m in student_metrics.values())
-    total_present_marks = sum(m['attended'] for m in student_metrics.values())
+    # One pass over the marks gives the overall, department, subject and month figures.
+    from apps.attendance.services import iter_student_sessions
+    students = list(students_qs.annotate(dept_id=F('division__semester__program__department_id')))
+    session_info, rows = iter_student_sessions(
+        students, conducted_sessions,
+        ('subject_id', 'faculty__full_name', 'division__semester__program__department_id'))
+    eligible_by_session, present_by_session = Counter(), Counter()
+    students_by_subject = Counter()
+    dept_stats = {}
+    total_defaulters_count = 0
+
+    def is_deficient(attended, conducted):
+        return conducted > 0 and attended / conducted * 100.0 < target_threshold
+
+    sessions_by_dept = {}
+    for sid, info in session_info.items():
+        sessions_by_dept.setdefault(info['division__semester__program__department_id'], set()).add(sid)
+    for student, theory_ids, lab_ids, present_ids in rows:
+        eligible = theory_ids | lab_ids
+        attended = eligible & present_ids
+        eligible_by_session.update(eligible)
+        present_by_session.update(attended)
+        students_by_subject.update({session_info[sid]['subject_id'] for sid in eligible})
+        total_defaulters_count += is_deficient(len(attended), len(eligible))
+        # A department is judged on its own sessions, not on those a transferred student attended elsewhere.
+        own = sessions_by_dept.get(student.dept_id, set())
+        stats = dept_stats.setdefault(student.dept_id, {'students': 0, 'conducted': 0, 'attended': 0, 'defaulters': 0})
+        dept_conducted, dept_attended = len(eligible & own), len(attended & own)
+        stats['students'] += 1
+        stats['conducted'] += dept_conducted
+        stats['attended'] += dept_attended
+        stats['defaulters'] += is_deficient(dept_attended, dept_conducted)
+
+    total_eligible_marks = sum(eligible_by_session.values())
+    total_present_marks = sum(present_by_session.values())
     overall_avg_pct = round((total_present_marks / total_eligible_marks * 100.0), 2) if total_eligible_marks > 0 else None
 
-    defaulter_ids = {sid for sid, m in student_metrics.items() if m['is_deficient']}
-    total_defaulters_count = len(defaulter_ids)
-    defaulter_rate = round((total_defaulters_count / len(student_metrics) * 100.0), 2) if student_metrics else 0.0
+    defaulter_rate = round((total_defaulters_count / len(students) * 100.0), 2) if students else 0.0
 
     total_faculty_count = User.objects.filter(
         role='FACULTY',
@@ -172,17 +202,11 @@ def build_executive_analytics(institution, filters=None):
     dept_comparison = []
     at_risk_overview = []
     for d in dept_qs:
-        d_students = list(students_qs.filter(division__semester__program__department=d))
-        d_student_count = len(d_students)
-        d_sessions = conducted_sessions.filter(division__semester__program__department=d)
-        d_sessions_count = d_sessions.count()
-
-        d_metrics = _compute_bulk_student_metrics(d_students, d_sessions, target_threshold)
-        d_total_marks = sum(m['conducted'] for m in d_metrics.values())
-        d_present_marks = sum(m['attended'] for m in d_metrics.values())
-        d_avg_pct = round((d_present_marks / d_total_marks * 100.0), 2) if d_total_marks > 0 else None
-
-        d_defaulters = sum(1 for m in d_metrics.values() if m['is_deficient'])
+        stats = dept_stats.get(d.id, {'students': 0, 'conducted': 0, 'attended': 0, 'defaulters': 0})
+        d_student_count = stats['students']
+        d_sessions_count = len(sessions_by_dept.get(d.id, ()))
+        d_avg_pct = round((stats['attended'] / stats['conducted'] * 100.0), 2) if stats['conducted'] > 0 else None
+        d_defaulters = stats['defaulters']
         d_def_rate = round((d_defaulters / d_student_count * 100.0), 2) if d_student_count > 0 else 0.0
 
         item = {
@@ -208,16 +232,22 @@ def build_executive_analytics(institution, filters=None):
 
     # 6. Subject-Wise Breakdown (Visualization C)
     subject_comparison = []
-    distinct_subjs = Subject.objects.filter(id__in=conducted_sessions.values_list('subject_id', flat=True).distinct()).select_related('department')[:15]
-    for s in distinct_subjs:
-        s_sessions = conducted_sessions.filter(subject=s)
-        s_count = s_sessions.count()
-        s_metrics = _compute_bulk_student_metrics(students_qs, s_sessions, target_threshold)
-        s_total = sum(m['conducted'] for m in s_metrics.values())
-        s_present = sum(m['attended'] for m in s_metrics.values())
-        s_pct = round((s_present / s_total * 100.0), 2) if s_total > 0 else None
+    sessions_by_subject = {}
+    sessions_by_month = {}
+    for sid, info in session_info.items():
+        sessions_by_subject.setdefault(info['subject_id'], []).append(sid)
+        sessions_by_month.setdefault((info['session_date'].year, info['session_date'].month), []).append(sid)
 
-        faculty_names = list(s_sessions.values_list('faculty__full_name', flat=True).distinct()[:2])
+    def attendance_of(session_ids):
+        total = sum(eligible_by_session[sid] for sid in session_ids)
+        return round(sum(present_by_session[sid] for sid in session_ids) / total * 100.0, 2) if total else None
+
+    distinct_subjs = Subject.objects.filter(id__in=list(sessions_by_subject)).select_related('department')[:15]
+    for s in distinct_subjs:
+        s_sessions = sessions_by_subject[s.id]
+        s_count = len(s_sessions)
+        s_pct = attendance_of(s_sessions)
+        faculty_names = sorted({session_info[sid]['faculty__full_name'] for sid in s_sessions} - {None, ''})[:2]
         lead_faculty = ", ".join(filter(None, faculty_names)) or "Assigned Faculty"
 
         subject_comparison.append({
@@ -228,27 +258,15 @@ def build_executive_analytics(institution, filters=None):
             'average_attendance': s_pct,
             'sessions_conducted': s_count,
             'faculty_name': lead_faculty,
-            'student_count': sum(1 for m in s_metrics.values() if m['conducted'] > 0),
+            'student_count': students_by_subject[s.id],
         })
-    subject_comparison.sort(key=lambda x: x['average_attendance'], reverse=True)
+    subject_comparison.sort(key=lambda x: -1 if x['average_attendance'] is None else x['average_attendance'], reverse=True)
 
     # 7. Institutional Attendance Trend Over Time (Visualization A)
     # Group by month across session_date
     trend_data = []
-    month_stats = conducted_sessions.values('session_date__year', 'session_date__month').annotate(
-        sessions_count=Count('id')
-    ).order_by('session_date__year', 'session_date__month')
-
-    for m in month_stats:
-        yr = m['session_date__year']
-        mo = m['session_date__month']
-        if not yr or not mo:
-            continue
-        m_sessions = conducted_sessions.filter(session_date__year=yr, session_date__month=mo)
-        m_metrics = _compute_bulk_student_metrics(students_qs, m_sessions, target_threshold)
-        m_tot = sum(mm['conducted'] for mm in m_metrics.values())
-        m_pres = sum(mm['attended'] for mm in m_metrics.values())
-        m_pct = round((m_pres / m_tot * 100.0), 2) if m_tot > 0 else None
+    for (yr, mo), m_sessions in sorted(sessions_by_month.items()):
+        m_pct = attendance_of(m_sessions)
 
         period_key = f"{yr:04d}-{mo:02d}"
         period_label = datetime(yr, mo, 1).strftime('%b %Y')
@@ -256,7 +274,7 @@ def build_executive_analytics(institution, filters=None):
             'period': period_key,
             'label': period_label,
             'attendance_pct': m_pct,
-            'conducted_sessions': m['sessions_count']
+            'conducted_sessions': len(m_sessions)
         })
 
     # 8. Multi-Year / Cohort Comparison (Visualization F) — no fabricated fallbacks (R4.5 / GAP-RPT-01)

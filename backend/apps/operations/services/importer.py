@@ -24,6 +24,10 @@ def execute_import_job(
     if job.status in ('COMPLETED', 'COMPLETED_WITH_WARNINGS'):
         raise ValueError(f"Job #{job.id} has already been executed and cannot be re-imported.")
 
+    if job.dataset_type not in ('STUDENTS', 'SUBJECTS'):
+        # These used to be marked COMPLETED without importing anything.
+        raise ValueError(f"Importing {job.dataset_type.lower()} from a file is not available yet. Nothing was imported.")
+
     policy = override_policy or job.import_policy
     rows_to_process = approved_rows if approved_rows is not None else job.extracted_data
 

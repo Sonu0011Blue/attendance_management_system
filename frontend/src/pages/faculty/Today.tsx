@@ -283,7 +283,7 @@ function SpotlightLectureCard({ session: s, roster }: { session: LectureSession;
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="rounded-md bg-slate-900 text-white px-2.5 py-1 text-xs font-bold uppercase tracking-wider">
-              Slot {s.period + 1} • {period.start} – {period.end}
+              Slot {s.period + 1} • {s.startTime || period.start} – {s.endTime || period.end}
             </span>
             <span className="rounded-md bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 text-xs font-semibold">
               {formatClassLabel(s.classKey)}
@@ -383,8 +383,8 @@ function LectureRowCard({ session: s, roster }: { session: LectureSession; roste
       setCancelOpen(false);
       setCancelReason('');
       toast('Lecture cancelled. Logged with reason.', 'warning');
-    } catch {
-      toast('Failed to cancel lecture.', 'warning');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to cancel lecture.', 'warning');
     } finally {
       setCancelling(false);
     }
@@ -403,7 +403,7 @@ function LectureRowCard({ session: s, roster }: { session: LectureSession; roste
               Slot {s.period + 1}
             </span>
             <span className="text-sm font-bold text-slate-900">
-              {period.start} – {period.end}
+              {s.startTime || period.start} – {s.endTime || period.end}
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-slate-500 mt-0.5 font-medium">
               <MapPin className="h-3.5 w-3.5 text-slate-400" /> {s.room} {s.batch && `(${s.batch})`}

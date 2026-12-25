@@ -10,6 +10,9 @@ from apps.notifications.services import get_email_service
 
 logger = logging.getLogger(__name__)
 
+from apps.common.client_ip import ip_limit
+
+
 class BaseAuthProvider(ABC):
     @abstractmethod
     def request_challenge(self, identifier: str, client_ip: str) -> Tuple[bool, str]:
@@ -29,10 +32,10 @@ class EmailOTPAuthProvider(BaseAuthProvider):
 
         # Check rate limiting per email and per client IP (RULE-AUTH-001)
         email_limit = 100 if settings.DEBUG else 3
-        ip_limit = 100 if settings.DEBUG else 10
+        address_limit = 100 if settings.DEBUG else ip_limit(client_ip, 10)
         if not OTPRateLimit.check_and_record(email, limit=email_limit, window_minutes=15):
             return False, "Too many OTP requests for this email. Please wait 15 minutes."
-        if client_ip and not OTPRateLimit.check_and_record(f"ip:{client_ip}", limit=ip_limit, window_minutes=15):
+        if client_ip and not OTPRateLimit.check_and_record(f"ip:{client_ip}", limit=address_limit, window_minutes=15):
             return False, "Too many requests from your IP address. Please wait."
 
         try:

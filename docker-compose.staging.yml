@@ -51,6 +51,7 @@ services:
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-https://staging.college-ams.edu}
       # Docker bridge range, so rate limits see the real client behind nginx instead of nginx itself.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
+      CAMPUS_NETWORKS: ${CAMPUS_NETWORKS:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-staging.college-ams.edu,backend,localhost,127.0.0.1}
       DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-ams_staging}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://staging.college-ams.edu,http://localhost,http://127.0.0.1}
@@ -65,6 +66,9 @@ services:
       NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL-redis://redis:6379/2}
+      # Encrypts backups made from the admin screen
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?BACKUP_ENCRYPTION_KEY is required}
       NOTIFICATION_WORKER_HEARTBEAT_FILE: /var/run/ams/worker_heartbeat.json
     volumes:
       - staging_static_data:/app/staticfiles
@@ -113,7 +117,7 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
-    command: celery -A config worker -l info
+    command: celery -A config worker -l info --concurrency ${NOTIFICATION_WORKERS:-4}
     environment:
       DJANGO_SETTINGS_MODULE: config.settings
       DEBUG: "False"
@@ -132,6 +136,7 @@ services:
       NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL-redis://redis:6379/2}
       NOTIFICATION_WORKER_HEARTBEAT_FILE: /var/run/ams/worker_heartbeat.json
     volumes:
       - staging_worker_heartbeat:/var/run/ams
@@ -172,11 +177,12 @@ services:
       NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL-redis://redis:6379/2}
     networks:
       - ams-staging-net
 
   # Automated daily database backup scheduler daemon (OPS-BACKUP-01 / OPS-DR).
-  # Triggers daily encrypted backup at 02:00, prunes older than 7 days, and writes SHA-256 digests.
+  # Triggers daily encrypted backup at 02:00, prunes older than 14 days, and writes SHA-256 digests.
   backup-scheduler:
     image: attendance_management_system-backend:latest
     build:
@@ -189,7 +195,7 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
-    command: python manage.py run_backup_schedule --schedule-hour 2 --schedule-minute 0 --retention-days 7 --output-dir /app/backups/
+    command: python manage.py run_backup_schedule --schedule-hour 2 --schedule-minute 0 --retention-days 14 --include-media --output-dir /app/backups/
     healthcheck:
       disable: true
     environment:
@@ -197,18 +203,24 @@ services:
       DEBUG: "False"
       DEV_MFA_TESTING: "False"
       DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-ams_staging}
-      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      TZ: ${TZ:-Asia/Kolkata}
+      # Nightly backups are always encrypted, so without a key none would be made.
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?BACKUP_ENCRYPTION_KEY is required}
+      BACKUP_OFFSITE_PATH: ${BACKUP_OFFSITE_DIR:+/offsite}
       NOTIFICATION_DISPATCH_MODE: ${NOTIFICATION_DISPATCH_MODE:-celery}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY is required}
     volumes:
       - staging_backups:/app/backups
+      - staging_media_data:/app/media:ro
+      # Set BACKUP_OFFSITE_DIR to a folder on another machine (network share or synced mount).
+      - ${BACKUP_OFFSITE_DIR:-staging_backups}:/offsite
     networks:
       - ams-staging-net
 
   nginx:
-    image: nginx:1.25-alpine
+    image: nginx:1.28-alpine
     container_name: ams-staging-nginx
     restart: unless-stopped
     depends_on:
@@ -218,6 +230,7 @@ services:
       - "443:443"
     volumes:
       - ./deploy/nginx/staging.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/app.conf:/etc/nginx/ams/app.conf:ro
       - ./frontend/dist:/usr/share/nginx/html:ro
       - staging_static_data:/var/www/static:ro
       - staging_media_data:/var/www/media:ro

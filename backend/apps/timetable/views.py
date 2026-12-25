@@ -44,7 +44,7 @@ class TimetableSlotViewSet(viewsets.ModelViewSet):
             'faculty',
             'room',
             'academic_year',
-            'assignment'
+            'assignment__department',
         )
         if user and getattr(user, 'institution', None):
             qs = qs.filter(institution=user.institution)
@@ -151,7 +151,7 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
             'room',
             'topic_log',
             'lifecycle_state',
-            'assignment'
+            'assignment__department',
         )
         if user and getattr(user, 'institution', None):
             qs = qs.filter(institution=user.institution)

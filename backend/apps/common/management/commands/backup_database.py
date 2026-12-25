@@ -5,6 +5,7 @@ import shutil
 import hashlib
 import sqlite3
 import subprocess
+import tarfile
 from datetime import datetime
 from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
@@ -81,6 +82,11 @@ class Command(BaseCommand):
             type=str,
             default=os.getenv('BACKUP_OFFSITE_PATH'),
             help="Filesystem directory for offsite replication destination."
+        )
+        parser.add_argument(
+            '--include-media',
+            action='store_true',
+            help="Also archive uploaded files (correction and escalation evidence, logos). The database only stores their names."
         )
         parser.add_argument(
             '--s3-bucket',
@@ -178,15 +184,20 @@ class Command(BaseCommand):
             target_file.unlink()  # Remove unencrypted plain dump
             target_file = enc_file
 
-        checksum = compute_sha256(target_file)
-        self.stdout.write(self.style.SUCCESS(f"Backup created: {target_file} ({target_file.stat().st_size} bytes)"))
-        self.stdout.write(f"SHA-256 Checksum: {checksum}")
+        artifacts = self._finish_artifact(target_file, options)
 
-        checksum_file = None
-        if not options['no_checksum']:
-            checksum_file = target_file.with_suffix(target_file.suffix + '.sha256')
-            checksum_file.write_text(f"{checksum}  {target_file.name}\n")
-            self.stdout.write(self.style.SUCCESS(f"Checksum file written: {checksum_file}"))
+        if options.get('include_media'):
+            media_file = target_file.parent / f"ams_media_{timestamp}.tar.gz"
+            media_root = Path(settings.MEDIA_ROOT)
+            with tarfile.open(media_file, 'w:gz') as archive:
+                if media_root.exists():
+                    archive.add(media_root, arcname='media')
+            if should_encrypt:
+                enc_media = media_file.with_name(media_file.name + '.enc')
+                encrypt_backup_file(media_file, enc_media, passphrase)
+                media_file.unlink()
+                media_file = enc_media
+            artifacts += self._finish_artifact(media_file, options)
 
         # Prune older backups according to retention policy (OPS-BACKUP-01)
         retention_days = options.get('retention_days', 7)
@@ -196,32 +207,48 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS(f"Retention policy: Pruned {pruned} backup file(s) older than {retention_days} days."))
 
         # Replicate to offsite destination if configured (OPS-DR)
+        # Off-site failures are raised: a backup that exists only on the server it protects is not a success.
+        problems = []
         offsite_path = options.get('offsite_path')
         if offsite_path:
             try:
                 dest_dir = Path(offsite_path)
                 dest_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(target_file, dest_dir / target_file.name)
-                if checksum_file and checksum_file.exists():
-                    shutil.copy2(checksum_file, dest_dir / checksum_file.name)
+                for artifact in artifacts:
+                    copied = shutil.copy2(artifact, dest_dir / artifact.name)
+                    if compute_sha256(copied) != compute_sha256(artifact):
+                        raise OSError(f"{artifact.name} is corrupt after copying")
+                prune_old_backups(dest_dir, retention_days, stdout=self.stdout)
                 self.stdout.write(self.style.SUCCESS(f"Offsite sync: Successfully replicated backup to {dest_dir}."))
-            except Exception as e:
-                self.stderr.write(self.style.ERROR(f"Offsite sync failed to {offsite_path}: {e}"))
+            except OSError as e:
+                problems.append(f"Offsite sync failed to {offsite_path}: {e}")
 
         s3_bucket = options.get('s3_bucket')
         if s3_bucket:
-            # Check for AWS credentials / boto3
             try:
                 import boto3
-                s3_client = boto3.client('s3')
-                s3_key = f"backups/{target_file.name}"
-                s3_client.upload_file(str(target_file), s3_bucket, s3_key)
-                if checksum_file and checksum_file.exists():
-                    s3_client.upload_file(str(checksum_file), s3_bucket, f"backups/{checksum_file.name}")
-                self.stdout.write(self.style.SUCCESS(f"S3 sync: Uploaded to s3://{s3_bucket}/{s3_key}"))
+                s3_client = boto3.client('s3', endpoint_url=os.getenv('BACKUP_S3_ENDPOINT') or None)
+                for artifact in artifacts:
+                    s3_client.upload_file(str(artifact), s3_bucket, f"backups/{artifact.name}")
+                self.stdout.write(self.style.SUCCESS(f"S3 sync: Uploaded {len(artifacts)} file(s) to s3://{s3_bucket}/backups/"))
             except ImportError:
-                self.stdout.write(self.style.WARNING("S3 sync requested but 'boto3' is not installed. Mark OPS-DR cloud sync as BLOCKED_EXTERNAL."))
+                problems.append("S3 sync requested but 'boto3' is not installed.")
             except Exception as e:
-                self.stdout.write(self.style.WARNING(f"S3 sync skipped or failed (no external AWS credentials): {e}"))
+                problems.append(f"S3 sync failed: {e}")
+
+        if problems:
+            raise CommandError(f"Local backup {target_file} was created, but: " + ' '.join(problems))
 
         return str(target_file)
+
+    def _finish_artifact(self, path, options):
+        """Reports one backup file and writes its checksum. Returns the files that make up the backup."""
+        checksum = compute_sha256(path)
+        self.stdout.write(self.style.SUCCESS(f"Backup created: {path} ({path.stat().st_size} bytes)"))
+        self.stdout.write(f"SHA-256 Checksum: {checksum}")
+        if options['no_checksum']:
+            return [path]
+        checksum_file = path.with_suffix(path.suffix + '.sha256')
+        checksum_file.write_text(f"{checksum}  {path.name}\n")
+        self.stdout.write(self.style.SUCCESS(f"Checksum file written: {checksum_file}"))
+        return [path, checksum_file]

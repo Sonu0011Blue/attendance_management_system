@@ -335,6 +335,8 @@ export default function DepartmentTimetablePlanner() {
       if (res.ok && res.data) {
         setActiveProposal(res.data);
         setSuccessMessage('Slot removed.');
+      } else {
+        setError(res.error?.message || 'The slot was not removed.');
       }
     } catch (err: any) {
       setError(err.message || 'Error removing slot.');
@@ -537,6 +539,8 @@ export default function DepartmentTimetablePlanner() {
       if (res.ok && res.data) {
         setProposalComments((prev) => [...prev, res.data]);
         setNewComment('');
+      } else {
+        setError(res.error?.message || 'The comment was not saved.');
       }
     } catch (err) {
       console.error('Failed to add comment', err);

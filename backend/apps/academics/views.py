@@ -148,13 +148,13 @@ class SemesterViewSet(BaseAcademicViewSet):
         return qs
 
 class DivisionViewSet(BaseAcademicViewSet):
-    queryset = Division.objects.all().select_related('semester')
+    queryset = Division.objects.all().select_related('semester__program', 'semester__academic_year')
     serializer_class = DivisionSerializer
     filterset_fields = ['semester']
 
     def get_queryset(self):
         user = getattr(self.request, 'user', None)
-        qs = Division.objects.all().select_related('semester')
+        qs = Division.objects.all().select_related('semester__program', 'semester__academic_year')
         if user and getattr(user, 'institution', None):
             qs = qs.filter(semester__academic_year__institution=user.institution)
         elif self.request.headers.get('X-Institution-Context'):
@@ -164,14 +164,14 @@ class DivisionViewSet(BaseAcademicViewSet):
         return qs
 
 class SubjectViewSet(BaseAcademicViewSet):
-    queryset = Subject.objects.all().select_related('department', 'semester')
+    queryset = Subject.objects.all().select_related('department', 'semester__program', 'semester__academic_year')
     serializer_class = SubjectSerializer
     filterset_fields = ['department', 'semester', 'subject_type', 'is_active']
     search_fields = ['name', 'code']
 
     def get_queryset(self):
         user = getattr(self.request, 'user', None)
-        qs = Subject.objects.all().select_related('department', 'semester')
+        qs = Subject.objects.all().select_related('department', 'semester__program', 'semester__academic_year')
         if user and getattr(user, 'institution', None):
             qs = qs.filter(institution=user.institution)
         elif self.request.headers.get('X-Institution-Context'):

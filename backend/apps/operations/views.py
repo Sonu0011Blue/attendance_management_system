@@ -1,5 +1,6 @@
 import io
 import csv
+from datetime import datetime, timezone as dt_timezone
 from django.db.models import Q
 from django.http import HttpResponse
 from rest_framework import status, views, viewsets
@@ -671,11 +672,18 @@ class BackupVerificationView(views.APIView):
             baseline_size = os.path.getsize(baseline_path)
             baseline_verified = (baseline_hash == PROTECTED_DB_HASH and baseline_size == 688128)
 
+        from .services.backup import get_backup_dir, verify_backup_records
+        newest = max((f.stat().st_mtime for f in get_backup_dir().glob('ams_*') if f.suffix != '.sha256'), default=None)
+
         active_db = settings.DATABASES['default']['NAME']
         active_size = os.path.getsize(active_db) if os.path.exists(active_db) else 0
 
         return Response({
             'success': True,
+            'baseline_verified': baseline_verified,
+            'baseline_hash': baseline_hash,
+            **verify_backup_records(DatabaseBackupRecord.objects.all()[:20]),
+            'latest_backup_at': datetime.fromtimestamp(newest, tz=dt_timezone.utc).isoformat() if newest else None,
             'baseline_protected_db': {
                 'path': str(baseline_path),
                 'verified': baseline_verified,

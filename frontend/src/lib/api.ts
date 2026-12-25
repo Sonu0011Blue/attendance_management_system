@@ -100,9 +100,12 @@ async function apiRequest<T>(
 
     if (!res.ok) {
       const errMessage =
+        fieldErrors(json?.error?.details) ||
         json?.error?.message ||
+        (typeof json?.error === 'string' && json.error) ||
         json?.detail ||
         json?.message ||
+        fieldErrors(json) ||
         `HTTP ${res.status}: ${res.statusText}`;
       const errCode = json?.error?.code || `HTTP_${res.status}`;
 
@@ -130,6 +133,29 @@ async function apiRequest<T>(
       ok: false,
     };
   }
+}
+
+/** "Reason: This field may not be blank." from the server's per-field errors, instead of a generic failure text. */
+function fieldErrors(details: unknown): string {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return '';
+  return Object.entries(details as Record<string, unknown>)
+    .filter(([, value]) => Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string'))
+    .map(([field, value]) => {
+      const text = (value as string[]).join(' ');
+      const label = field.replace(/_/g, ' ');
+      return field === 'non_field_errors' ? text : `${label.charAt(0).toUpperCase()}${label.slice(1)}: ${text}`;
+    })
+    .join(' ');
+}
+
+/**
+ * apiRequest reports a refusal in its result and never throws. Callers that rely on try/catch must wrap the call in
+ * this, or they will announce success for something the server rejected.
+ */
+export async function orThrow<T>(request: Promise<{ data: T | null; error: ApiError | null; ok: boolean }>): Promise<T> {
+  const res = await request;
+  if (!res.ok) throw new Error(res.error?.message || 'The server did not accept this request.');
+  return res.data as T;
 }
 
 /**
@@ -3433,9 +3459,9 @@ export const operationsApi = {
       success: boolean;
       baseline_verified: boolean;
       baseline_hash: string;
-      expected_hash: string;
       verified_backups_count: number;
       tampered_backups_count: number;
+      latest_backup_at: string | null;
     }>('/operations/backups/verify/', {
       method: 'POST',
     });

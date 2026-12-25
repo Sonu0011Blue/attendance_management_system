@@ -1,4 +1,3 @@
-import ipaddress
 import secrets
 import pyotp
 from rest_framework import status, viewsets, serializers
@@ -36,43 +35,11 @@ from .serializers import (
     AuthenticatorLoginStartSerializer,
 )
 from .services import get_auth_provider, verify_totp_code
+from apps.common.client_ip import get_client_ip, ip_limit
 from .crypto import generate_recovery_codes, hash_recovery_code
 from .dev_gateway import is_dev_mfa_testing_active, get_dev_totp_code
 
 logger = logging.getLogger(__name__)
-
-def _is_trusted_proxy(ip: str, trusted_proxies) -> bool:
-    """TRUSTED_PROXIES entries may be single addresses or CIDR ranges (e.g. a Docker network)."""
-    try:
-        address = ipaddress.ip_address(ip)
-    except ValueError:
-        return False
-    for entry in trusted_proxies:
-        try:
-            if address in ipaddress.ip_network(entry, strict=False):
-                return True
-        except ValueError:
-            continue
-    return False
-
-
-def get_client_ip(request):
-    """
-    Extracts client IP safely without blindly trusting unvalidated spoofed headers.
-    Only honors HTTP_X_FORWARDED_FOR if the immediate peer (REMOTE_ADDR) is in TRUSTED_PROXIES.
-    """
-    remote_addr = request.META.get('REMOTE_ADDR', '')
-    trusted_proxies = getattr(settings, 'TRUSTED_PROXIES', ['127.0.0.1', '::1'])
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-
-    if x_forwarded_for and _is_trusted_proxy(remote_addr, trusted_proxies):
-        # Proxies append the peer they saw, so only the right-hand side is trustworthy: anything further
-        # left can be forged by the client to evade rate limits. Take the last hop that is not our proxy.
-        for hop in reversed([p.strip() for p in x_forwarded_for.split(',') if p.strip()]):
-            if not _is_trusted_proxy(hop, trusted_proxies):
-                return hop
-
-    return remote_addr or '127.0.0.1'
 
 class OTPRequestView(APIView):
     authentication_classes = []
@@ -365,7 +332,7 @@ class AuthenticatorLoginStartView(APIView):
         client_ip = get_client_ip(request)
 
         # 1. Rate limiting by IP and email to prevent brute-force attacks
-        ip_allowed = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=20, window_minutes=15)
+        ip_allowed = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=ip_limit(client_ip, 20), window_minutes=15)
         email_allowed = OTPRateLimit.check_and_record(f"pwd_email:{email}", limit=5, window_minutes=15)
 
         if not ip_allowed or not email_allowed:
@@ -888,7 +855,7 @@ class PasswordChangeRequestOTPView(APIView):
 
         # Rate limiting: maximum 5 requests in 15 minutes
         allowed_email = OTPRateLimit.check_and_record(f"pwd_otp:{user.email}", limit=5, window_minutes=15)
-        allowed_ip = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=15, window_minutes=15)
+        allowed_ip = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=ip_limit(client_ip, 15), window_minutes=15)
 
         if not allowed_email or not allowed_ip:
             return Response({
@@ -1197,7 +1164,7 @@ class MFARecoveryRequestOTPView(APIView):
         client_ip = get_client_ip(request)
 
         allowed_email = OTPRateLimit.check_and_record(f"mfa_rec:{user.email}", limit=5, window_minutes=15)
-        allowed_ip = OTPRateLimit.check_and_record(f"mfa_rec_ip:{client_ip}", limit=15, window_minutes=15)
+        allowed_ip = OTPRateLimit.check_and_record(f"mfa_rec_ip:{client_ip}", limit=ip_limit(client_ip, 15), window_minutes=15)
 
         if not allowed_email or not allowed_ip:
             return Response({

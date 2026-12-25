@@ -16,6 +16,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { Button } from '../../../components/ui';
+import { useToast } from '../../../components/Toast';
 import {
   escalationsApi,
   getCurrentUser,
@@ -71,6 +72,9 @@ export default function EscalationDetailModal({
   const [dialogDeadlineDays, setDialogDeadlineDays] = useState<number>(3);
   const [dialogResolutionOutcome, setDialogResolutionOutcome] = useState('INTERVENTION_COMPLETED');
   const [submittingAction, setSubmittingAction] = useState(false);
+  const toast = useToast();
+  const reportFailure = (res: { error?: { message?: string } | null }) =>
+    toast(res.error?.message || 'The server did not accept this action. Nothing was saved.', 'warning');
 
   const currentUser = getCurrentUser();
   const isPrivileged = currentUser?.role === 'HOD' || currentUser?.role === 'PRINCIPAL' || currentUser?.role === 'ADMIN';
@@ -118,6 +122,8 @@ export default function EscalationDetailModal({
         setCommentText('');
         fetchDetail();
         onCaseUpdated();
+      } else {
+        reportFailure(res);
       }
     } finally {
       setPostingComment(false);
@@ -140,6 +146,8 @@ export default function EscalationDetailModal({
         setUploadDesc('');
         fetchDetail();
         onCaseUpdated();
+      } else {
+        reportFailure(res);
       }
     } finally {
       setUploading(false);
@@ -166,6 +174,8 @@ export default function EscalationDetailModal({
           setDialogDirectiveText('');
           fetchDetail();
           onCaseUpdated();
+        } else {
+          reportFailure(res);
         }
       } else if (actionDialog.type === 'COMPLETE_DIRECTIVE' && actionDialog.directiveId) {
         const res = await escalationsApi.completeDirective(actionDialog.directiveId, dialogReason.trim());
@@ -174,6 +184,8 @@ export default function EscalationDetailModal({
           setDialogReason('');
           fetchDetail();
           onCaseUpdated();
+        } else {
+          reportFailure(res);
         }
       }
     } finally {

@@ -106,6 +106,13 @@ final class Auth
         });
     }
 
+    /** The campus shares one address, so it gets a far higher limit than strangers (see CAMPUS_NETWORKS in settings.py). */
+    private static function ipLimit(int $default): int
+    {
+        return Request::inRanges(Request::clientIp(), Config::list('CAMPUS_NETWORKS', ''))
+            ? max($default, (int) Config::get('CAMPUS_IP_LIMIT', '5000')) : $default;
+    }
+
     /** @return array<string,mixed> */
     public static function requestOtp(): array
     {
@@ -113,7 +120,7 @@ final class Auth
         if (!self::underLimit($email, Config::debug() ? 100 : 3)) {
             throw new ApiError(400, 'OTP_REQUEST_FAILED', 'Too many OTP requests for this email. Please wait 15 minutes.');
         }
-        if (!self::underLimit('ip:' . Request::clientIp(), Config::debug() ? 100 : 10)) {
+        if (!self::underLimit('ip:' . Request::clientIp(), Config::debug() ? 100 : self::ipLimit(10))) {
             throw new ApiError(400, 'OTP_REQUEST_FAILED', 'Too many requests from your IP address. Please wait.');
         }
         $user = self::loadUser('email', $email);
@@ -176,7 +183,7 @@ final class Auth
         if (!is_string($password) || $password === '') {
             throw ApiError::invalid('password: This field is required.', ['password' => ['This field is required.']]);
         }
-        if (!self::underLimit('pwd_ip:' . Request::clientIp(), 20) || !self::underLimit("pwd_email:$email", 5)) {
+        if (!self::underLimit('pwd_ip:' . Request::clientIp(), self::ipLimit(20)) || !self::underLimit("pwd_email:$email", 5)) {
             throw new ApiError(429, 'RATE_LIMIT_EXCEEDED', 'Too many failed login attempts. Please wait 15 minutes.');
         }
         $user = self::loadUser('email', $email);

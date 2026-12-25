@@ -115,6 +115,10 @@ class SMTPEmailProvider(BaseEmailProvider):
                 msg.send(fail_silently=False)
                 cb.record_success()
                 return True
+            except smtplib.SMTPRecipientsRefused as e:
+                # A bad address says nothing about the mail server: do not block everyone else's sign-in codes.
+                logger.error("SMTP server refused recipient %s: %s", to_email, str(e))
+                raise
             except Exception as e:
                 cb.record_failure(e)
                 logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
@@ -130,6 +134,10 @@ class SMTPEmailProvider(BaseEmailProvider):
                 )
                 cb.record_success()
                 return True
+            except smtplib.SMTPRecipientsRefused as e:
+                # A bad address says nothing about the mail server: do not block everyone else's sign-in codes.
+                logger.error("SMTP server refused recipient %s: %s", to_email, str(e))
+                raise
             except Exception as e:
                 cb.record_failure(e)
                 logger.error("SMTP delivery failed for %s: %s", to_email, str(e))
@@ -169,80 +177,89 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
     for sub in subjects:
         # Set-based calculation: this runs inside the submit request, so per-student queries are too slow.
         metrics_by_student = calculate_bulk_student_attendance(students, subject_id=sub.id, threshold=threshold)
-        for st in students:
-            metrics = metrics_by_student[st.id]
-            if metrics['total_conducted'] == 0:
-                continue
+        counted = [st for st in students if metrics_by_student[st.id]['total_conducted'] > 0]
+        with transaction.atomic():
+            _evaluate_threshold_for_subject(sub, counted, metrics_by_student, threshold, inst_name, cooldown_days)
 
-            overall_pct = metrics['overall_percentage']
-            is_deficient = overall_pct < threshold
 
-            state, _ = NotificationState.objects.get_or_create(
-                student=st,
-                subject=sub,
-                defaults={'last_percentage': overall_pct, 'is_currently_deficient': False}
+def _evaluate_threshold_for_subject(sub, students, metrics_by_student, threshold, inst_name, cooldown_days):
+    NotificationState.objects.bulk_create([
+        NotificationState(
+            student=st, subject=sub, last_percentage=metrics_by_student[st.id]['overall_percentage'], is_currently_deficient=False)
+        for st in students
+    ], ignore_conflicts=True)
+    # Locked, so two submissions for the same class cannot both send the same warning.
+    states = {
+        state.student_id: state for state in
+        NotificationState.objects.select_for_update().filter(subject=sub, student__in=students).order_by('student_id')
+    }
+    warnings = []
+    for st in students:
+        metrics = metrics_by_student[st.id]
+
+        overall_pct = metrics['overall_percentage']
+        is_deficient = overall_pct < threshold
+
+        state = states[st.id]
+        now = timezone.now()
+
+        if is_deficient:
+            should_alert = False
+            subject_line = f"ATTENDANCE WARNING: {sub.code} Attendance Below {threshold:.1f}% ({overall_pct}%)"
+            body = (
+                f"Dear {st.full_name} ({st.classroom_display}),\n\n"
+                f"This is an official institutional notice from {inst_name}.\n"
+                f"Your current attendance in '{sub.name} ({sub.code})' is {overall_pct}%, "
+                f"which has fallen below the statutory minimum requirement of {threshold:.2f}%.\n\n"
+                f"Details:\n"
+                f"  - Lectures Conducted: {metrics['total_conducted']}\n"
+                f"  - Lectures Attended:  {metrics['total_attended']}\n"
+                f"  - Shortfall:          {metrics['total_absent']} missed lecture(s)\n\n"
+                f"Please contact your subject faculty and attend all upcoming sessions to prevent academic debarment.\n\n"
+                f"Office of Academic Affairs"
             )
 
-            now = timezone.now()
-
-            if is_deficient:
-                should_alert = False
-                subject_line = f"ATTENDANCE WARNING: {sub.code} Attendance Below {threshold:.1f}% ({overall_pct}%)"
-                body = (
-                    f"Dear {st.full_name} ({st.classroom_display}),\n\n"
-                    f"This is an official institutional notice from {inst_name}.\n"
-                    f"Your current attendance in '{sub.name} ({sub.code})' is {overall_pct}%, "
-                    f"which has fallen below the statutory minimum requirement of {threshold:.2f}%.\n\n"
-                    f"Details:\n"
-                    f"  - Lectures Conducted: {metrics['total_conducted']}\n"
-                    f"  - Lectures Attended:  {metrics['total_attended']}\n"
-                    f"  - Shortfall:          {metrics['total_absent']} missed lecture(s)\n\n"
-                    f"Please contact your subject faculty and attend all upcoming sessions to prevent academic debarment.\n\n"
-                    f"Office of Academic Affairs"
-                )
-
-                if not state.is_currently_deficient:
-                    # Dropped below 75% for the first time or after recovery
-                    should_alert = True
-                    state.is_currently_deficient = True
-                    state.first_notified_at = now
-                    state.last_reminded_at = now
-                    state.reminder_count = 1
-                else:
-                    # Already deficient, check cooldown
-                    if state.last_reminded_at and (now - state.last_reminded_at) >= timedelta(days=cooldown_days):
-                        should_alert = True
-                        state.last_reminded_at = now
-                        state.reminder_count += 1
-                        subject_line = f"REPEAT ATTENDANCE WARNING #{state.reminder_count}: {sub.code} ({overall_pct}%)"
-
-                if should_alert:
-                    outbox_item = NotificationOutbox.objects.create(
-                        recipient_email=st.official_email,
-                        student=st,
-                        subject_line=subject_line,
-                        body_text=body,
-                        notification_type='THRESHOLD_75_WARNING',
-                        status='PENDING'
-                    )
-                    # PROD-NOTIFY-01: Dispatch Celery task after the DB transaction commits.
-                    # In development (CELERY_TASK_ALWAYS_EAGER=True), this runs synchronously.
-                    # In production, this enqueues a task to the Redis-backed Celery broker.
-                    # The on_commit hook guarantees the task is NEVER triggered if the surrounding
-                    # transaction rolls back, preventing phantom notifications.
-                    _schedule_dispatch(outbox_item.id)
-
+            if not state.is_currently_deficient:
+                # Dropped below 75% for the first time or after recovery
+                should_alert = True
+                state.is_currently_deficient = True
+                state.first_notified_at = now
+                state.last_reminded_at = now
+                state.reminder_count = 1
             else:
-                # Student recovered or compliant
-                if state.is_currently_deficient:
-                    # State recovery: Reset deficiency flag and allow future fresh warning cycle
-                    state.is_currently_deficient = False
-                    state.first_notified_at = None
-                    state.last_reminded_at = None
-                    state.reminder_count = 0
+                # Already deficient, check cooldown
+                if state.last_reminded_at and (now - state.last_reminded_at) >= timedelta(days=cooldown_days):
+                    should_alert = True
+                    state.last_reminded_at = now
+                    state.reminder_count += 1
+                    subject_line = f"REPEAT ATTENDANCE WARNING #{state.reminder_count}: {sub.code} ({overall_pct}%)"
 
-            state.last_percentage = overall_pct
-            state.save()
+            if should_alert:
+                warnings.append(NotificationOutbox(
+                    recipient_email=st.official_email,
+                    student=st,
+                    subject_line=subject_line,
+                    body_text=body,
+                    notification_type='THRESHOLD_75_WARNING',
+                    status='PENDING'
+                ))
+
+        else:
+            # Student recovered or compliant
+            if state.is_currently_deficient:
+                # State recovery: Reset deficiency flag and allow future fresh warning cycle
+                state.is_currently_deficient = False
+                state.first_notified_at = None
+                state.last_reminded_at = None
+                state.reminder_count = 0
+
+        state.last_percentage = overall_pct
+        state.updated_at = now
+
+    NotificationState.objects.bulk_update(states.values(), [
+        'last_percentage', 'is_currently_deficient', 'first_notified_at', 'last_reminded_at', 'reminder_count', 'updated_at'])
+    for outbox_item in NotificationOutbox.objects.bulk_create(warnings):
+        _schedule_dispatch(outbox_item.id)  # runs after commit, so a rollback sends nothing
 
 def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeout_seconds: int = 300) -> int:
     """
@@ -291,7 +308,7 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
     email_service = get_email_service()
     dispatched_count = 0
 
-    for outbox_item in claimed_items:
+    for position, outbox_item in enumerate(claimed_items):
         try:
             success = email_service.send_email(
                 to_email=outbox_item.recipient_email,
@@ -319,7 +336,10 @@ def process_outbox_queue(batch_size: int = 50, max_retries: int = 3, lease_timeo
             outbox_item.status = 'PENDING'
             outbox_item.error_message = f"Deferred: Circuit breaker open ({coe.cooldown_remaining:.1f}s cooldown remaining)"
             outbox_item.save(update_fields=['status', 'error_message', 'updated_at'])
-            # Fast-break the batch since circuit is open
+            # Fast-break the batch since circuit is open, and hand back what this worker claimed but will not send
+            NotificationOutbox.objects.filter(
+                id__in=[item.id for item in claimed_items[position + 1:]], status='PROCESSING'
+            ).update(status='PENDING', updated_at=timezone.now())
             break
         except Exception as e:
             raw_err = str(e)

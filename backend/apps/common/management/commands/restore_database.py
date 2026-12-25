@@ -3,6 +3,8 @@ import sys
 import hashlib
 import sqlite3
 import subprocess
+import tarfile
+import tempfile
 from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
@@ -35,7 +37,7 @@ class Command(BaseCommand):
         parser.add_argument(
             '--allow-overwrite',
             action='store_true',
-            help="Allow overwriting target SQLite database file if it exists."
+            help="Allow replacing the data in a target database that already has tables."
         )
         parser.add_argument(
             '--skip-checksum',
@@ -47,6 +49,13 @@ class Command(BaseCommand):
             type=str,
             default=None,
             help="Passphrase for decrypting AES-256-GCM encrypted backup (or use BACKUP_ENCRYPTION_KEY env var)."
+        )
+
+        parser.add_argument(
+            '--media-dir',
+            type=str,
+            default=None,
+            help="For an ams_media_* archive: folder to restore the uploaded files into (normally MEDIA_ROOT)."
         )
 
     def handle(self, *args, **options):
@@ -75,19 +84,33 @@ class Command(BaseCommand):
             if not passphrase:
                 raise CommandError("Encrypted backup detected, but no passphrase provided via --passphrase or BACKUP_ENCRYPTION_KEY.")
             from apps.common.crypto_backup import decrypt_backup_file
-            temp_decrypted_file = input_file.with_name(f"temp_dec_{os.getpid()}_{input_file.stem}")
-            self.stdout.write(f"🔓 Decrypting AES-256-GCM backup to {temp_decrypted_file}...")
+            # Never next to the backup: that may be a shared folder, and this copy is readable by anyone.
+            handle, name = tempfile.mkstemp(prefix='ams_restore_')
+            os.close(handle)
+            temp_decrypted_file = Path(name)
+            self.stdout.write(f"🔓 Decrypting AES-256-GCM backup...")
             try:
                 decrypt_backup_file(input_file, temp_decrypted_file, passphrase)
                 restore_source_file = temp_decrypted_file
             except ValueError as ve:
+                temp_decrypted_file.unlink(missing_ok=True)
                 raise CommandError(str(ve))
 
         db_conf = settings.DATABASES.get('default', {})
         engine = db_conf.get('ENGINE', '')
 
         try:
-            if 'sqlite' in engine:
+            if input_file.name.startswith('ams_media_'):
+                media_dir = Path(options['media_dir'] or settings.MEDIA_ROOT)
+                media_dir.mkdir(parents=True, exist_ok=True)
+                with tarfile.open(restore_source_file, 'r:gz') as archive:
+                    members = [m for m in archive.getmembers() if m.name.startswith('media/')]
+                    for member in members:
+                        member.name = member.name[len('media/'):]
+                    archive.extractall(media_dir, members=members, filter='data')
+                files = sum(m.isfile() for m in members)
+                self.stdout.write(self.style.SUCCESS(f"Restored {files} uploaded file(s) to {media_dir}"))
+            elif 'sqlite' in engine:
                 target_path = Path(options['target_db']) if options['target_db'] else Path(db_conf.get('NAME'))
                 if target_path.exists():
                     if not options['allow_overwrite']:
@@ -134,6 +157,22 @@ class Command(BaseCommand):
                 if password:
                     env['PGPASSWORD'] = password
 
+                if not options['allow_overwrite']:
+                    try:
+                        found = subprocess.run(
+                            ['psql', '-h', host, '-p', port, '-U', user, '-d', db_name, '-At', '-c',
+                             "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"],
+                            env=env, capture_output=True, text=True, check=True).stdout.strip()
+                    except FileNotFoundError:
+                        raise CommandError("psql executable not found in PATH. Install PostgreSQL client tools.")
+                    except subprocess.CalledProcessError as e:
+                        raise CommandError(f"Cannot open target database '{db_name}': {e.stderr.strip()}")
+                    if found != '0':
+                        raise CommandError(
+                            f"Target database '{db_name}' already has {found} tables, and restoring replaces their data. "
+                            f"Pass --allow-overwrite to confirm, or use --target-db with an empty database."
+                        )
+
                 cmd = [
                     'pg_restore',
                     '-h', host,
@@ -149,13 +188,13 @@ class Command(BaseCommand):
                 try:
                     proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
                     if proc.returncode != 0:
-                        # In PostgreSQL cross-version restores (e.g. pg_restore 17 client -> PG 15 server),
-                        # pg_restore returns exit code 1 for non-fatal server parameter warnings
-                        # (such as "unrecognized configuration parameter transaction_timeout").
-                        if proc.returncode == 1 and "errors ignored on restore" in proc.stderr:
-                            self.stdout.write(self.style.WARNING(f"pg_restore completed with benign cross-version warnings: {proc.stderr.strip()}"))
-                        else:
-                            raise CommandError(f"pg_restore failed with error: {proc.stderr}")
+                        # A newer pg_restore sets parameters an older server does not know (transaction_timeout).
+                        # Only that is harmless: any other error means data is missing.
+                        errors = [line for line in proc.stderr.splitlines() if 'error:' in line]
+                        real = [line for line in errors if 'unrecognized configuration parameter' not in line]
+                        if real or not errors:
+                            raise CommandError(f"pg_restore failed. The target database is incomplete: {proc.stderr.strip()[:2000]}")
+                        self.stdout.write(self.style.WARNING("pg_restore skipped a setting this server version does not support (harmless)."))
                 except FileNotFoundError:
                     raise CommandError("pg_restore executable not found in PATH. Install PostgreSQL client tools.")
 
