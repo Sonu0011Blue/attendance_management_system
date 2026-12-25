@@ -24,7 +24,7 @@ export default function AcademicConfiguration() {
   const [calendarEvents, setCalendarEvents] = useState<any[]>([]);
   const [facultyList, setFacultyList] = useState<any[]>([]);
   const [advForm, setAdvForm] = useState({ faculty: '', division: '', academic_year: '' });
-  const [slotForm, setSlotForm] = useState({ label: '', slot_order: 1, start_time: '09:15', end_time: '10:15' });
+  const [slotForm, setSlotForm] = useState({ label: '', slot_number: 1, start_time: '09:15', end_time: '10:15' });
   const [calForm, setCalForm] = useState({ title: '', event_type: 'HOLIDAY', start_date: '', end_date: '' });
 
   const fetchR6Data = async () => {
@@ -211,7 +211,7 @@ export default function AcademicConfiguration() {
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                 <span>Associated Divisions:</span>
                 <span className="font-semibold text-slate-800">
-                  {config?.divisions?.filter((d: any) => d.department === dept.id).length || 'Configured'}
+                  {config?.divisions?.filter((d: any) => d.department === dept.id).length ?? 0}
                 </span>
               </div>
             </Card>
@@ -245,7 +245,7 @@ export default function AcademicConfiguration() {
 
                 <div className="text-right text-xs text-slate-500">
                   <span className="font-semibold text-slate-800">
-                    {config?.semesters?.filter((s: any) => s.academic_year === ay.id).length || 2} Semesters
+                    {config?.semesters?.filter((s: any) => s.academic_year === ay.id).length ?? 0} Semesters
                   </span>
                 </div>
               </div>
@@ -342,11 +342,13 @@ export default function AcademicConfiguration() {
               <button
                 type="button"
                 onClick={async () => {
-                  if (!advForm.faculty || !advForm.division || !advForm.academic_year) return;
+                  const year = config?.academic_years?.find((ay: any) => String(ay.id) === String(advForm.academic_year));
+                  if (!advForm.faculty || !advForm.division || !year) return;
                   const res = await academicsApi.createFacultyAdviser({
                     faculty: Number(advForm.faculty),
                     division: Number(advForm.division),
-                    academic_year: Number(advForm.academic_year),
+                    effective_from: year.start_date,
+                    effective_to: year.end_date,
                     is_active: true,
                   });
                   if (res.ok) {
@@ -372,7 +374,7 @@ export default function AcademicConfiguration() {
                   <div>
                     <div className="font-bold text-slate-900">{a.faculty_name || `Faculty #${a.faculty}`}</div>
                     <div className="text-slate-500">
-                      Division: {a.division_name || a.division} • AY: {a.academic_year_name || a.academic_year}
+                      Division: {a.division_name || a.division} • {a.effective_from} to {a.effective_to || 'present'}
                     </div>
                   </div>
                   <button
@@ -411,8 +413,8 @@ export default function AcademicConfiguration() {
               <input
                 type="number"
                 placeholder="Order"
-                value={slotForm.slot_order}
-                onChange={(e) => setSlotForm((p) => ({ ...p, slot_order: Number(e.target.value) }))}
+                value={slotForm.slot_number}
+                onChange={(e) => setSlotForm((p) => ({ ...p, slot_number: Number(e.target.value) }))}
                 className="rounded-lg border border-slate-300 px-2.5 py-2"
               />
               <input
@@ -435,12 +437,12 @@ export default function AcademicConfiguration() {
                   if (!slotForm.label) return;
                   const res = await academicsApi.createTimeSlot({
                     label: slotForm.label,
-                    slot_order: slotForm.slot_order,
+                    slot_number: slotForm.slot_number,
                     start_time: `${slotForm.start_time}:00`,
                     end_time: `${slotForm.end_time}:00`,
                   });
                   if (res.ok) {
-                    setSlotForm({ label: '', slot_order: slotForm.slot_order + 1, start_time: '09:15', end_time: '10:15' });
+                    setSlotForm({ label: '', slot_number: slotForm.slot_number + 1, start_time: '09:15', end_time: '10:15' });
                     fetchR6Data();
                   } else {
                     setError(res.error?.message || 'Failed to create time slot.');
@@ -460,7 +462,7 @@ export default function AcademicConfiguration() {
               timeSlots.map((ts: any) => (
                 <div key={ts.id} className="p-4 flex items-center justify-between text-xs">
                   <div>
-                    <div className="font-bold text-slate-900">#{ts.slot_order} · {ts.label}</div>
+                    <div className="font-bold text-slate-900">#{ts.slot_number} · {ts.label}</div>
                     <div className="text-slate-500 font-mono">{ts.start_time} – {ts.end_time}</div>
                   </div>
                   <button

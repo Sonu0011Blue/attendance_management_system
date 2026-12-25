@@ -1,10 +1,11 @@
 from rest_framework import serializers
 from .models import Student, StudentImportLog
 
-def compute_student_summary(obj):
+def compute_student_summary(obj, metrics=None):
     try:
-        from apps.attendance.services import calculate_student_attendance
-        metrics = calculate_student_attendance(obj, use_cache=True)
+        if metrics is None:
+            from apps.attendance.services import calculate_student_attendance
+            metrics = calculate_student_attendance(obj, use_cache=True)
         pct = metrics.get('overall_percentage')
         cond = metrics.get('total_conducted', 0)
         th = metrics.get('statutory_threshold', 75.0)
@@ -54,7 +55,7 @@ class ClassroomStudentSerializer(serializers.ModelSerializer):
         ]
 
     def get_attendance_summary(self, obj):
-        return compute_student_summary(obj)
+        return compute_student_summary(obj, self.context.get('attendance_metrics', {}).get(obj.id))
 
 class AdminStudentSerializer(serializers.ModelSerializer):
     """
@@ -79,7 +80,7 @@ class AdminStudentSerializer(serializers.ModelSerializer):
         read_only_fields = ['institution']
 
     def get_attendance_summary(self, obj):
-        return compute_student_summary(obj)
+        return compute_student_summary(obj, self.context.get('attendance_metrics', {}).get(obj.id))
 
 class StudentImportSerializer(serializers.Serializer):
     file = serializers.FileField()

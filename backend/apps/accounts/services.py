@@ -43,7 +43,7 @@ class EmailOTPAuthProvider(BaseAuthProvider):
             return True, "If this email is registered, a one-time password has been sent."
 
         # Generate OTP
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10)
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5)
 
         # Transmit OTP via Email Service
         email_service = get_email_service()
@@ -52,7 +52,7 @@ class EmailOTPAuthProvider(BaseAuthProvider):
             f"Dear {user.full_name},\n\n"
             f"Your one-time authentication code for the College Attendance Management System is:\n\n"
             f"    {plain_otp}\n\n"
-            f"This code is single-use and will expire in exactly 10 minutes.\n"
+            f"This code is single-use and will expire in exactly 5 minutes.\n"
             f"If you did not initiate this login request, please contact the IT Administrator immediately.\n\n"
             f"College Attendance Management Cell"
         )

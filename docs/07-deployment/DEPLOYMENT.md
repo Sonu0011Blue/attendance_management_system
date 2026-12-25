@@ -63,7 +63,7 @@ Production parameters are strictly managed via environment variables. See [`.env
 1. **System Provisioning:** Install Python, PostgreSQL, Nginx, Git, Certbot.
 2. **Repository Clone:** Clone repository to `/var/www/ams/`.
 3. **Virtualenv Setup:** `python3 -m venv /var/www/ams/venv && source /var/www/ams/venv/bin/activate && pip install -r requirements.txt`.
-4. **Database Migration:** `python manage.py migrate --noinput`.
+4. **Database Migration:** `python manage.py migrate --noinput`. (The staging compose file runs this automatically in its `release` service.)
 5. **Static Assets:** `python manage.py collectstatic --noinput`.
 6. **Systemd Services:** Enable and start `ams-backend.service`.
 7. **Nginx Configuration:** Deploy `/etc/nginx/sites-available/ams.conf` and obtain SSL certificate via `certbot --nginx`.

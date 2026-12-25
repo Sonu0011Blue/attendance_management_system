@@ -226,7 +226,7 @@ def test_pg_concurrent_outbox_claim(pg_base_env, settings):
     assert errors == []
     assert len(delivered) == 6
     assert len(set(delivered)) == 6
-    assert NotificationOutbox.objects.filter(status="SENT").count() == 6
+    assert NotificationOutbox.objects.filter(status="ACCEPTED_BY_PROVIDER").count() == 6
 
 
 @_pg_only()

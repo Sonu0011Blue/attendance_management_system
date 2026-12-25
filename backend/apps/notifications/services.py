@@ -148,9 +148,11 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
     2. Enforces a 7-day cooldown before repeating reminders.
     3. Resets state cleanly when student attendance recovers >= 75.00%.
     """
-    from apps.attendance.services import calculate_student_attendance
+    from apps.attendance.services import calculate_bulk_student_attendance
 
-    students = Student.objects.filter(division=division, status='ACTIVE')
+    students = list(
+        Student.objects.filter(division=division, status='ACTIVE').select_related('division', 'institution')
+    )
     dept = getattr(getattr(division, 'semester', None), 'program', None)
     inst = getattr(dept, 'department', None)
     inst_obj = getattr(inst, 'institution', None) if inst else None
@@ -165,8 +167,10 @@ def evaluate_threshold_for_division(division: Division, subject: Optional[Subjec
     subjects = [subject] if subject else Subject.objects.filter(semester=division.semester, is_active=True)
 
     for sub in subjects:
+        # Set-based calculation: this runs inside the submit request, so per-student queries are too slow.
+        metrics_by_student = calculate_bulk_student_attendance(students, subject_id=sub.id, threshold=threshold)
         for st in students:
-            metrics = calculate_student_attendance(st, subject_id=sub.id, threshold=threshold)
+            metrics = metrics_by_student[st.id]
             if metrics['total_conducted'] == 0:
                 continue
 

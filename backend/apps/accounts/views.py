@@ -1,3 +1,4 @@
+import ipaddress
 import secrets
 import pyotp
 from rest_framework import status, viewsets, serializers
@@ -40,6 +41,21 @@ from .dev_gateway import is_dev_mfa_testing_active, get_dev_totp_code
 
 logger = logging.getLogger(__name__)
 
+def _is_trusted_proxy(ip: str, trusted_proxies) -> bool:
+    """TRUSTED_PROXIES entries may be single addresses or CIDR ranges (e.g. a Docker network)."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    for entry in trusted_proxies:
+        try:
+            if address in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def get_client_ip(request):
     """
     Extracts client IP safely without blindly trusting unvalidated spoofed headers.
@@ -49,10 +65,12 @@ def get_client_ip(request):
     trusted_proxies = getattr(settings, 'TRUSTED_PROXIES', ['127.0.0.1', '::1'])
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
 
-    if x_forwarded_for and remote_addr in trusted_proxies:
-        parts = [p.strip() for p in x_forwarded_for.split(',') if p.strip()]
-        if parts:
-            return parts[0]
+    if x_forwarded_for and _is_trusted_proxy(remote_addr, trusted_proxies):
+        # Proxies append the peer they saw, so only the right-hand side is trustworthy: anything further
+        # left can be forged by the client to evade rate limits. Take the last hop that is not our proxy.
+        for hop in reversed([p.strip() for p in x_forwarded_for.split(',') if p.strip()]):
+            if not _is_trusted_proxy(hop, trusted_proxies):
+                return hop
 
     return remote_addr or '127.0.0.1'
 
@@ -74,7 +92,7 @@ class OTPRequestView(APIView):
             return Response({
                 'success': True,
                 'message': message,
-                'expires_in_seconds': 600
+                'expires_in_seconds': 300
             }, status=status.HTTP_200_OK)
         else:
             return Response({
@@ -882,7 +900,7 @@ class PasswordChangeRequestOTPView(APIView):
             }, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
         # Issue dedicated single-use OTP for PASSWORD_CHANGE
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10, purpose='PASSWORD_CHANGE')
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5, purpose='PASSWORD_CHANGE')
 
         # Transmit email
         try:
@@ -893,7 +911,7 @@ class PasswordChangeRequestOTPView(APIView):
                 f"A request was initiated to change the password for your Attendance Management System account.\n\n"
                 f"Your 6-digit verification code is:\n\n"
                 f"    {plain_otp}\n\n"
-                f"This code is single-use and will expire in 10 minutes.\n"
+                f"This code is single-use and will expire in 5 minutes.\n"
                 f"If you did not initiate this change, please report this to your IT Administrator immediately.\n\n"
                 f"College Attendance Management System"
             )
@@ -913,7 +931,7 @@ class PasswordChangeRequestOTPView(APIView):
 
         return Response({
             'success': True,
-            'message': f'Verification code sent to {user.email}. Code expires in 10 minutes.'
+            'message': f'Verification code sent to {user.email}. Code expires in 5 minutes.'
         }, status=status.HTTP_200_OK)
 
 
@@ -1190,7 +1208,7 @@ class MFARecoveryRequestOTPView(APIView):
                 }
             }, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10, purpose='MFA_RECOVERY')
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5, purpose='MFA_RECOVERY')
 
         try:
             email_service = get_email_service()
@@ -1200,7 +1218,7 @@ class MFARecoveryRequestOTPView(APIView):
                 f"A request was initiated to recover or reconfigure Two-Factor Authentication for your account.\n\n"
                 f"Your single-use recovery code is:\n\n"
                 f"    {plain_otp}\n\n"
-                f"This code will expire in 10 minutes.\n"
+                f"This code will expire in 5 minutes.\n"
                 f"If you did not request this, please notify your IT Administrator immediately.\n\n"
                 f"College Attendance Management System"
             )
@@ -1220,7 +1238,7 @@ class MFARecoveryRequestOTPView(APIView):
 
         return Response({
             'success': True,
-            'message': f'Recovery code sent to {user.email}. Code expires in 10 minutes.'
+            'message': f'Recovery code sent to {user.email}. Code expires in 5 minutes.'
         }, status=status.HTTP_200_OK)
 
 
@@ -1299,7 +1317,7 @@ class MFALoginRecoveryRequestView(APIView):
         if not OTPRateLimit.check_and_record(f"mfa_login_rec:{user.email}", limit=5, window_minutes=15):
             return Response({'error': 'Too many recovery attempts. Please wait 15 minutes.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10, purpose='MFA_RECOVERY')
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5, purpose='MFA_RECOVERY')
 
         try:
             email_service = get_email_service()
@@ -1309,7 +1327,7 @@ class MFALoginRecoveryRequestView(APIView):
                 f"You requested emergency sign-in recovery for your Attendance Management System account.\n\n"
                 f"Your 6-digit recovery code is:\n\n"
                 f"    {plain_otp}\n\n"
-                f"This code will expire in 10 minutes.\n\n"
+                f"This code will expire in 5 minutes.\n\n"
                 f"College Attendance Management System"
             )
             email_service.send_email(to_email=user.email, subject=subject, body=body)

@@ -34,7 +34,7 @@ describe('Attendance Marking UI Polish & Incomplete Submission Workflow', () => 
 
     // Verify metrics cards exist and satisfy invariant
     expect(screen.getByText(/Total Enrolled/i)).toBeDefined();
-    expect(screen.getByText(/Marked \/ Complete/i)).toBeDefined();
+    expect(screen.getByText(/^Marked$/i)).toBeDefined();
 
     // Bulk action: Mark All Present
     const markAllPresentBtn = screen.getByRole('button', { name: /mark all present/i });
@@ -42,7 +42,7 @@ describe('Attendance Marking UI Polish & Incomplete Submission Workflow', () => 
 
     // Verify 100% complete
     await waitFor(() => {
-      expect(screen.getByText(/100.0% Complete/i)).toBeDefined();
+      expect(screen.getByText(/100.0% complete/i)).toBeDefined();
     });
 
     // Invert selection -> all become absent
@@ -51,7 +51,7 @@ describe('Attendance Marking UI Polish & Incomplete Submission Workflow', () => 
 
     await waitFor(() => {
       expect(screen.getByText(/Reported absences/i)).toBeDefined();
-      expect(screen.getByText(/100.0% Complete/i)).toBeDefined();
+      expect(screen.getByText(/100.0% complete/i)).toBeDefined();
     });
 
     // Bulk action: Mark All Absent
@@ -59,7 +59,7 @@ describe('Attendance Marking UI Polish & Incomplete Submission Workflow', () => 
     fireEvent.click(markAllAbsentBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/100.0% Complete/i)).toBeDefined();
+      expect(screen.getByText(/100.0% complete/i)).toBeDefined();
     });
   });
 

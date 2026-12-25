@@ -208,17 +208,25 @@ def test_e2e_authentication_flow_and_viewports(browser_instance, spa_server, liv
         role="FACULTY",
         department=faculty_user.department
     )
-    page.fill('input[type="email"]', e2e_user.email)
-    page.click('button:has-text("Send email code")')
+    # OTP mail is dispatched through the app's email service (console provider in tests), not
+    # django.core.mail, so capture the outgoing message at the provider boundary.
+    from unittest import mock
+    from apps.notifications.services import ConsoleEmailProvider
+    sent_otp_emails = []
 
-    # Wait for OTP input boxes
-    page.wait_for_selector('input[aria-label="Digit 1"]', timeout=8000)
+    def _capture_send(self, to_email, subject, body):
+        sent_otp_emails.append({'to': to_email, 'subject': subject, 'body': body})
+        return True
+
+    with mock.patch.object(ConsoleEmailProvider, 'send_email', _capture_send):
+        page.fill('input[type="email"]', e2e_user.email)
+        page.click('button:has-text("Send email code")')
+        # Wait for OTP input boxes
+        page.wait_for_selector('input[aria-label="Digit 1"]', timeout=8000)
     save_screenshot(page, "auth/otp_challenge_screen.png")
 
-    # Fetch OTP generated in the isolated test environment via Django mail outbox
-    from django.core import mail
-    assert len(mail.outbox) > 0, "Expected OTP email in outbox"
-    otp_code = mail.outbox[-1].subject.split(": ")[-1].strip()
+    assert len(sent_otp_emails) > 0, "Expected OTP email to be dispatched"
+    otp_code = sent_otp_emails[-1]['subject'].split(": ")[-1].strip()
     assert len(otp_code) == 6, f"Expected 6-digit OTP, got {otp_code}"
 
     # Fill OTP digits

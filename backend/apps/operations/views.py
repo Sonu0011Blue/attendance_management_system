@@ -1,11 +1,17 @@
 import io
 import csv
+from django.db.models import Q
 from django.http import HttpResponse
 from rest_framework import status, views, viewsets
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 
 from apps.common.permissions import IsAdminRole
+from apps.common.policy import can
+from apps.accounts.views import get_client_ip
+from apps.academics.serializers import (
+    AcademicYearSerializer, DepartmentSerializer, DivisionSerializer, SemesterSerializer, SubjectSerializer,
+)
 from apps.institutions.middleware import get_current_institution
 from apps.accounts.models import User
 from apps.academics.models import Department, Division, Subject, AcademicYear, Semester
@@ -57,10 +63,60 @@ class AdminOverviewView(views.APIView):
             'id', 'action_type', 'entity_name', 'entity_id', 'created_at', 'reason'
         )
 
+        summary = audit_res['summary']
+        active_statuses = ['QUEUED', 'EXTRACTED', 'VALIDATED', 'AWAITING_CONFIRMATION', 'IMPORTING']
+        now_iso = timezone.now().isoformat()
+        severity_to_alert = {'CRITICAL': 'critical', 'HIGH': 'critical', 'WARNING': 'warning', 'INFO': 'info'}
+
+        # Structured payload consumed by the Admin dashboard (`data`); flat keys are kept for existing clients.
+        db_path = settings.DATABASES['default'].get('NAME')
+        # None = the protected baseline file is not deployed here (normal on PostgreSQL environments).
+        baseline_path = settings.BASE_DIR / 'db.sqlite3'
+        try:
+            baseline_verified = (
+                get_file_sha256(str(baseline_path)).upper() == PROTECTED_DB_HASH if baseline_path.exists() else None
+            )
+        except OSError:
+            baseline_verified = False
+
         return Response({
             'success': True,
+            'data': {
+                'system_status': audit_res['status'],
+                'active_database': os.path.basename(str(db_path)) if db_path else '',
+                'baseline_verified': baseline_verified,
+                'counts': {
+                    'users': summary.get('users_by_role', {}),
+                    'students_total': summary.get('students_total', 0),
+                    'students_active': summary.get('students_active', 0),
+                    'faculty_count': summary.get('faculty_count', 0),
+                    'departments': summary.get('departments_count', 0),
+                    'divisions': summary.get('divisions_count', 0),
+                    'subjects': summary.get('subjects_count', 0),
+                    'rooms': summary.get('rooms_count', 0),
+                    'timetable_slots': summary.get('timetable_slots_count', 0),
+                    'sessions_conducted': summary.get('sessions_conducted', 0),
+                    'attendance_records': summary.get('attendance_records_total', 0),
+                },
+                'jobs': {
+                    'total_imports': jobs_qs.count(),
+                    'active_jobs': jobs_qs.filter(status__in=active_statuses).count(),
+                    'recent_jobs': DataImportJobSerializer(recent_jobs, many=True).data,
+                    'failed_jobs': jobs_qs.filter(status='FAILED').count(),
+                },
+                'alerts': [
+                    {
+                        'id': a.get('code', f'anomaly-{i}'),
+                        'type': severity_to_alert.get(str(a.get('severity', '')).upper(), 'info'),
+                        'title': a.get('title', ''),
+                        'message': a.get('description', ''),
+                        'timestamp': now_iso,
+                    }
+                    for i, a in enumerate(audit_res.get('anomalies', []))
+                ],
+            },
             'system_health': audit_res['status'],
-            'metrics': audit_res['summary'],
+            'metrics': summary,
             'anomalies_count': audit_res['anomalies_count'],
             'recent_jobs': DataImportJobSerializer(recent_jobs, many=True).data,
             'recent_audit_events': list(recent_audits),
@@ -394,32 +450,43 @@ class DataQualityView(views.APIView):
         return Response({'success': True, 'data': audit_res})
 
 
+def _user_management_denial(actor, target):
+    """Returns why `actor` may not change `target`'s role or status, or None when allowed. Fails closed."""
+    if actor.id == target.id:
+        return 'You cannot change your own role or status. Ask another administrator.'
+    if actor.role == 'PLATFORM_ADMIN':
+        return None
+    if target.role == 'PLATFORM_ADMIN' or not actor.institution_id or target.institution_id != actor.institution_id:
+        return 'You cannot manage users of another institution.'
+    return None
+
+
 class UserAdminListView(views.APIView):
     """Lists and searches all users with account and MFA status."""
     permission_classes = [IsAdminRole]
 
     @extend_schema(responses={200: dict})
     def get(self, request):
-        qs = User.objects.all().order_by('role', 'email')
+        qs = User.objects.select_related('department', 'mfa_profile').order_by('role', 'email')
         inst = get_current_institution(request)
         is_global_platform = request.user.role == 'PLATFORM_ADMIN' and not (
             request.headers.get('X-Institution-Context') or request.query_params.get('institution')
         )
-        if inst and not is_global_platform:
-            qs = qs.filter(institution=inst)
+        if not is_global_platform:
+            qs = qs.filter(institution=inst) if inst else qs.none()
 
         search = request.query_params.get('search')
         role_filter = request.query_params.get('role')
 
         if search:
-            qs = qs.filter(email__icontains=search) | qs.filter(username__icontains=search)
+            qs = qs.filter(Q(email__icontains=search) | Q(full_name__icontains=search))
         if role_filter:
             qs = qs.filter(role=role_filter.upper())
 
         return Response({
             'success': True,
             'count': qs.count(),
-            'results': UserAdminSerializer(qs[:100], many=True).data,
+            'results': UserAdminSerializer(qs[:2000], many=True).data,
         })
 
 
@@ -428,14 +495,15 @@ class UserRoleChangeView(views.APIView):
     permission_classes = [IsAdminRole]
 
     @extend_schema(request=UserRoleChangeSerializer, responses={200: dict})
-    def patch(self, request, user_id):
+    def post(self, request, user_id):
         try:
             target_user = User.objects.get(id=user_id)
         except User.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'User not found'}}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role != 'PLATFORM_ADMIN' and target_user.institution_id and request.user.institution_id and target_user.institution_id != request.user.institution_id:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You cannot manage users of another institution.'}}, status=status.HTTP_403_FORBIDDEN)
+        denied = _user_management_denial(request.user, target_user)
+        if denied:
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': denied}}, status=status.HTTP_403_FORBIDDEN)
 
         serializer = UserRoleChangeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -444,8 +512,12 @@ class UserRoleChangeView(views.APIView):
         new_role = serializer.validated_data['role']
         reason = serializer.validated_data['reason']
 
+        # Without this, a college administrator could grant themselves or others cross-college access.
+        if not can(request.user, 'assign_role', extra={'target_role': new_role}):
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': f"You are not authorized to assign the role '{new_role}'."}}, status=status.HTTP_403_FORBIDDEN)
+
         target_user.role = new_role
-        target_user.save(update_fields=['role'])
+        target_user.save(update_fields=['role', 'updated_at'])
 
         AuditEntry.objects.create(
             actor=request.user,
@@ -456,7 +528,7 @@ class UserRoleChangeView(views.APIView):
             old_values={'role': old_role},
             new_values={'role': new_role},
             reason=reason,
-            client_ip='127.0.0.1'
+            client_ip=get_client_ip(request)
         )
 
         return Response({
@@ -465,20 +537,25 @@ class UserRoleChangeView(views.APIView):
             'user': UserAdminSerializer(target_user).data,
         })
 
+    @extend_schema(exclude=True)
+    def patch(self, request, user_id):
+        return self.post(request, user_id)
+
 
 class UserStatusChangeView(views.APIView):
     """Enables or disables a user account with strict audit logging."""
     permission_classes = [IsAdminRole]
 
     @extend_schema(request=UserStatusChangeSerializer, responses={200: dict})
-    def patch(self, request, user_id):
+    def post(self, request, user_id):
         try:
             target_user = User.objects.get(id=user_id)
         except User.DoesNotExist:
             return Response({'success': False, 'error': {'code': 'NOT_FOUND', 'message': 'User not found'}}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role != 'PLATFORM_ADMIN' and target_user.institution_id and request.user.institution_id and target_user.institution_id != request.user.institution_id:
-            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': 'You cannot manage users of another institution.'}}, status=status.HTTP_403_FORBIDDEN)
+        denied = _user_management_denial(request.user, target_user)
+        if denied:
+            return Response({'success': False, 'error': {'code': 'PERMISSION_DENIED', 'message': denied}}, status=status.HTTP_403_FORBIDDEN)
 
         serializer = UserStatusChangeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -488,17 +565,18 @@ class UserStatusChangeView(views.APIView):
 
         old_status = target_user.is_active
         target_user.is_active = is_active
-        target_user.save(update_fields=['is_active'])
+        target_user.save(update_fields=['is_active', 'updated_at'])
 
         AuditEntry.objects.create(
             actor=request.user,
+            institution=target_user.institution,
             action_type='UPDATE',
             entity_name='User',
             entity_id=str(target_user.id),
             old_values={'is_active': old_status},
             new_values={'is_active': is_active},
             reason=reason,
-            client_ip='127.0.0.1'
+            client_ip=get_client_ip(request)
         )
 
         status_str = "activated" if is_active else "disabled"
@@ -508,6 +586,10 @@ class UserStatusChangeView(views.APIView):
             'user': UserAdminSerializer(target_user).data,
         })
 
+    @extend_schema(exclude=True)
+    def patch(self, request, user_id):
+        return self.post(request, user_id)
+
 
 class AcademicConfigView(views.APIView):
     """Lists and manages academic structure configuration."""
@@ -515,24 +597,28 @@ class AcademicConfigView(views.APIView):
 
     @extend_schema(responses={200: dict})
     def get(self, request):
-        years = AcademicYear.objects.all().values('id', 'name', 'start_date', 'end_date', 'is_active')
-        semesters = Semester.objects.all().values('id', 'number', 'academic_year__name', 'term', 'is_active')
-        departments = Department.objects.all().values('id', 'code', 'name')
-        divisions = Division.objects.all().values('id', 'name', 'department__code', 'semester__number')
-        subjects = Subject.objects.all().values('id', 'code', 'name', 'department__code', 'subject_type')
+        inst = get_current_institution(request)
+        if inst is None:
+            return Response({'success': False, 'error': {'code': 'INSTITUTION_REQUIRED', 'message': 'Your account is not linked to an institution.'}}, status=status.HTTP_403_FORBIDDEN)
 
         return Response({
             'success': True,
-            'academic_years': list(years),
-            'semesters': list(semesters),
-            'departments': list(departments),
-            'divisions': list(divisions),
-            'subjects': list(subjects),
-            'policies': {
-                'statutory_threshold_percent': 75.0,
-                'correction_window_hours': 24,
-                'offline_sync_retry_limit': 5,
-            }
+            'data': {
+                'academic_years': AcademicYearSerializer(AcademicYear.objects.filter(institution=inst), many=True).data,
+                'semesters': SemesterSerializer(
+                    Semester.objects.filter(academic_year__institution=inst).select_related('program', 'academic_year'), many=True
+                ).data,
+                'departments': DepartmentSerializer(Department.objects.filter(institution=inst), many=True).data,
+                'divisions': [
+                    {**DivisionSerializer(d).data, 'department': d.semester.program.department_id, 'display_name': str(d)}
+                    for d in Division.objects.filter(semester__academic_year__institution=inst).select_related('semester__program', 'semester__academic_year')
+                ],
+                'subjects': SubjectSerializer(
+                    Subject.objects.filter(institution=inst).select_related('department', 'semester__program', 'semester__academic_year'), many=True
+                ).data,
+                'statutory_threshold': float(inst.statutory_attendance_threshold),
+                'correction_window_hours': inst.faculty_correction_window_hours,
+            },
         })
 
 

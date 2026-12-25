@@ -39,8 +39,8 @@ COPY backend/ /app/
 # Create unprivileged system user for process isolation
 RUN addgroup --system --gid 1001 amsgroup && \
     adduser --system --uid 1001 --ingroup amsgroup --no-create-home amsuser && \
-    mkdir -p /app/staticfiles /app/media /app/backups && \
-    chown -R amsuser:amsgroup /app
+    mkdir -p /app/staticfiles /app/media /app/backups /var/run/ams && \
+    chown -R amsuser:amsgroup /app /var/run/ams
 
 USER amsuser
 

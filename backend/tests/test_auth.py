@@ -125,7 +125,7 @@ def test_invalid_otp_decrements_attempts(api_client, faculty_user):
     assert otp_obj.is_used is False
 
 
-def test_trusted_proxy_ip_handling_anti_spoofing(rf):
+def test_trusted_proxy_ip_handling_anti_spoofing(rf, settings):
     """
     TASK-P2-05: get_client_ip ignores spoofed HTTP_X_FORWARDED_FOR headers
     from untrusted remote peers, and only trusts forwarding headers from TRUSTED_PROXIES.
@@ -136,9 +136,14 @@ def test_trusted_proxy_ip_handling_anti_spoofing(rf):
     req_untrusted = rf.get('/', REMOTE_ADDR='198.51.100.23', HTTP_X_FORWARDED_FOR='10.0.0.1')
     assert get_client_ip(req_untrusted) == '198.51.100.23' # Untrusted peer header ignored!
 
-    # Case 2: Trusted reverse proxy (127.0.0.1 / Nginx) forwarding real client IP
+    # Case 2: Real client IP forwarded through a chain of our own proxies, listed by address or CIDR range
+    settings.TRUSTED_PROXIES = ['127.0.0.1', '10.0.0.0/8']
     req_trusted = rf.get('/', REMOTE_ADDR='127.0.0.1', HTTP_X_FORWARDED_FOR='203.0.113.195, 10.0.0.1')
     assert get_client_ip(req_trusted) == '203.0.113.195' # Honored!
+
+    # Case 3: Client forges a hop to dodge rate limits; nginx appends the address it really saw
+    req_forged = rf.get('/', REMOTE_ADDR='10.0.0.1', HTTP_X_FORWARDED_FOR='1.2.3.4, 198.51.100.23')
+    assert get_client_ip(req_forged) == '198.51.100.23'
 
 
 @pytest.mark.django_db

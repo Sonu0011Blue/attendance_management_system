@@ -12,7 +12,7 @@ from apps.academics.models import Division, Subject, Department, AcademicYear, S
 from apps.institutions.models import Institution
 from apps.accounts.models import User
 from apps.audit.models import AuditEntry
-from apps.attendance.services import calculate_student_attendance
+from apps.attendance.services import calculate_bulk_student_attendance
 from apps.students.models import Student
 from apps.timetable.models import LectureSession
 from apps.attendance.models import AttendanceRecord
@@ -702,8 +702,11 @@ class DepartmentSummaryView(APIView):
         defaulters_data = []
         div_student_map = {}
 
-        for s in students_qs:
-            m = calculate_student_attendance(s, threshold=target_threshold)
+        # Set-based: one calculation per student took 1,500+ queries for a 225-student department.
+        students_list = list(students_qs)
+        metrics_by_student = calculate_bulk_student_attendance(students_list, threshold=target_threshold)
+        for s in students_list:
+            m = metrics_by_student[s.id]
             div = s.division
             sem = div.semester if div else None
             sem_num = sem.semester_number if sem else 0
@@ -779,7 +782,8 @@ class DepartmentSummaryView(APIView):
                 'year_key': y_key,
                 'class_key': c_key,
                 'label': f"{y_key} {d.name} (Sem {sem_num})",
-                'short': f"{c_key}",
+                # Display label uses the real division name so "Division 1" and "Division A" never collide.
+                'short': f"{y_key}-{d.name.replace('Division', '').strip() or d.name}",
                 'student_count': d_count,
                 'avg_pct': d_avg,
                 'defaulters_count': d_below,

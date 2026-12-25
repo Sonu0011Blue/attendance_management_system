@@ -406,11 +406,15 @@ export default function MarkAttendance() {
     setIsSubmitting(true);
     setReconcileMessage(null);
     try {
-      await submitSession(session.id, { marks, mode, topic });
+      const outcome = await submitSession(session.id, { marks, mode, topic });
       setIsSubmitting(false);
       setConfirmSubmitOpen(false);
       setHasUnsavedMarks(false);
-      toast('Attendance submitted and finalized successfully.', 'info');
+      if (outcome === 'finalized') {
+        toast('Attendance submitted and finalized successfully.', 'info');
+      } else {
+        toast('Saved on this device but NOT yet finalized on the server. Check the offline queue on Today\'s Schedule.', 'warning');
+      }
       goBack();
     } catch (err: any) {
       setIsSubmitting(false);
@@ -558,9 +562,9 @@ export default function MarkAttendance() {
 
         {/* 2. Refined Session Header & Compact Topic Input */}
         <div className="rounded-xl bg-surface-container-lowest p-4 sm:p-5 shadow-xs border border-outline-variant">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
             <div className="flex flex-col gap-1 min-w-0">
-              <h1 className="text-xl sm:text-2xl text-slate-900 font-bold tracking-tight truncate">
+              <h1 className="text-xl sm:text-2xl text-slate-900 font-bold tracking-tight">
                 {subjectName(session.subject)}
               </h1>
               <div className="flex flex-wrap items-center gap-y-1 gap-x-2.5 text-xs text-slate-600 font-medium mt-0.5">
@@ -588,7 +592,7 @@ export default function MarkAttendance() {
             </div>
 
             {/* Optional Course Conduction Topic Input */}
-            <div className="flex items-center gap-2 w-full lg:max-w-md shrink-0">
+            <div className="flex items-center gap-2 w-full xl:max-w-md shrink-0">
               <label htmlFor="session-topic" className="text-xs font-semibold text-slate-600 shrink-0">
                 Topic / Notes:
               </label>
@@ -609,9 +613,9 @@ export default function MarkAttendance() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {/* Card 1: Total Enrolled */}
           <div className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Total Enrolled</span>
-              <Users className="h-4 w-4 text-slate-400" />
+              <Users className="h-4 w-4 shrink-0 text-slate-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">{totalEnrolled}</span>
@@ -659,14 +663,14 @@ export default function MarkAttendance() {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                 <span className={cn('w-2 h-2 rounded-full', counts.unmarked > 0 ? 'bg-amber-500 animate-pulse' : 'bg-emerald-600')} />
-                Marked / Complete
+                Marked
               </span>
-              <span className="text-xs font-bold text-slate-700 font-mono">({completionPct}% Complete)</span>
-            </div>
+              </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">{markedCount}</span>
-              <span className="text-xs text-slate-500 font-medium">/ {totalEnrolled} total</span>
+              <span className="text-xs text-slate-500 font-medium whitespace-nowrap">/ {totalEnrolled}</span>
             </div>
+            <span className="text-[11px] text-slate-500 font-medium mt-1">{completionPct}% complete</span>
             <div
               className="w-full bg-slate-100 rounded-full h-2 mt-2 overflow-hidden"
               role="progressbar"
@@ -976,7 +980,7 @@ export default function MarkAttendance() {
                       className="hidden sm:block col-span-2 font-mono text-xs text-slate-500 cursor-pointer"
                       onClick={() => handleRowTap(s.prn)}
                     >
-                      ••••{prn4(s.prn)}
+                      ••••{s.last4Prn ?? prn4(s.prn)}
                       {s.classKey && (
                         <span className="font-sans text-[11px] text-slate-400 ml-1.5">
                           ({formatClassLabel(s.classKey)})
@@ -1068,7 +1072,7 @@ export default function MarkAttendance() {
                   ? `All ${totalEnrolled} students are currently marked Present`
                   : `${counts.absent} student${counts.absent === 1 ? '' : 's'} marked Absent (${counts.present} Present)`}
               </span>
-              <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 font-medium">
+              <div className="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 font-medium whitespace-nowrap">
                 <span>•</span>
                 <span><strong className="text-slate-900 font-semibold">{totalEnrolled}</strong> enrolled</span>
                 <span>•</span>

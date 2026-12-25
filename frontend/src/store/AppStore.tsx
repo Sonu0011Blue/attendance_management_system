@@ -94,7 +94,7 @@ export interface AppValue {
   refreshSessions: () => Promise<void>;
   loadSessionRoster: (sessionId: string | number) => Promise<Student[]>;
   saveDraft: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<void>;
-  submitSession: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<'reviewed' | 'incomplete'>;
+  submitSession: (id: string, data: { marks: Record<string, Mark>; mode: MarkMode; topic?: string }) => Promise<'finalized' | 'queued'>;
   cancelSession: (id: string, reason: string) => void;
   syncPending: (forceRetryAll?: boolean) => Promise<number>;
   requestCorrection: (input: CorrectionInput) => Correction;
@@ -341,7 +341,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             name: r.full_name,
             classKey: targetClassKey,
             email: `${prnVal.toLowerCase()}@${institution.emailDomain}`,
-            batch: `${targetClassKey.split('-')[1] || 'A'}1`,
+            batch: r.batch || `${targetClassKey.split('-')[1] || 'A'}1`,
             rollNumber: r.roll_number,
             classroomDisplay: r.classroom_display,
             last4Prn: r.last_4_prn,
@@ -442,7 +442,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshStudents = useCallback(async () => {
     try {
-      const res = await studentsApi.getStudents();
+      const res = await studentsApi.getAllStudents();
       if (res.ok && res.data?.results && res.data.results.length > 0) {
         const liveStudents: Student[] = res.data.results.map((st) => ({
           id: st.id,
@@ -622,7 +622,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const submitSession: AppValue['submitSession'] = async (id, { marks, mode, topic }) => {
     const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     const s = sessions.find((x) => x.id === id)!;
-    const roster = students.filter((st) => st.classKey === s.classKey && st.status === 'Active' && (!s.batch || st.batch === s.batch));
+    // Prefer the server-authoritative roster for this session; fall back to the local list when offline.
+    const serverRoster = !offline && /^\d+$/.test(id)
+      ? await loadSessionRoster(id).catch(() => null)
+      : null;
+    const roster = serverRoster ?? students.filter((st) => st.classKey === s.classKey && st.status === 'Active' && (!s.batch || st.batch === s.batch));
+    if (roster.length === 0) {
+      throw new Error('The student roster for this lecture is not available on this device. Attendance was NOT submitted. Reconnect and try again.');
+    }
     const unmarked = roster.filter((st) => (marks[st.prn] ?? 'unmarked') === 'unmarked').length;
     if (unmarked > 0) {
       throw new Error(`Cannot finalize attendance: ${unmarked} student(s) remain unmarked. Mark each student Present or Absent before final submission.`);
@@ -688,12 +695,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     log('Attendance submitted', sessionLabel(s), recordLabel(s.record), `Reviewed (${roster.length} marked)`);
 
-    // 3. If online, attempt immediate background sync
-    if (!offline) {
-      syncSingleOperation(op).catch(() => {});
-    }
-
-    return record;
+    // 3. If online, sync now and report what the server actually decided. The draft is already
+    //    durable in IndexedDB, so a failure here leaves it queued rather than lost.
+    const synced = offline ? false : await syncSingleOperation(op).catch(() => false);
+    return synced ? 'finalized' : 'queued';
   };
 
   // POST /api/v1/timetable/sessions/{id}/cancel/

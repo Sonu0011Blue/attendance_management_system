@@ -4,27 +4,29 @@
 # container images during docker build.
 # ==============================================================================
 
+# A pattern without **/ matches the repository root only. backend/.env and backend/*.sqlite3 were being baked into images.
+
 # Secrets & Environment (STRICT)
-.env
-.env.*
-!.env.example
-email.txt
-*.secret
-secrets/
-*.pem
-*.key
-*.crt
+**/.env
+**/.env.*
+!**/.env.example
+**/email.txt
+**/*.secret
+**/secrets/
+**/*.pem
+**/*.key
+**/*.crt
 
 # Local Databases, Media & Backups
-*.sqlite3*
-*.db
-*.sqlite
+**/*.sqlite3*
+**/*.db
+**/*.sqlite
 backups/
 backend/backups/
 backend/media/
 backend/data/
-*.dump
-*.sha256
+**/*.dump
+**/*.sha256
 
 # Git & IDE
 .git/
@@ -33,19 +35,18 @@ backend/data/
 .vscode/
 
 # Python & Testing Caches
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+**/.pytest_cache/
 .coverage
 .coverage.*
 htmlcov/
-.venv/
-env/
-venv/
+**/.venv/
+**/env/
+**/venv/
 
 # Node / Frontend Build Artefacts
-node_modules/
-frontend/node_modules/
+**/node_modules/
 dist/
 build/

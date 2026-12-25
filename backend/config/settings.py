@@ -337,6 +337,13 @@ else:
     # Default: eager in development, deferred in production
     CELERY_TASK_ALWAYS_EAGER = DEBUG
 
+if CELERY_TASK_ALWAYS_EAGER and not DEBUG and not _RUNNING_PYTEST and NOTIFICATION_DISPATCH_MODE == 'celery':
+    # Eager tasks run inside whichever process queued them (often the scheduler, which has no mail settings),
+    # so notices are marked as sent without reaching the worker.
+    raise ValueError(
+        "Production Configuration Error (PROD-NOTIFY-02): CELERY_TASK_ALWAYS_EAGER must not be enabled when DEBUG=False."
+    )
+
 CELERY_TASK_EAGER_PROPAGATES = True  # Propagate exceptions in eager mode for correct test semantics
 
 # Serialization

@@ -145,6 +145,21 @@ class StudentViewSet(viewsets.ModelViewSet):
         inst = get_current_institution(self.request)
         serializer.save(institution=inst)
 
+    def get_serializer(self, *args, **kwargs):
+        if kwargs.get('many') and args:
+            # Calculate the whole page at once; per-student calculation takes ~1,600 queries for 200 rows.
+            from apps.attendance.services import calculate_bulk_student_attendance
+            students = list(args[0])
+            by_institution = {}
+            for student in students:
+                by_institution.setdefault(student.institution_id, []).append(student)
+            metrics = {}
+            for group in by_institution.values():
+                metrics.update(calculate_bulk_student_attendance(group))
+            kwargs['context'] = {**self.get_serializer_context(), 'attendance_metrics': metrics}
+            args = (students, *args[1:])
+        return super().get_serializer(*args, **kwargs)
+
     def get_serializer_class(self):
         user = getattr(self.request, 'user', None)
         if user and getattr(user, 'role', None) == 'FACULTY':
