@@ -558,7 +558,7 @@ def test_e2e_admin_workflows_and_modals(browser_instance, spa_server, live_serve
     import_btn = page.locator('button:has-text("Import Excel / CSV")').first
     if import_btn.count() > 0 and import_btn.is_visible():
         import_btn.click()
-        page.wait_for_selector('text=Bulk Student Import', timeout=5000)
+        page.wait_for_selector('text=Import students', timeout=5000)
         save_screenshot(page, "admin/students/import_modal.png")
         page.click('button:has-text("Cancel")')
 

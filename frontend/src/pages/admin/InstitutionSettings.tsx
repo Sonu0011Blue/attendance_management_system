@@ -277,7 +277,7 @@ export default function InstitutionSettingsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl pb-12">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Institution Branding & Academic Settings"
         subtitle={`Configure display identity, custom college crest, and active operational terms for ${settings?.name || 'the college'}. Changes persist across the entire system.`}

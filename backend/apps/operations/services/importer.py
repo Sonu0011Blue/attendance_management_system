@@ -4,12 +4,12 @@ from django.utils import timezone
 
 from apps.students.models import Student
 from apps.students.services import enroll_student_in_division
-from apps.academics.models import Division, Department, Subject, Semester
-from apps.faculty.models import FacultyAssignment
+from apps.academics.lookup import DivisionFinder
 from apps.accounts.models import User
 from apps.audit.models import AuditEntry
 from ..models import DataImportJob
-from .validation import validate_and_preview_data
+from .structure_import import import_rows
+from .validation import normalize_row_data, validate_and_preview_data
 
 def execute_import_job(
     job: DataImportJob,
@@ -23,10 +23,6 @@ def execute_import_job(
     """
     if job.status in ('COMPLETED', 'COMPLETED_WITH_WARNINGS'):
         raise ValueError(f"Job #{job.id} has already been executed and cannot be re-imported.")
-
-    if job.dataset_type not in ('STUDENTS', 'SUBJECTS'):
-        # These used to be marked COMPLETED without importing anything.
-        raise ValueError(f"Importing {job.dataset_type.lower()} from a file is not available yet. Nothing was imported.")
 
     policy = override_policy or job.import_policy
     rows_to_process = approved_rows if approved_rows is not None else job.extracted_data
@@ -57,10 +53,7 @@ def execute_import_job(
     try:
         with transaction.atomic():
             if job.dataset_type == 'STUDENTS':
-                divs_qs = Division.objects.all()
-                if job.institution:
-                    divs_qs = divs_qs.filter(semester__academic_year__institution=job.institution)
-                default_division = divs_qs.first()
+                divisions = DivisionFinder(job.institution)
 
                 for item in preview_res['preview_rows']:
                     if item['action'] == 'ERROR':
@@ -76,32 +69,27 @@ def execute_import_job(
                     name = norm.get('full_name', '').strip()
                     email = norm.get('email', '').strip().lower()
                     div_name = norm.get('division', '').strip().upper()
-                    batch = norm.get('batch', '').strip().upper() or 'A1'
-
-                    target_div = None
-                    if div_name:
-                        target_div = divs_qs.filter(name__iexact=div_name).first()
-                    if not target_div:
-                        target_div = default_division
+                    batch = norm.get('batch', '').strip().upper()
+                    # Validated above, so this cannot fail. An existing student without a division in the file stays put.
+                    target_div = divisions.find(
+                        div_name, norm.get('department', ''), norm.get('semester', ''), norm.get('academic_year', '')
+                    ) if div_name else None
 
                     lookup_kwargs = {'prn': prn}
                     if job.institution:
                         lookup_kwargs['institution'] = job.institution
 
-                    defaults = {
-                        'roll_number': roll,
-                        'full_name': name,
-                        'official_email': email,
-                        'division': target_div,
-                        'batch': batch,
-                        'status': 'ACTIVE',
-                    }
-                    if job.institution:
-                        defaults['institution'] = job.institution
+                    changes = {'roll_number': roll, 'full_name': name, 'official_email': email}
+                    if target_div:
+                        changes['division'] = target_div
+                    if batch:
+                        changes['batch'] = batch
 
+                    # Status is set only for new students: an import must not reactivate someone who has left.
                     student, created = Student.objects.update_or_create(
                         **lookup_kwargs,
-                        defaults=defaults
+                        defaults=changes,
+                        create_defaults={**changes, **lookup_kwargs, 'status': 'ACTIVE'},
                     )
 
                     if target_div:
@@ -112,42 +100,18 @@ def execute_import_job(
                     else:
                         success_updated += 1
 
-            elif job.dataset_type == 'SUBJECTS':
-                depts_qs = Department.objects.all()
-                if job.institution:
-                    depts_qs = depts_qs.filter(institution=job.institution)
-                default_dept = depts_qs.first()
+            else:
+                normalized = [normalize_row_data(raw, job.column_mapping) for raw in rows_to_process]
+                results = import_rows(job.dataset_type, normalized, policy, job.institution)
+                actions = [action for action, *_ in results]
+                success_imported = actions.count('NEW')
+                success_updated = actions.count('UPDATE')
+                skipped_count = actions.count('SKIPPED') + actions.count('DUPLICATE')
+                error_count = actions.count('ERROR')
 
-                for item in preview_res['preview_rows']:
-                    if item['action'] in ('ERROR', 'SKIPPED'):
-                        continue
-                    norm = item['normalized_data']
-                    code = norm.get('code', '').strip().upper()
-                    name = norm.get('name', '').strip()
-                    dept_code = norm.get('department', '').strip().upper()
-                    sub_type = 'LAB' if 'LAB' in norm.get('type', '').upper() else 'THEORY'
-
-                    dept = depts_qs.filter(code__iexact=dept_code).first() or default_dept
-                    lookup_kwargs = {'code': code}
-                    if job.institution:
-                        lookup_kwargs['institution'] = job.institution
-
-                    defaults = {
-                        'name': name,
-                        'department': dept,
-                        'subject_type': sub_type,
-                    }
-                    if job.institution:
-                        defaults['institution'] = job.institution
-
-                    _, created = Subject.objects.update_or_create(
-                        **lookup_kwargs,
-                        defaults=defaults
-                    )
-                    if created:
-                        success_imported += 1
-                    else:
-                        success_updated += 1
+            if rows_to_process and error_count == len(rows_to_process):
+                first = next((item for item in preview_res['preview_rows'] if item['errors']), {'row_index': 1, 'errors': []})
+                raise ValueError(f"No row could be imported. Row {first['row_index']}: {' '.join(first['errors'])}")
 
             # Update job statistics upon successful commit
             job.total_rows = len(rows_to_process)

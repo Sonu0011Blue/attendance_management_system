@@ -29,6 +29,8 @@ class TimetableSlotSerializer(serializers.ModelSerializer):
     class Meta:
         model = TimetableSlot
         fields = '__all__'
+        # The clash check below says which class is in the way; the generated check only lists column names.
+        validators = []
 
     def _get_dept(self, obj):
         if getattr(obj, 'assignment', None) and obj.assignment.department:
@@ -116,7 +118,8 @@ class TimetableSlotSerializer(serializers.ModelSerializer):
                     faculty_id=faculty.id if hasattr(faculty, 'id') else faculty,
                     division_id=division.id if hasattr(division, 'id') else division,
                     room_id=room.id if hasattr(room, 'id') else room,
-                    exclude_slot_id=instance.id if instance else None
+                    exclude_slot_id=instance.id if instance else None,
+                    batch=attrs.get('batch', getattr(instance, 'batch', '')) or '',
                 )
                 if conflicts:
                     raise serializers.ValidationError({
@@ -231,7 +234,8 @@ class LectureSessionSerializer(serializers.ModelSerializer):
                     faculty_id=faculty.id if hasattr(faculty, 'id') else faculty,
                     division_id=division.id if hasattr(division, 'id') else division,
                     room_id=room.id if hasattr(room, 'id') else room,
-                    exclude_session_id=instance.id if instance else None
+                    exclude_session_id=instance.id if instance else None,
+                    batch=attrs.get('batch', getattr(instance, 'batch', '')) or '',
                 )
                 if conflicts:
                     raise serializers.ValidationError({
@@ -300,6 +304,17 @@ class TimetableChangeRequestSerializer(serializers.ModelSerializer):
         e_time = attrs.get('proposed_end_time')
         if s_time and e_time and s_time >= e_time:
             raise serializers.ValidationError({"proposed_end_time": "Proposed end time must be strictly after start time."})
+        return attrs
+
+
+class GenerateSessionsSerializer(serializers.Serializer):
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+    dry_run = serializers.BooleanField(default=False)
+
+    def validate(self, attrs):
+        if attrs['start_date'] > attrs['end_date']:
+            raise serializers.ValidationError({'end_date': 'The end date must not be before the start date.'})
         return attrs
 
 

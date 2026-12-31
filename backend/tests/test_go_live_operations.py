@@ -197,3 +197,25 @@ def test_bad_recipient_does_not_block_other_mail(settings, breaker, monkeypatch)
         with pytest.raises(smtplib.SMTPRecipientsRefused):
             SMTPEmailProvider().send_email('x@example.test', 's', 'b')
     assert breaker.can_execute()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('days_ago, window, expected', [(8, 24, 'PENDING'), (0, 24, 'AUTO_APPLIED'), (8, 2000, 'AUTO_APPLIED')])
+def test_correction_window_follows_finalisation_and_college_setting(academic_setup, institution, faculty_user, days_ago, window, expected):
+    from datetime import time, timedelta
+    from django.utils import timezone
+    from apps.attendance.models import AttendanceRecord, AttendanceSessionState
+    from apps.corrections.services import submit_correction_request
+    from apps.faculty.models import FacultyAssignment
+    from apps.timetable.models import LectureSession
+    institution.faculty_correction_window_hours = window
+    institution.save()
+    when = timezone.now() - timedelta(days=days_ago)
+    common = {'division': academic_setup['division'], 'subject': academic_setup['subject_theory'], 'faculty': faculty_user}
+    FacultyAssignment.objects.create(institution=institution, academic_year=academic_setup['academic_year'], **common)
+    session = LectureSession.objects.create(
+        institution=institution, room=academic_setup['room_class'], session_date=when.date(),
+        start_time=time(9), end_time=time(10), status='CONDUCTED', **common)
+    AttendanceSessionState.objects.create(session=session, status='FINALIZED', finalized_by=faculty_user, finalized_at=when)
+    record = AttendanceRecord.objects.create(session=session, student=academic_setup['students'][0], status='PRESENT', marked_by=faculty_user)
+    assert submit_correction_request(record, 'ABSENT', 'Marked wrongly', faculty_user).status == expected

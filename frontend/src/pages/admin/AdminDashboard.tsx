@@ -50,7 +50,7 @@ export default function AdminDashboard() {
   const jobs = data?.jobs;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Administration & Data Operations Portal"
         subtitle="Executive administrative control centre for institutional academic ledgers, automated batch extraction, database hygiene, and system safeguards."

@@ -2,7 +2,7 @@ from typing import List, Dict, Any, Optional
 from datetime import date, time
 from django.utils import timezone
 from django.db import transaction, models
-from .models import LectureSession
+from .models import LectureSession, TimetableSlot
 
 def find_timetable_conflicts(
     session_date: date,
@@ -11,7 +11,8 @@ def find_timetable_conflicts(
     faculty_id: int,
     division_id: int,
     room_id: int,
-    exclude_session_id: Optional[int] = None
+    exclude_session_id: Optional[int] = None,
+    batch: str = ''
 ) -> List[Dict[str, Any]]:
     """
     Detects scheduling collisions across Faculty, Division, and Room dimensions.
@@ -39,7 +40,7 @@ def find_timetable_conflicts(
         })
 
     # 2. Division Conflict
-    div_overlap = qs.filter(division_id=division_id).select_related('subject', 'faculty', 'room').first()
+    div_overlap = _same_class(qs, division_id, batch).select_related('subject', 'faculty', 'room').first()
     if div_overlap:
         conflicts.append({
             'type': 'DIVISION_CONFLICT',
@@ -66,7 +67,8 @@ def find_slot_conflicts(
     faculty_id: int,
     division_id: int,
     room_id: int,
-    exclude_slot_id: Optional[int] = None
+    exclude_slot_id: Optional[int] = None,
+    batch: str = ''
 ) -> List[Dict[str, Any]]:
     """
     Detects recurring weekly timetable slot conflicts across Faculty, Division, and Room dimensions.
@@ -91,7 +93,7 @@ def find_slot_conflicts(
             'conflicting_slot_id': faculty_overlap.id
         })
 
-    div_overlap = qs.filter(division_id=division_id).select_related('subject', 'faculty', 'room').first()
+    div_overlap = _same_class(qs, division_id, batch).select_related('subject', 'faculty', 'room').first()
     if div_overlap:
         conflicts.append({
             'type': 'DIVISION_CONFLICT',
@@ -108,6 +110,94 @@ def find_slot_conflicts(
         })
 
     return conflicts
+
+
+def _same_class(qs, division_id, batch):
+    """Lectures the same students must attend. Two lab batches of a division may run side by side."""
+    qs = qs.filter(division_id=division_id)
+    return qs.filter(models.Q(batch='') | models.Q(batch__iexact=batch)) if batch else qs
+
+
+def ensure_teaching_assignment(slot):
+    """Whoever teaches a slot needs an assignment: it decides which classes and students a teacher may see."""
+    from apps.faculty.models import FacultyAssignment
+    assignment, _ = FacultyAssignment.objects.get_or_create(
+        faculty_id=slot.faculty_id, subject_id=slot.subject_id, division_id=slot.division_id,
+        academic_year_id=slot.academic_year_id, batch=slot.batch or '',
+        defaults={
+            'institution_id': slot.institution_id,
+            'department_id': slot.subject.department_id,
+            'assignment_type': slot.session_type,
+            # Primary teachers also act as class adviser, which is a separate decision.
+            'is_primary': False,
+        })
+    if not assignment.is_active:
+        assignment.is_active = True
+        assignment.save(update_fields=['is_active', 'updated_at'])
+    if slot.assignment_id != assignment.id:
+        slot.assignment = assignment
+        slot.save(update_fields=['assignment', 'updated_at'])
+
+
+SUPERSEDED = 'Superseded by a newly published timetable'
+
+
+def generate_lecture_sessions(academic_year, start_date, end_date, extra_holidays=(), dry_run=False, division=None) -> Dict[str, int]:
+    """
+    Creates the dated lectures teachers mark attendance on, from the weekly timetable.
+    Safe to repeat: existing lectures are left alone. Skips the college's holidays and anything outside the year.
+    """
+    from datetime import datetime, timedelta
+    from apps.academics.models import AcademicCalendarEvent
+
+    start_date, end_date = max(start_date, academic_year.start_date), min(end_date, academic_year.end_date)
+    blocked = set(extra_holidays)
+    for event in AcademicCalendarEvent.objects.filter(
+        models.Q(event_type='HOLIDAY') | models.Q(blocks_classes=True),
+        institution_id=academic_year.institution_id, start_date__lte=end_date, end_date__gte=start_date,
+    ):
+        day = max(event.start_date, start_date)
+        while day <= min(event.end_date, end_date):
+            blocked.add(day)
+            day += timedelta(days=1)
+
+    slots_by_day: Dict[int, list] = {}
+    slots = TimetableSlot.objects.filter(is_active=True, academic_year=academic_year)
+    for slot in slots.filter(division=division) if division else slots:
+        slots_by_day.setdefault(slot.day_of_week, []).append(slot)
+
+    in_range = LectureSession.objects.filter(
+        division__semester__academic_year=academic_year, session_date__range=(start_date, end_date))
+    existing = set(in_range.exclude(status='CANCELLED', cancellation_reason=SUPERSEDED).values_list('session_date', 'division_id', 'subject_id', 'start_time', 'batch'))
+    # A teacher or room that is already busy (an extra or moved lecture) cannot take another one at that time.
+    busy = in_range.exclude(status='CANCELLED').values_list('session_date', 'start_time', 'faculty_id', 'room_id')
+    taken = {(d, t, 'f', f) for d, t, f, _ in busy} | {(d, t, 'r', r) for d, t, _, r in busy}
+
+    counts = {'created': 0, 'existing': 0, 'clashes': 0, 'holidays': 0, 'slots': sum(map(len, slots_by_day.values()))}
+    new, day = [], start_date
+    while day <= end_date:
+        if day in blocked:
+            counts['holidays'] += 1
+        else:
+            for slot in slots_by_day.get(day.weekday(), []):
+                keys = {(day, slot.start_time, 'f', slot.faculty_id), (day, slot.start_time, 'r', slot.room_id)}
+                if (day, slot.division_id, slot.subject_id, slot.start_time, slot.batch) in existing:
+                    counts['existing'] += 1
+                elif keys & taken:
+                    counts['clashes'] += 1
+                else:
+                    taken |= keys
+                    counts['created'] += 1
+                    minutes = (datetime.combine(day, slot.end_time) - datetime.combine(day, slot.start_time)).seconds // 60
+                    new.append(LectureSession(
+                        institution_id=slot.institution_id, slot=slot, assignment_id=slot.assignment_id,
+                        division_id=slot.division_id, subject_id=slot.subject_id, faculty_id=slot.faculty_id,
+                        room_id=slot.room_id, session_date=day, start_time=slot.start_time, end_time=slot.end_time,
+                        duration_minutes=minutes, session_type=slot.session_type, batch=slot.batch, status='SCHEDULED'))
+        day += timedelta(days=1)
+    if not dry_run:
+        LectureSession.objects.bulk_create(new, batch_size=500)
+    return counts
 
 
 def cancel_lecture_session(session: LectureSession, user, reason: str) -> LectureSession:
@@ -173,6 +263,8 @@ def reschedule_lecture_session(
             end_time=new_end_time,
             duration_minutes=duration,
             session_type=original_session.session_type,
+            batch=original_session.batch,
+            assignment=original_session.assignment,
             status='SCHEDULED',
             rescheduled_from=original_session
         )
@@ -541,7 +633,8 @@ def check_timetable_change_conflicts(change_request) -> List[Dict[str, Any]]:
                 faculty_id=target_faculty_id,
                 division_id=change_request.division_id,
                 room_id=target_room_id,
-                exclude_session_id=change_request.session_id
+                exclude_session_id=change_request.session_id,
+                batch=getattr(change_request.slot or change_request.session, 'batch', '') or '',
             )
     else:
         # PERMANENT Change
@@ -563,7 +656,8 @@ def check_timetable_change_conflicts(change_request) -> List[Dict[str, Any]]:
                 faculty_id=target_faculty_id,
                 division_id=change_request.division_id,
                 room_id=target_room_id,
-                exclude_slot_id=change_request.slot_id
+                exclude_slot_id=change_request.slot_id,
+                batch=getattr(change_request.slot or change_request.session, 'batch', '') or '',
             )
 
     return conflicts
@@ -759,6 +853,7 @@ def implement_timetable_change_request(
                     if target_faculty_id:
                         slot.faculty_id = target_faculty_id
                     slot.save()
+                    ensure_teaching_assignment(slot)
 
                 # Handle future unconducted scheduled sessions from effective_date onwards
                 effective_date = change_request.effective_date or timezone.now().date()

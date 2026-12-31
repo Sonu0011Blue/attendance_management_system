@@ -106,7 +106,7 @@ export default function BackupRecovery() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Backup Safeguards & Disaster Recovery"
         subtitle="On-demand backups of the live database. Encrypted backups also run every night."

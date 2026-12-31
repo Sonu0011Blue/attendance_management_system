@@ -371,42 +371,47 @@ class TemplateDownloadView(views.APIView):
     """Downloads sample CSV/XLSX template with headers and realistic dummy data."""
     permission_classes = [IsAdminRole]
 
+    def perform_content_negotiation(self, request, force=False):
+        # ?format=csv names the file type here, not a DRF renderer
+        return (self.get_renderers()[0], self.get_renderers()[0].media_type)
+
     def get(self, request, dataset_type):
         dtype = dataset_type.upper()
         fmt = request.query_params.get('format', 'csv').lower()
 
+        # These files work together: import them in the order departments, divisions, subjects, faculty, students, timetable.
         templates = {
-            'STUDENTS': [
-                ['prn', 'roll_number', 'full_name', 'official_email', 'division', 'batch'],
-                ['2024BCS0901', '101', 'Synthetic Aarav Sharma', 'aarav.sharma@gcoek.ac.in', 'TY-A', 'A1'],
-                ['2024BCS0902', '102', 'Synthetic Priya Deshmukh', 'priya.deshmukh@gcoek.ac.in', 'TY-A', 'A2'],
-            ],
-            'FACULTY': [
-                ['faculty_id', 'full_name', 'email', 'department', 'designation'],
-                ['FAC-CS-091', 'Dr. Anand Kulkarni', 'anand.kulkarni@gcoek.ac.in', 'CSE', 'Associate Professor'],
-                ['FAC-CS-092', 'Prof. Sneha Patil', 'sneha.patil@gcoek.ac.in', 'CSE', 'Assistant Professor'],
-            ],
-            'SUBJECTS': [
-                ['code', 'name', 'department', 'semester', 'credits', 'type'],
-                ['CS605', 'Cloud Native Computing', 'CSE', '6', '4', 'THEORY'],
-                ['CS655', 'Cloud Native Computing Lab', 'CSE', '6', '2', 'LAB'],
-            ],
             'DEPARTMENTS': [
                 ['code', 'name'],
                 ['CSE', 'Computer Science & Engineering'],
-                ['ETC', 'Electronics & Telecommunication Engineering'],
                 ['MECH', 'Mechanical Engineering'],
             ],
             'DIVISIONS': [
                 ['name', 'department', 'semester', 'academic_year'],
-                ['TY-A', 'CSE', 'VI', '2024-25'],
-                ['TY-B', 'CSE', 'VI', '2024-25'],
+                ['TY-A', 'CSE', '5', ''],
+                ['TY-B', 'CSE', '5', ''],
+            ],
+            'SUBJECTS': [
+                ['code', 'name', 'department', 'semester', 'type'],
+                ['CS505', 'Cloud Computing', 'CSE', '5', 'THEORY'],
+                ['CS555', 'Cloud Computing Lab', 'CSE', '5', 'LAB'],
+            ],
+            'FACULTY': [
+                ['full_name', 'email', 'department', 'phone'],
+                ['Example Teacher One', 'teacher.one@example.test', 'CSE', ''],
+                ['Example Teacher Two', 'teacher.two@example.test', 'CSE', ''],
+            ],
+            'STUDENTS': [
+                ['prn', 'roll_number', 'full_name', 'official_email', 'division', 'batch', 'department', 'semester'],
+                ['EXAMPLE0001', '1', 'Example Student One', 'student.one@example.test', 'TY-A', 'A1', 'CSE', '5'],
+                ['EXAMPLE0002', '2', 'Example Student Two', 'student.two@example.test', 'TY-A', 'A2', 'CSE', '5'],
             ],
             'TIMETABLE': [
-                ['day', 'period', 'subject_code', 'division', 'room', 'batch', 'faculty_email'],
-                ['1', '1', 'CS605', 'TY-A', 'Room 204', '', 'demo.faculty@example.test'],
-                ['2', '2', 'CS655', 'TY-A', 'Lab 3', 'A1', 'demo.faculty@example.test'],
-            ]
+                ['day', 'start_time', 'end_time', 'subject_code', 'division', 'room', 'batch', 'faculty_email', 'department', 'semester'],
+                ['Monday', '09:15', '10:15', 'CS505', 'TY-A', 'Room 204', '', 'teacher.one@example.test', 'CSE', '5'],
+                ['Tuesday', '14:15', '16:15', 'CS555', 'TY-A', 'Lab 3', 'A1', 'teacher.one@example.test', 'CSE', '5'],
+                ['Tuesday', '14:15', '16:15', 'CS555', 'TY-A', 'Lab 4', 'A2', 'teacher.two@example.test', 'CSE', '5'],
+            ],
         }
 
         data = templates.get(dtype)

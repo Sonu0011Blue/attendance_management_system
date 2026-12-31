@@ -17,6 +17,7 @@ import {
   Select,
   Textarea,
 } from '../../components/ui';
+import { studentsApi } from '../../lib/api';
 import { useToast } from '../../components/Toast';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
@@ -383,152 +384,92 @@ function StatusDialog({ student, onClose }: { student: Student; onClose: () => v
   );
 }
 
-function parseCsv(text: string): { rows: Student[]; errors: string[] } {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const rows: Student[] = [];
-  const errors: string[] = [];
-  const start = /prn/i.test(lines[0] ?? '') ? 1 : 0;
-  lines.slice(start).forEach((line, i) => {
-    const [prn, name, cls, email] = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-    const classKey = FALLBACK_CLASS_KEYS.find((k) => k === cls?.toUpperCase()) as any;
-    if (!/^\d{4}BCS\d{4}$/i.test(prn ?? '')) {
-      errors.push(`Row ${i + start + 1}: invalid PRN format "${prn ?? ''}"`);
-      return;
-    }
-    if (!name) {
-      errors.push(`Row ${i + start + 1}: missing student name`);
-      return;
-    }
-    if (!classKey) {
-      errors.push(`Row ${i + start + 1}: unrecognized class "${cls ?? ''}"`);
-      return;
-    }
-    const p = prn.toUpperCase();
-    rows.push({
-      prn: p,
-      name,
-      classKey,
-      email: email || `${p.toLowerCase()}@${COLLEGE.emailDomain}`,
-      status: 'Active',
-      batch: `${String(classKey).split('-')[1] || 'A'}1`,
-    });
-  });
-  return { rows, errors };
+interface ImportCheck {
+  total_rows: number;
+  would_import: number;
+  would_update: number;
+  errors: number;
+  error_details: Array<{ row: number; error: string }>;
 }
 
 function ImportDialog({ onClose }: { onClose: () => void }) {
-  const { importStudents, students } = useApp();
+  const { refreshStudents } = useApp();
   const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
-  const [parsed, setParsed] = useState<{ rows: Student[]; errors: string[] } | null>(null);
-  const [excel, setExcel] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const existing = new Set(students.map((s) => s.prn));
+  const [check, setCheck] = useState<ImportCheck | null>(null);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const send = async (f: File, dryRun: boolean) => {
+    setBusy(true);
+    setProblem('');
+    const res = await studentsApi.importFile(f, { dryRun });
+    setBusy(false);
+    if (!res.ok || !res.data) {
+      setProblem(res.error?.message || 'The file could not be read. Nothing was imported.');
+      return null;
+    }
+    return (res.data as unknown as { data: ImportCheck & { imported: number; updated: number } }).data;
+  };
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
     setFile(f);
-    const isExcel = /\.xlsx?$/i.test(f.name);
-    setExcel(isExcel);
-    setParsed(isExcel ? null : parseCsv(await f.text()));
+    setCheck(null);
+    setCheck(await send(f, true));
   };
 
-  const dupes = parsed ? parsed.rows.filter((r) => existing.has(r.prn)).length : 0;
+  const ready = check ? check.would_import + check.would_update : 0;
 
   const confirm = async () => {
     if (!file) return;
-    setLoading(true);
-    try {
-      const res = await importStudents(parsed ? parsed.rows : [], file.name, file);
-      toast(`${res.added} students imported · ${res.skipped + (parsed?.errors.length || 0)} skipped.`);
-      onClose();
-    } catch {
-      toast('Student import failed. Please verify the file structure.', 'warning');
-    } finally {
-      setLoading(false);
-    }
+    const done = await send(file, false);
+    if (!done) return;
+    toast(`${done.imported} students added, ${done.updated} updated${done.errors ? `, ${done.errors} rows skipped` : ''}.`);
+    refreshStudents?.().catch(() => {});
+    onClose();
   };
 
   return (
     <Dialog
       open
       onClose={onClose}
-      title="Bulk Student Import (CSV / Excel)"
+      title="Import students"
       wide
       footer={
         <div className="flex gap-2.5">
-          <Button variant="ghost" onClick={onClose} disabled={loading}>Cancel</Button>
-          <Button
-            variant="primary"
-            disabled={loading || (!excel && (!parsed || parsed.rows.length - dupes === 0))}
-            onClick={confirm}
-            className="font-bold shadow-sm"
-          >
-            {loading ? 'Importing Roster…' : `Import ${parsed ? parsed.rows.length - dupes : (file ? file.name : '')} Students`}
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" disabled={busy || ready === 0} onClick={confirm}>
+            {busy ? 'Working…' : ready ? `Import ${ready} students` : 'Import'}
           </Button>
         </div>
       }
     >
       <div className="space-y-4">
-        <label className="flex cursor-pointer flex-col items-center gap-2.5 rounded-2xl border-2 border-dashed border-outline-variant p-8 text-center hover:bg-surface-container-low transition-colors">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary-container text-on-secondary-container">
-            <span className="material-symbols-outlined text-[24px]">cloud_upload</span>
-          </div>
-          <span className="text-base font-bold text-on-surface">
-            {file ? file.name : 'Select or drop Excel (.xlsx) or CSV file'}
+        <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-outline-variant p-8 text-center transition-colors hover:bg-surface-container-low">
+          <span className="text-base font-bold text-on-surface">{file ? file.name : 'Choose an Excel (.xlsx) or CSV file'}</span>
+          <span className="max-w-md text-sm text-on-surface-variant">
+            Columns: prn, roll_number, full_name, official_email, division. Add department and semester if class names repeat.
           </span>
-          <span className="text-xs text-on-surface-variant max-w-sm">
-            Mandatory columns: <strong className="text-on-surface">PRN</strong> (e.g. 2024BCS0001), <strong className="text-on-surface">Name</strong>, <strong className="text-on-surface">Class</strong> (e.g. TY-A), Email (optional)
-          </span>
-          <input type="file" accept=".csv,.xlsx,.xls" className="sr-only" onChange={onFile} />
+          <input type="file" accept=".csv,.xlsx" className="sr-only" onChange={onFile} />
         </label>
+        <a href="/api/v1/operations/templates/STUDENTS/?format=csv" download className="text-sm font-semibold text-secondary underline">
+          Download an example file
+        </a>
 
-        {excel && (
-          <Banner tone="info">
-            <strong>Excel Spreadsheet Selected:</strong> Backend server validation will verify PRN uniqueness, division mapping, and upsert records directly into PostgreSQL.
-          </Banner>
-        )}
-
-        {parsed && (
-          <div className="space-y-3">
+        {problem && <Banner tone="red">{problem}</Banner>}
+        {check && (
+          <div className="space-y-3" role="status">
             <div className="flex flex-wrap gap-2 text-xs font-semibold">
-              <Pill tone="green">{parsed.rows.length - dupes} valid new records</Pill>
-              {dupes > 0 && <Pill tone="gray">{dupes} already exist (upserted)</Pill>}
-              {parsed.errors.length > 0 && <Pill tone="red">{parsed.errors.length} syntax issues</Pill>}
+              <Pill tone="green">{check.would_import} new</Pill>
+              <Pill tone="gray">{check.would_update} already exist, will be updated</Pill>
+              {check.errors > 0 && <Pill tone="red">{check.errors} rows with problems, will be skipped</Pill>}
             </div>
-
-            {parsed.errors.length > 0 && (
-              <ul className="max-h-28 overflow-y-auto rounded-xl bg-error-container p-3 text-xs text-on-error-container border border-error space-y-1">
-                {parsed.errors.map((e, idx) => (
-                  <li key={idx}>• {e}</li>
-                ))}
+            {check.error_details.length > 0 && (
+              <ul className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-error bg-error-container p-3 text-sm text-on-error-container">
+                {check.error_details.map((e) => <li key={`${e.row}-${e.error}`}>Row {e.row}: {e.error}</li>)}
               </ul>
-            )}
-
-            {parsed.rows.length > 0 && (
-              <div className="max-h-60 overflow-auto rounded-xl border border-outline-variant">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-surface-container-low text-on-surface-variant font-bold border-b border-outline-variant">
-                    <tr>
-                      <th className="px-3 py-2">PRN</th>
-                      <th className="px-3 py-2">Name</th>
-                      <th className="px-3 py-2">Class</th>
-                      <th className="px-3 py-2">Email</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant">
-                    {parsed.rows.slice(0, 50).map((r) => (
-                      <tr key={r.prn} className={existing.has(r.prn) ? 'text-outline bg-surface-container-low/50' : 'hover:bg-surface-container-low'}>
-                        <td className="px-3 py-2 font-mono tabular-nums">{r.prn}</td>
-                        <td className="px-3 py-2 font-semibold text-on-surface">{r.name}</td>
-                        <td className="px-3 py-2">{formatClassLabel(r.classKey)}</td>
-                        <td className="px-3 py-2 font-mono text-on-surface-variant">{r.email}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             )}
           </div>
         )}

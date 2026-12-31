@@ -94,6 +94,7 @@ class TimetableSlot(TimeStampedModel):
             division_id=self.division_id,
             room_id=self.room_id,
             exclude_slot_id=self.pk,
+            batch=self.batch,
         )
         if conflicts:
             messages = [c['message'] for c in conflicts]
@@ -244,6 +245,7 @@ class LectureSession(TimeStampedModel):
             division_id=self.division_id,
             room_id=self.room_id,
             exclude_session_id=self.pk,
+            batch=self.batch,
         )
         if conflicts:
             messages = [c['message'] for c in conflicts]

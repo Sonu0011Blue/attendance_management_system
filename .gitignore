@@ -115,3 +115,9 @@ docs/09-frontend/design-research/reference-docs/
 # TLS certificates and private keys
 deploy/certs/*
 !deploy/certs/.gitkeep
+
+# Database backups
+backend/backups/
+*.dump
+*.dump.enc
+*.tar.gz.enc

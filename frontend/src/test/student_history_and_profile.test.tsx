@@ -557,8 +557,8 @@ describe('Student Profile Component', () => {
     await waitFor(() => {
       expect(escalationsApi.createCase).toHaveBeenCalledWith(
         expect.objectContaining({
-          student: 1,
-          category: 'ATTENDANCE_SHORTAGE',
+          student_id: 1,
+          concern_category: 'ATTENDANCE_DEFICIT',
           severity: 'HIGH',
           description: 'Student has missed 3 consecutive DBMS sessions without medical note.',
         })

@@ -66,6 +66,7 @@ export interface Slot {
   assignmentId?: number;
   divisionId?: number;
   subjectId?: number;
+  facultyName?: string;
   roomId?: number;
   /** HH:MM as scheduled on the server. Prefer these to the period table, which only covers the standard periods. */
   startTime?: string;
@@ -110,6 +111,7 @@ export interface LectureSession {
   assignmentId?: number;
   divisionId?: number;
   subjectId?: number;
+  facultyName?: string;
   roomId?: number;
   /** HH:MM as scheduled on the server. Prefer these to the period table, which only covers the standard periods. */
   startTime?: string;

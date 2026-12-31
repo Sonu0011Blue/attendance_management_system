@@ -203,7 +203,7 @@ export default function ExtractionWorkbench() {
     });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title={`Extraction Workbench — Job #${job.id}`}
         subtitle={`Interactive review pipeline for ${job.source_filename}. Correct missing attributes, resolve validation warnings, and preview database diffs before committing to the institutional database.`}

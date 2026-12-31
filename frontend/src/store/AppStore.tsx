@@ -29,6 +29,14 @@ import { executeSyncOperation } from './slices/syncSlice';
 // Gating of mock data: In production and standard development, the app connects to the live backend.
 // Seed fixtures are only permitted in automated unit test environments (vitest) or when explicitly enabled via configuration.
 const IS_TEST = typeof process !== 'undefined' && (process.env?.NODE_ENV === 'test' || import.meta.env?.MODE === 'test');
+/** Grid row for a start time. Lectures outside the standard periods go to the closest one instead of all to the first. */
+export function nearestPeriod(startTime: string): number {
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const at = minutes(startTime);
+  return DEFAULT_PERIODS.reduce((best, p, i) =>
+    Math.abs(minutes(p.start) - at) < Math.abs(minutes(DEFAULT_PERIODS[best].start) - at) ? i : best, 0);
+}
+
 export const ALLOW_DEMO_SEED = Boolean(
   IS_TEST ||
   import.meta.env.VITE_ENABLE_DEMO_FIXTURES === 'true' ||
@@ -100,16 +108,14 @@ export interface AppValue {
   requestCorrection: (input: CorrectionInput) => Correction;
   decideCorrection: (id: string, approve: boolean, note: string) => void;
   setStudentStatus: (prn: string, status: StudentStatus, reason: string) => Promise<void>;
-  importStudents: (rows: Student[], fileName: string, fileObj?: File) => Promise<{ added: number; skipped: number }>;
-  addSlot: (slot: Omit<Slot, 'id'>, overrideReason?: string) => Promise<string>;
   refreshStudents?: () => Promise<void>;
-  refreshSlots?: () => Promise<void>;
+  refreshSlots: () => Promise<void>;
   hasUnsavedMarks: boolean;
   setHasUnsavedMarks: (v: boolean) => void;
   log: (action: string, entity: string, old: string, next: string) => void;
   institution?: typeof DEFAULT_INSTITUTION & { threshold?: number };
   threshold?: number;
-  periods?: PeriodDef[];
+  periods: PeriodDef[];
   classesMap?: Record<string, ClassMeta>;
   subjectsMap?: Record<string, { code: string; name: string; type?: string }>;
   roomsList?: Array<{ id: number; name: string; room_type?: string; capacity?: number }>;
@@ -256,14 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const res = await timetableApi.getSessions();
       if (res.ok && res.data?.results) {
         const liveSessions: LectureSession[] = res.data.results.map((item) => {
-          const startHour = parseInt(item.start_time.split(':')[0], 10);
-          let period = 0;
-          if (startHour === 9) period = 0;
-          else if (startHour === 10) period = 1;
-          else if (startHour === 11) period = 2;
-          else if (startHour === 12) period = 3;
-          else if (startHour === 14) period = 4;
-          else if (startHour === 15) period = 5;
+          const period = nearestPeriod(item.start_time);
 
           const rawState = (item.session_state || 'DRAFT').toUpperCase();
           const recordState = (
@@ -301,6 +300,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             assignmentId: item.assignment,
             divisionId: item.division,
             subjectId: item.subject,
+            facultyName: item.faculty_name,
             roomId: item.room,
             startTime: item.start_time?.slice(0, 5),
             endTime: item.end_time?.slice(0, 5),
@@ -470,16 +470,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshSlots = useCallback(async () => {
     try {
       const res = await timetableApi.getSlots();
-      if (res.ok && res.data?.results && res.data.results.length > 0) {
+      if (res.ok && res.data?.results && (res.data.results.length > 0 || !ALLOW_DEMO_SEED)) {
         const liveSlots: Slot[] = res.data.results.map((item: any) => {
-          const startHour = parseInt((item.start_time || '09:00').split(':')[0], 10);
-          let period = 0;
-          if (startHour === 9) period = 0;
-          else if (startHour === 10) period = 1;
-          else if (startHour === 11) period = 2;
-          else if (startHour === 12) period = 3;
-          else if (startHour === 14) period = 4;
-          else if (startHour === 15) period = 5;
+          const period = nearestPeriod(item.start_time || '09:15');
 
           return {
             id: String(item.id),
@@ -504,6 +497,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             assignmentId: item.assignment,
             divisionId: item.division,
             subjectId: item.subject,
+            facultyName: item.faculty_name,
             roomId: item.room,
             startTime: item.start_time?.slice(0, 5),
             endTime: item.end_time?.slice(0, 5),
@@ -795,79 +789,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     log('Status changed', `${prn} · ${st?.name || prn}`, oldStatus, `${status} — ${reason}`);
   };
 
-  // POST /api/v1/students/import/
-  const importStudents: AppValue['importStudents'] = async (rows, fileName, fileObj) => {
-    if (fileObj) {
-      try {
-        const res = await studentsApi.importFile(fileObj);
-        if (res.ok && res.data && (res.data as any).data) {
-          const importedCount = (res.data as any).data.imported || 0;
-          const skippedCount = ((res.data as any).data.total_rows || 0) - importedCount;
-          log('Students imported', fileName, '—', `${importedCount} rows · ${skippedCount} skipped`);
-          await refreshStudents();
-          return { added: importedCount, skipped: skippedCount };
-        }
-      } catch (err) {
-        console.warn('Failed to upload student file to server:', err);
-      }
-    }
-
-    const existing = new Set(students.map((s) => s.prn));
-    const fresh = rows.filter((r) => !existing.has(r.prn));
-    setStudents((prev) => [...prev, ...fresh].sort((a, b) => a.prn.localeCompare(b.prn)));
-    const res = { added: fresh.length, skipped: rows.length - fresh.length };
-    log('Students imported', fileName, '—', `${res.added} rows · ${res.skipped} skipped`);
-    return res;
-  };
-
-  // POST /api/v1/timetable/slots/
-  const addSlot: AppValue['addSlot'] = async (slot, overrideReason) => {
-    const localId = `slot-${Date.now()}`;
-    setSlots((prev) => [...prev, { ...slot, id: localId }]);
-    const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][slot.day];
-    log(overrideReason ? 'Slot saved with override' : 'Slot saved',
-      `${slot.subject} · ${classesMap[slot.classKey]?.label || slot.classKey} · ${day} ${(periods[slot.period] || DEFAULT_PERIODS[slot.period] || { start: '09:15' }).start}`,
-      '—', overrideReason ? `Clash overridden — ${overrideReason}` : `${slot.room} · ${slot.facultyId || 'Faculty'}`);
-
-    try {
-      const periodInfo = periods[slot.period] || DEFAULT_PERIODS[slot.period] || { start: '09:15', end: '10:15' };
-      const startTime = `${periodInfo.start}:00`;
-      const endTime = slot.type === 'lab' ? `${(periods[slot.period + 1] || DEFAULT_PERIODS[slot.period + 1])?.end || '17:00'}:00` : `${periodInfo.end}:00`;
-
-      const res = await timetableApi.createSlot({
-        academic_year: 1,
-        division: 1,
-        subject: 1,
-        faculty: 1,
-        room: 1,
-        day_of_week: slot.day,
-        start_time: startTime,
-        end_time: endTime,
-        session_type: slot.type === 'lab' ? 'LAB' : 'THEORY',
-        override_reason: overrideReason || '',
-      });
-
-      if (res.ok && res.data && (res.data as any).id) {
-        const serverId = String((res.data as any).id);
-        setSlots((prev) => prev.map((s) => (s.id === localId ? { ...s, id: serverId } : s)));
-        return serverId;
-      } else if (!res.ok && res.error) {
-        throw new Error(res.error.message || 'Timetable slot rejected by server.');
-      }
-    } catch (err) {
-      console.warn('Backend slot creation error:', err);
-      if (err instanceof Error && !err.message.includes('Network') && !err.message.includes('Failed to fetch')) {
-        throw err;
-      }
-    }
-    return localId;
-  };
-
   const value: AppValue = {
     role, signIn, signOut, students, stats, slots, sessions, externalSessions: EXTERNAL_SESSIONS, corrections, audit,
     isLoading, loadError, refreshSessions, loadSessionRoster, refreshStudents, refreshSlots,
     saveDraft, submitSession, cancelSession, syncPending, requestCorrection, decideCorrection,
-    setStudentStatus, importStudents, addSlot, log,
+    setStudentStatus, log,
     hasUnsavedMarks, setHasUnsavedMarks,
     institution, threshold, periods, classesMap, subjectsMap, roomsList,
   };

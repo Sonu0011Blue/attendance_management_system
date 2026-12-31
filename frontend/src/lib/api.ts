@@ -1264,9 +1264,19 @@ export const timetableApi = {
     start_time: string;
     end_time: string;
     session_type: 'THEORY' | 'LAB';
+    batch?: string;
+    override_conflicts?: boolean;
     override_reason?: string;
   }) {
-    return apiRequest('/timetable/slots/', {
+    return apiRequest<{ id: number }>('/timetable/slots/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** Creates the dated lectures for a period from the weekly timetable. Safe to repeat. */
+  async generateSessions(payload: { start_date: string; end_date: string }) {
+    return apiRequest<{ created: number; existing: number; clashes: number; holidays: number }>('/timetable/slots/generate-sessions/', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -2013,12 +2023,14 @@ export const studentsApi = {
     return `${API_BASE}/students/${studentId}/export/?format=${format}`;
   },
 
-  async importFile(file: File, divisionId?: number) {
+  /** With dryRun the server checks the file and reports what would happen, without saving. */
+  async importFile(file: File, { divisionId, dryRun = false }: { divisionId?: number; dryRun?: boolean } = {}) {
     const formData = new FormData();
     formData.append('file', file);
     if (divisionId) {
       formData.append('division_id', String(divisionId));
     }
+    if (dryRun) formData.append('dry_run', 'true');
 
     const headers: Record<string, string> = {};
     if (typeof document !== 'undefined' && document.cookie) {
@@ -3000,7 +3012,7 @@ export const academicsApi = {
   async getAcademicYears(params: Record<string, string> = {}) {
     return fetchAllPages<{
       count: number;
-      results: Array<{ id: number; label: string; is_current: boolean }>;
+      results: Array<{ id: number; name: string; is_current: boolean; end_date: string }>;
     }>('/academics/academic-years/', params);
   },
 
@@ -3164,8 +3176,7 @@ export const roomsApi = {
 // ============================================================================
 export const facultyApi = {
   async getFaculty(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams({ role: 'FACULTY', ...params }).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
       results: Array<{
         id: number;
@@ -3173,7 +3184,7 @@ export const facultyApi = {
         email: string;
         department: number | null;
       }>;
-    }>(`/auth/users/?${qs}`);
+    }>('/auth/users/', { role: 'FACULTY', ...params });
   },
 };
 
