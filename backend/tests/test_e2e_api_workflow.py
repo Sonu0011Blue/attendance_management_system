@@ -145,6 +145,7 @@ def test_full_attendance_lifecycle_e2e(academic_setup, faculty_user, hod_user):
     # Simulate historical record (> 24h) to trigger mandatory HOD approval
     rec.created_at = timezone.now() - timedelta(days=5)
     rec.save(update_fields=['created_at'])
+    rec.session.lifecycle_state.__class__.objects.filter(session=rec.session).update(finalized_at=timezone.now() - timedelta(days=5))
 
     corr_payload = {
         'attendance_record_id': rec.id,

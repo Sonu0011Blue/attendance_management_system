@@ -154,6 +154,9 @@ def test_production_debug_defaults_false_and_fails_closed():
     from pathlib import Path
     backend_dir = Path(__file__).resolve().parents[1]
     env = {k: v for k, v in os.environ.items() if k not in ("DEBUG", "SECRET_KEY", "PYTEST_CURRENT_TEST")}
+    # Pin DEBUG=False explicitly: an existing env var wins over backend/.env, so a developer's local
+    # DEBUG=True file (copied from .env.example) cannot make this fail-closed check silently pass.
+    env["DEBUG"] = "False"
     proc = subprocess.run(
         [sys.executable, "-c", "import config.settings"],
         cwd=str(backend_dir),

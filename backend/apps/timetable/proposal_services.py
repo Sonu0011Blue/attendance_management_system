@@ -2,9 +2,10 @@ from typing import List, Dict, Any, Optional
 from datetime import date, time, datetime, timedelta
 from django.utils import timezone
 from django.db import transaction
+from django.db.models import Max
 from django.core.exceptions import ValidationError
 from django.contrib.auth import get_user_model
-from apps.academics.models import Subject, Division, Semester, Department, AcademicYear
+from apps.academics.models import AcademicCalendarEvent, Subject, Division, Semester, Department, AcademicYear
 from apps.faculty.models import FacultyAssignment
 from apps.students.models import Student
 from apps.rooms.models import Room
@@ -18,6 +19,8 @@ from .models import (
     FacultySchedulingPreference,
     TimetableVersion,
 )
+
+from .services import SUPERSEDED, ensure_teaching_assignment, generate_lecture_sessions
 
 User = get_user_model()
 
@@ -667,7 +670,7 @@ def publish_timetable_proposal(
                 start_time=time.fromisoformat(s['start_time'][:5]),
                 end_time=time.fromisoformat(s['end_time'][:5]),
                 session_type=s.get('session_type', 'THEORY').upper(),
-                batch=s.get('batch', ''),
+                batch=s.get('batch') or '',
                 is_active=True
             )
             new_slots.append(slot_inst)
@@ -692,12 +695,23 @@ def publish_timetable_proposal(
             published_by=user,
         )
         # Reconcile future SCHEDULED sessions without any attendance records
-        LectureSession.objects.filter(
+        replaced = LectureSession.objects.filter(
             division=division,
             session_date__gte=eff_from,
             status='SCHEDULED',
             attendance_records__isnull=True,
-        ).update(status='CANCELLED')
+        )
+        last_date = replaced.aggregate(last=Max('session_date'))['last'] or AcademicCalendarEvent.objects.filter(
+            institution_id=proposal.institution_id, event_type='TERM_END', start_date__gte=eff_from,
+        ).order_by('start_date').values_list('start_date', flat=True).first()
+        replaced.update(
+            status='CANCELLED', cancellation_reason=SUPERSEDED, cancelled_by=user, cancelled_at=timezone.now())
+        for slot_inst in new_slots:
+            ensure_teaching_assignment(slot_inst)
+        # Give teachers lectures for the new timetable, as far ahead as the old one went (or to the end of term).
+        # With neither known, the administrator generates them from Timetable Setup.
+        if last_date and division:
+            generate_lecture_sessions(ay, eff_from, last_date, division=division)
 
         # Update proposal state
         stamp = timezone.now()

@@ -35,7 +35,7 @@ describe('AMS Present by Default Attendance Workflow', () => {
     // Verify metrics: 30 Present, 0 Absent, 0 Unmarked, 100% Complete
     await waitFor(() => {
       expect(screen.getByText(/All 30 students are currently marked Present/i)).toBeDefined();
-      expect(screen.getByText(/100\.0% Complete/i)).toBeDefined();
+      expect(screen.getByText(/100\.0% complete/i)).toBeDefined();
     });
 
     // Every student row should have a "Mark Absent" button

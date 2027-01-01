@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -9,9 +9,8 @@ import {
   PlayCircle,
   Users,
 } from 'lucide-react';
-import type { LectureSession } from '../../types';
+import type { LectureSession, Student } from '../../types';
 import { DEFAULT_PERIODS as PERIODS, TODAY, PROTOTYPE_DATE, formatClassLabel } from '../../lib/constants';
-import { rosterFor } from '../../data/sessions';
 import { markCounts, subjectName, useApp } from '../../store/AppStore';
 import { Page } from '../../components/Shell';
 import {
@@ -33,8 +32,11 @@ import { useInstitution } from '../../context/InstitutionContext';
 export default function Today() {
   useDocumentTitle("Today's Lectures");
   const { statutoryAttendanceThreshold } = useInstitution();
-  const { sessions, syncPending, refreshSessions } = useApp();
+  const { sessions, syncPending, refreshSessions, loadSessionRoster } = useApp();
   const toast = useToast();
+  // Per-session rosters come from the server (the global student list is not loaded for faculty).
+  const [rosters, setRosters] = useState<Record<string, Student[]>>({});
+  const requestedRosters = useRef<Set<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
   const currentUser = getCurrentUser();
   const facultyName = currentUser?.full_name || 'Faculty Member';
@@ -51,6 +53,16 @@ export default function Today() {
   const today = sessions
     .filter((s) => s.date === effectiveDate && (s.facultyId === facultyId || s.facultyId === 'f-patil' || !currentUser))
     .sort((a, b) => a.period - b.period);
+
+  useEffect(() => {
+    today.forEach((s) => {
+      if (s.status === 'cancelled' || requestedRosters.current.has(s.id)) return;
+      requestedRosters.current.add(s.id);
+      loadSessionRoster(s.id)
+        .then((list) => setRosters((prev) => ({ ...prev, [s.id]: list })))
+        .catch(() => requestedRosters.current.delete(s.id));
+    });
+  }, [today, loadSessionRoster]);
 
   const cancelled = today.filter((s) => s.status === 'cancelled').length;
   const conducted = today.filter((s) => s.status === 'conducted' && s.record === 'finalized').length;
@@ -227,7 +239,7 @@ export default function Today() {
               )}
             </div>
 
-            <SpotlightLectureCard session={activeSession} />
+            <SpotlightLectureCard session={activeSession} roster={rosters[activeSession.id] ?? []} />
           </div>
         )}
 
@@ -241,7 +253,7 @@ export default function Today() {
 
           <div className="flex flex-col gap-3">
             {today.map((s) => (
-              <LectureRowCard key={s.id} session={s} />
+              <LectureRowCard key={s.id} session={s} roster={rosters[s.id] ?? []} />
             ))}
             {today.length === 0 && (
               <div className="bg-white p-8 rounded-xl text-center text-slate-500 border border-slate-200 shadow-xs">
@@ -259,10 +271,8 @@ export default function Today() {
 // Spotlight Card for the Current/Next Lecture
 // ---------------------------------------------------------------------------
 
-function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
+function SpotlightLectureCard({ session: s, roster }: { session: LectureSession; roster: Student[] }) {
   const location = useLocation();
-  const { students } = useApp();
-  const roster = rosterFor(students, s.classKey, s.batch);
   const counts = markCounts(s, roster);
   const isFinal = s.record === 'finalized';
   const period = PERIODS[s.period];
@@ -273,7 +283,7 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="rounded-md bg-slate-900 text-white px-2.5 py-1 text-xs font-bold uppercase tracking-wider">
-              Slot {s.period + 1} • {period.start} – {period.end}
+              Slot {s.period + 1} • {s.startTime || period.start} – {s.endTime || period.end}
             </span>
             <span className="rounded-md bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 text-xs font-semibold">
               {formatClassLabel(s.classKey)}
@@ -353,15 +363,14 @@ function SpotlightLectureCard({ session: s }: { session: LectureSession }) {
 // Schedule Row Card
 // ---------------------------------------------------------------------------
 
-function LectureRowCard({ session: s }: { session: LectureSession }) {
+function LectureRowCard({ session: s, roster }: { session: LectureSession; roster: Student[] }) {
   const location = useLocation();
-  const { students, cancelSession } = useApp();
+  const { cancelSession } = useApp();
   const toast = useToast();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  const roster = rosterFor(students, s.classKey, s.batch);
   const counts = markCounts(s, roster);
   const period = PERIODS[s.period];
   const isFinal = s.record === 'finalized';
@@ -374,8 +383,8 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
       setCancelOpen(false);
       setCancelReason('');
       toast('Lecture cancelled. Logged with reason.', 'warning');
-    } catch {
-      toast('Failed to cancel lecture.', 'warning');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to cancel lecture.', 'warning');
     } finally {
       setCancelling(false);
     }
@@ -394,7 +403,7 @@ function LectureRowCard({ session: s }: { session: LectureSession }) {
               Slot {s.period + 1}
             </span>
             <span className="text-sm font-bold text-slate-900">
-              {period.start} – {period.end}
+              {s.startTime || period.start} – {s.endTime || period.end}
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-slate-500 mt-0.5 font-medium">
               <MapPin className="h-3.5 w-3.5 text-slate-400" /> {s.room} {s.batch && `(${s.batch})`}

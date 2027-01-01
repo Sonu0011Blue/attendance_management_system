@@ -1,0 +1,34 @@
+# Production HTTPS on top of the base stack. Create the settings file first:
+#   python scripts/deployment/generate_env.py --domain ams.example.ac.in --email you@example.ac.in
+#   docker compose --env-file .env.production -f docker-compose.staging.yml -f docker-compose.https.yml up -d --build
+# Certificates: put fullchain.pem and privkey.pem in deploy/certs, or see docs/deployment/GO_LIVE.md for Let's Encrypt.
+services:
+  nginx:
+    environment:
+      AMS_DOMAIN: ${AMS_DOMAIN:?AMS_DOMAIN is required}
+      NGINX_ENVSUBST_FILTER: AMS_
+    volumes: !override
+      - ./deploy/nginx/https.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/nginx/app.conf:/etc/nginx/ams/app.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+      - acme_webroot:/var/www/acme:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - staging_static_data:/var/www/static:ro
+      - staging_media_data:/var/www/media:ro
+
+  # Run on demand: docker compose ... run --rm certbot
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["certbot"]
+    volumes:
+      - acme_webroot:/var/www/acme
+      - letsencrypt:/etc/letsencrypt
+      - ./deploy/certs:/certs
+    command: >-
+      certonly --webroot -w /var/www/acme -d ${AMS_DOMAIN} --email ${ACME_EMAIL:-}
+      --agree-tos --no-eff-email --non-interactive --keep-until-expiring
+      --deploy-hook "cp -L /etc/letsencrypt/live/${AMS_DOMAIN}/fullchain.pem /etc/letsencrypt/live/${AMS_DOMAIN}/privkey.pem /certs/"
+
+volumes:
+  acme_webroot:
+  letsencrypt:

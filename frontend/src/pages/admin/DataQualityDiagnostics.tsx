@@ -40,7 +40,7 @@ export default function DataQualityDiagnostics() {
   const anomalies = report?.anomalies || [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Database Integrity & Data Quality Diagnostics"
         subtitle="Non-destructive statutory compliance scanner for GCOEK. Audits relational integrity, un-enrolled active student intervals, duplicate identifiers, and timetable collisions."

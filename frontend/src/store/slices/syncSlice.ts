@@ -42,8 +42,17 @@ export async function executeSyncOperation(
 
     if (res.ok && res.data && res.data.success) {
       await deleteOperation(op.operationId);
+      // Reflect the authoritative server state (e.g. FINALIZED) instead of the local draft state.
+      const serverState = String(res.data.state || '').toUpperCase();
+      const serverRecord: LectureSession['record'] | undefined =
+        serverState === 'FINALIZED' ? 'finalized'
+        : serverState === 'REVIEWED' ? 'reviewed'
+        : serverState === 'INCOMPLETE_RECORDS' ? 'incomplete'
+        : serverState ? 'draft'
+        : undefined;
       patchSession(op.sessionId, (x) => ({
         ...x,
+        ...(serverRecord ? { record: serverRecord } : {}),
         pendingSync: false,
         syncStatus: 'synced',
         syncError: undefined,

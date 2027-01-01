@@ -15,6 +15,9 @@ CANONICAL_FIELD_ALIASES = {
         'email': ['official_email', 'email', 'college_email', 'student_email', 'mail'],
         'division': ['division', 'class', 'class_name', 'division_name', 'div'],
         'batch': ['batch', 'lab_batch', 'practical_batch', 'group'],
+        'department': ['department', 'dept', 'department_code', 'branch'],
+        'semester': ['semester', 'sem', 'term'],
+        'academic_year': ['academic_year', 'ay'],
     },
     'FACULTY': {
         'faculty_id': ['faculty_id', 'emp_id', 'employee_id', 'staff_id', 'id'],
@@ -22,6 +25,7 @@ CANONICAL_FIELD_ALIASES = {
         'email': ['email', 'official_email', 'college_email', 'work_email'],
         'department': ['department', 'dept', 'department_code', 'branch'],
         'designation': ['designation', 'role', 'title', 'post'],
+        'phone': ['phone', 'phone_number', 'contact_phone', 'mobile'],
     },
     'SUBJECTS': {
         'code': ['code', 'subject_code', 'course_code', 'sub_code'],
@@ -29,7 +33,9 @@ CANONICAL_FIELD_ALIASES = {
         'department': ['department', 'dept', 'department_code', 'branch'],
         'semester': ['semester', 'sem', 'term'],
         'credits': ['credits', 'credit', 'credit_points'],
-        'type': ['type', 'subject_type', 'course_type', 'category'],  # THEORY or LAB
+        'type': ['type', 'subject_type', 'course_type', 'category'],  # THEORY, LAB or BOTH
+        'program': ['program', 'programme', 'program_code'],
+        'academic_year': ['academic_year', 'ay'],
     },
     'DEPARTMENTS': {
         'code': ['code', 'department_code', 'dept_code', 'id'],
@@ -40,6 +46,7 @@ CANONICAL_FIELD_ALIASES = {
         'department': ['department', 'dept', 'department_code', 'branch'],
         'semester': ['semester', 'sem', 'term'],
         'academic_year': ['academic_year', 'year', 'ay'],
+        'program': ['program', 'programme', 'program_code'],
     },
     'TIMETABLE': {
         'day': ['day', 'day_of_week', 'weekday'],
@@ -49,6 +56,11 @@ CANONICAL_FIELD_ALIASES = {
         'room': ['room', 'room_name', 'classroom', 'lab'],
         'batch': ['batch', 'lab_batch', 'sub_batch'],
         'faculty_email': ['faculty_email', 'faculty', 'teacher', 'instructor'],
+        'start_time': ['start_time', 'start', 'from'],
+        'end_time': ['end_time', 'end', 'to'],
+        'department': ['department', 'dept', 'department_code', 'branch'],
+        'semester': ['semester', 'sem', 'term'],
+        'academic_year': ['academic_year', 'ay'],
     }
 }
 

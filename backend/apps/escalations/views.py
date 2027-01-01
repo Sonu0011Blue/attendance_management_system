@@ -595,9 +595,12 @@ class EligibleStudentsView(APIView):
 
     def get(self, request):
         user = request.user
-        qs = Student.objects.select_related('division', 'department').filter(is_active=True)
+        qs = Student.objects.filter(status='ACTIVE').order_by('roll_number', 'id')
+        if user.role != 'PLATFORM_ADMIN':
+            # Fail closed: an account without an institution must not see any college's students.
+            qs = qs.filter(institution_id=user.institution_id) if user.institution_id else qs.none()
 
-        if user.role in ['ADMIN', 'PRINCIPAL', 'INSTITUTE_OFFICE']:
+        if user.role in ['PLATFORM_ADMIN', 'ADMIN', 'PRINCIPAL', 'INSTITUTE_OFFICE']:
             pass
         elif user.role == 'HOD':
             if user.department_id:
@@ -619,7 +622,10 @@ class EligibleStudentsView(APIView):
                 Q(prn__icontains=search)
             )
 
-        limit = min(int(request.query_params.get('limit', 50)), 100)
+        try:
+            limit = max(1, min(int(request.query_params.get('limit', 50)), 100))
+        except ValueError:
+            limit = 50
         students = qs.select_related('division__semester__program__department')[:limit]
 
         data = []

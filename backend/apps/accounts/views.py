@@ -35,26 +35,11 @@ from .serializers import (
     AuthenticatorLoginStartSerializer,
 )
 from .services import get_auth_provider, verify_totp_code
+from apps.common.client_ip import get_client_ip, ip_limit
 from .crypto import generate_recovery_codes, hash_recovery_code
 from .dev_gateway import is_dev_mfa_testing_active, get_dev_totp_code
 
 logger = logging.getLogger(__name__)
-
-def get_client_ip(request):
-    """
-    Extracts client IP safely without blindly trusting unvalidated spoofed headers.
-    Only honors HTTP_X_FORWARDED_FOR if the immediate peer (REMOTE_ADDR) is in TRUSTED_PROXIES.
-    """
-    remote_addr = request.META.get('REMOTE_ADDR', '')
-    trusted_proxies = getattr(settings, 'TRUSTED_PROXIES', ['127.0.0.1', '::1'])
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-
-    if x_forwarded_for and remote_addr in trusted_proxies:
-        parts = [p.strip() for p in x_forwarded_for.split(',') if p.strip()]
-        if parts:
-            return parts[0]
-
-    return remote_addr or '127.0.0.1'
 
 class OTPRequestView(APIView):
     authentication_classes = []
@@ -74,7 +59,7 @@ class OTPRequestView(APIView):
             return Response({
                 'success': True,
                 'message': message,
-                'expires_in_seconds': 600
+                'expires_in_seconds': 300
             }, status=status.HTTP_200_OK)
         else:
             return Response({
@@ -347,7 +332,7 @@ class AuthenticatorLoginStartView(APIView):
         client_ip = get_client_ip(request)
 
         # 1. Rate limiting by IP and email to prevent brute-force attacks
-        ip_allowed = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=20, window_minutes=15)
+        ip_allowed = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=ip_limit(client_ip, 20), window_minutes=15)
         email_allowed = OTPRateLimit.check_and_record(f"pwd_email:{email}", limit=5, window_minutes=15)
 
         if not ip_allowed or not email_allowed:
@@ -870,7 +855,7 @@ class PasswordChangeRequestOTPView(APIView):
 
         # Rate limiting: maximum 5 requests in 15 minutes
         allowed_email = OTPRateLimit.check_and_record(f"pwd_otp:{user.email}", limit=5, window_minutes=15)
-        allowed_ip = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=15, window_minutes=15)
+        allowed_ip = OTPRateLimit.check_and_record(f"pwd_ip:{client_ip}", limit=ip_limit(client_ip, 15), window_minutes=15)
 
         if not allowed_email or not allowed_ip:
             return Response({
@@ -882,7 +867,7 @@ class PasswordChangeRequestOTPView(APIView):
             }, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
         # Issue dedicated single-use OTP for PASSWORD_CHANGE
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10, purpose='PASSWORD_CHANGE')
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5, purpose='PASSWORD_CHANGE')
 
         # Transmit email
         try:
@@ -893,7 +878,7 @@ class PasswordChangeRequestOTPView(APIView):
                 f"A request was initiated to change the password for your Attendance Management System account.\n\n"
                 f"Your 6-digit verification code is:\n\n"
                 f"    {plain_otp}\n\n"
-                f"This code is single-use and will expire in 10 minutes.\n"
+                f"This code is single-use and will expire in 5 minutes.\n"
                 f"If you did not initiate this change, please report this to your IT Administrator immediately.\n\n"
                 f"College Attendance Management System"
             )
@@ -913,7 +898,7 @@ class PasswordChangeRequestOTPView(APIView):
 
         return Response({
             'success': True,
-            'message': f'Verification code sent to {user.email}. Code expires in 10 minutes.'
+            'message': f'Verification code sent to {user.email}. Code expires in 5 minutes.'
         }, status=status.HTTP_200_OK)
 
 
@@ -1179,7 +1164,7 @@ class MFARecoveryRequestOTPView(APIView):
         client_ip = get_client_ip(request)
 
         allowed_email = OTPRateLimit.check_and_record(f"mfa_rec:{user.email}", limit=5, window_minutes=15)
-        allowed_ip = OTPRateLimit.check_and_record(f"mfa_rec_ip:{client_ip}", limit=15, window_minutes=15)
+        allowed_ip = OTPRateLimit.check_and_record(f"mfa_rec_ip:{client_ip}", limit=ip_limit(client_ip, 15), window_minutes=15)
 
         if not allowed_email or not allowed_ip:
             return Response({
@@ -1190,7 +1175,7 @@ class MFARecoveryRequestOTPView(APIView):
                 }
             }, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10, purpose='MFA_RECOVERY')
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5, purpose='MFA_RECOVERY')
 
         try:
             email_service = get_email_service()
@@ -1200,7 +1185,7 @@ class MFARecoveryRequestOTPView(APIView):
                 f"A request was initiated to recover or reconfigure Two-Factor Authentication for your account.\n\n"
                 f"Your single-use recovery code is:\n\n"
                 f"    {plain_otp}\n\n"
-                f"This code will expire in 10 minutes.\n"
+                f"This code will expire in 5 minutes.\n"
                 f"If you did not request this, please notify your IT Administrator immediately.\n\n"
                 f"College Attendance Management System"
             )
@@ -1220,7 +1205,7 @@ class MFARecoveryRequestOTPView(APIView):
 
         return Response({
             'success': True,
-            'message': f'Recovery code sent to {user.email}. Code expires in 10 minutes.'
+            'message': f'Recovery code sent to {user.email}. Code expires in 5 minutes.'
         }, status=status.HTTP_200_OK)
 
 
@@ -1299,7 +1284,7 @@ class MFALoginRecoveryRequestView(APIView):
         if not OTPRateLimit.check_and_record(f"mfa_login_rec:{user.email}", limit=5, window_minutes=15):
             return Response({'error': 'Too many recovery attempts. Please wait 15 minutes.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10, purpose='MFA_RECOVERY')
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5, purpose='MFA_RECOVERY')
 
         try:
             email_service = get_email_service()
@@ -1309,7 +1294,7 @@ class MFALoginRecoveryRequestView(APIView):
                 f"You requested emergency sign-in recovery for your Attendance Management System account.\n\n"
                 f"Your 6-digit recovery code is:\n\n"
                 f"    {plain_otp}\n\n"
-                f"This code will expire in 10 minutes.\n\n"
+                f"This code will expire in 5 minutes.\n\n"
                 f"College Attendance Management System"
             )
             email_service.send_email(to_email=user.email, subject=subject, body=body)

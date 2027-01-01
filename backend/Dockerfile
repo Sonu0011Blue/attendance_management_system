@@ -39,8 +39,8 @@ COPY backend/ /app/
 # Create unprivileged system user for process isolation
 RUN addgroup --system --gid 1001 amsgroup && \
     adduser --system --uid 1001 --ingroup amsgroup --no-create-home amsuser && \
-    mkdir -p /app/staticfiles /app/media /app/backups && \
-    chown -R amsuser:amsgroup /app
+    mkdir -p /app/staticfiles /app/media /app/backups /var/run/ams && \
+    chown -R amsuser:amsgroup /app /var/run/ams
 
 USER amsuser
 
@@ -49,4 +49,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://127.0.0.1:8000/api/v1/health/ || exit 1
 
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "60", "--access-logfile", "-", "--error-logfile", "-"]
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "4", "--timeout", "60", "--access-logfile", "-", "--error-logfile", "-"]

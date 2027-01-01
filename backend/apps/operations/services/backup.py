@@ -1,6 +1,7 @@
 import os
 import shutil
 import hashlib
+from datetime import timedelta
 from typing import Dict, Any
 from django.conf import settings
 from django.utils import timezone
@@ -16,13 +17,36 @@ def get_file_sha256(filepath: str) -> str:
             hasher.update(chunk)
     return hasher.hexdigest()
 
+def get_backup_dir():
+    from pathlib import Path
+    if hasattr(settings, 'BACKUP_ROOT'):
+        return Path(settings.BACKUP_ROOT)
+    # On a server this is the same (persistent) folder the nightly backups use.
+    is_postgres = 'postgresql' in settings.DATABASES['default']['ENGINE']
+    return settings.BASE_DIR / 'backups' if is_postgres else settings.BASE_DIR / 'data' / 'backups'
+
+
+def verify_backup_records(records) -> Dict[str, int]:
+    """Re-reads each backup file and compares it with the checksum recorded when it was made."""
+    intact = damaged = 0
+    for record in records:
+        path = get_backup_dir() / record.filename
+        if not path.exists() and timezone.now() - record.created_at > timedelta(days=14):
+            continue  # removed by the nightly retention policy, as intended
+        ok = path.is_file() and get_file_sha256(path) == record.sha256_hash
+        intact, damaged = intact + ok, damaged + (not ok)
+        if record.is_verified != ok:
+            record.is_verified = ok
+            record.save(update_fields=['is_verified'])
+    return {'verified_backups_count': intact, 'tampered_backups_count': damaged}
+
+
 def create_safe_database_snapshot(user=None, note: str = "") -> DatabaseBackupRecord:
     """
-    Creates a verified, timestamped snapshot of the current active development database.
+    Creates a timestamped backup of the live database (pg_dump on PostgreSQL, a file copy on SQLite).
     Strictly guarantees protection of baseline db.sqlite3.
     """
-    from pathlib import Path
-    backup_dir = Path(getattr(settings, 'BACKUP_ROOT', settings.BASE_DIR / 'data' / 'backups'))
+    backup_dir = get_backup_dir()
     os.makedirs(backup_dir, exist_ok=True)
 
     db_name = str(settings.DATABASES['default']['NAME'])
@@ -39,7 +63,16 @@ def create_safe_database_snapshot(user=None, note: str = "") -> DatabaseBackupRe
     backup_filename = f"ams_backup_{timestamp_str}.sqlite3"
     target_path = backup_dir / backup_filename
 
-    if is_memory:
+    if 'postgresql' in settings.DATABASES['default']['ENGINE']:
+        from io import StringIO
+        from django.core.management import call_command
+        # Encrypted whenever BACKUP_ENCRYPTION_KEY is set. Retention and off-site copies belong to the nightly job.
+        target_path = backup_dir / f"ams_backup_{timestamp_str}.dump"
+        call_command('backup_database', output_file=str(target_path), retention_days=0, offsite_path=None, stdout=StringIO())
+        if not target_path.exists():
+            target_path = target_path.with_name(target_path.name + '.enc')
+        backup_filename = target_path.name
+    elif is_memory:
         from django.db import connection
         with open(target_path, 'w', encoding='utf-8') as f:
             for line in connection.connection.iterdump():

@@ -98,20 +98,29 @@ class ImportConfirmSerializer(serializers.Serializer):
 
 class UserAdminSerializer(serializers.ModelSerializer):
     mfa_enabled = serializers.SerializerMethodField()
+    department = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             'id',
             'email',
-            'username',
+            'full_name',
             'role',
+            'department',
+            'phone_number',
             'is_active',
+            'is_staff',
             'mfa_enabled',
-            'date_joined',
             'last_login',
+            'created_at',
         ]
-        read_only_fields = ['id', 'email', 'username', 'date_joined', 'last_login', 'mfa_enabled']
+        read_only_fields = fields
+
+    def get_department(self, obj):
+        if not obj.department:
+            return None
+        return {'id': obj.department.id, 'name': obj.department.name, 'code': obj.department.code}
 
     def get_mfa_enabled(self, obj):
         return getattr(obj, 'mfa_profile', None) is not None and obj.mfa_profile.is_enabled

@@ -18,7 +18,7 @@ import {
   ShieldAlert,
   ExternalLink,
 } from 'lucide-react';
-import { timetableApi, TimetableChangeRequestItem } from '../../lib/api';
+import { orThrow, timetableApi, TimetableChangeRequestItem } from '../../lib/api';
 import { Card, Button } from '../../components/ui';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -201,11 +201,11 @@ export default function TimetableRequests() {
         : 'MORE_INFO_REQUIRED';
 
     try {
-      await timetableApi.reviewChangeRequest(activeRequest.id, {
+      await orThrow(timetableApi.reviewChangeRequest(activeRequest.id, {
         decision: decisionCode,
         comments: decisionComments,
         implement_now: actionType === 'APPROVE' ? implementNow : false,
-      });
+      }));
 
       setSuccessMsg(
         actionType === 'APPROVE'
@@ -245,7 +245,7 @@ export default function TimetableRequests() {
     setSubmittingAction(true);
     setError(null);
     try {
-      await timetableApi.implementChangeRequest(req.id);
+      await orThrow(timetableApi.implementChangeRequest(req.id));
       setSuccessMsg(`Change request #${req.id} implemented successfully into official timetable.`);
       fetchRequests();
     } catch (err: unknown) {
@@ -261,7 +261,7 @@ export default function TimetableRequests() {
     if (!commentRequest || !newComment.trim()) return;
     setPostingComment(true);
     try {
-      await timetableApi.addChangeRequestComment(commentRequest.id, newComment, isInternalComment);
+      await orThrow(timetableApi.addChangeRequestComment(commentRequest.id, newComment, isInternalComment));
       setNewComment('');
       fetchRequests();
       const updated = await timetableApi.getChangeRequest(commentRequest.id);

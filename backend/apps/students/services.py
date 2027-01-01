@@ -1,9 +1,11 @@
 import io
 import csv
+from datetime import timedelta
 from typing import Dict, Any, List
 from django.db import transaction
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
+from apps.academics.lookup import DivisionFinder, LookupFailed
 from apps.academics.models import Division
 from .models import Student, StudentImportLog, DivisionEnrollment
 
@@ -40,6 +42,24 @@ def enroll_student_in_division(student: Student, division: Division, start_date=
         student.division = division
         student.save(update_fields=['division', 'updated_at'])
     return enr
+
+class StudentClashes:
+    """Spots an email or class roll number that another student already has, in the database or earlier in the file."""
+
+    def __init__(self, students):
+        self.emails, self.rolls = {}, {}
+        for prn, email, division_id, roll in students.values_list('prn', 'official_email', 'division_id', 'roll_number'):
+            self.emails[email.lower()] = prn
+            self.rolls[(division_id, str(roll).upper())] = prn
+
+    def check(self, prn, email, division, roll) -> str:
+        roll_key = (division.id, str(roll).upper())
+        if self.emails.setdefault(email.lower(), prn) != prn:
+            return f"Email '{email}' already belongs to student {self.emails[email.lower()]}."
+        if self.rolls.setdefault(roll_key, prn) != prn:
+            return f"Roll number '{roll}' in {division.name} already belongs to student {self.rolls[roll_key]}."
+        return ''
+
 
 def parse_student_file(
     file_obj,
@@ -97,8 +117,13 @@ def parse_student_file(
         return default
 
     # Pre-cache existing PRNs to avoid row-by-row queries
-    existing_prns = set(Student.objects.values_list('prn', flat=True))
+    # Another college's students and classes are never touched.
+    institution = getattr(uploaded_by, 'institution', None)
+    divisions = DivisionFinder(institution)
+    own_students = Student.objects.filter(institution=institution) if institution else Student.objects.all()
+    existing_prns = set(own_students.values_list('prn', flat=True))
 
+    clashes = StudentClashes(own_students)
     if dry_run or strict:
         duplicate_prns = []
         for idx, row in enumerate(rows, start=2):
@@ -132,21 +157,32 @@ def parse_student_file(
 
             target_division = None
             if default_division_id:
-                try:
-                    target_division = Division.objects.get(id=default_division_id)
-                except Division.DoesNotExist:
-                    pass
+                target_division = next((d for d in divisions.divisions if d.id == int(default_division_id)), None)
 
+            division_problem = ''
             if not target_division and division_name:
-                target_division = Division.objects.filter(name__iexact=division_name).first()
+                try:
+                    target_division = divisions.find(
+                        division_name,
+                        extract_val(row, ['department', 'dept', 'department_code', 'branch']),
+                        extract_val(row, ['semester', 'sem', 'term']),
+                        extract_val(row, ['academic_year', 'ay']))
+                except LookupFailed as problem:
+                    division_problem = str(problem)
 
             if not target_division:
                 error_count += 1
                 division_info = f" '{division_name}'" if division_name else ""
                 error_details.append({
                     'row': idx,
-                    'error': f"Target academic division{division_info} does not exist. Specify a valid division name in the CSV or select an active default division."
+                    'error': division_problem or f"Target academic division{division_info} does not exist. Specify a valid division name in the CSV or select an active default division."
                 })
+                continue
+
+            clash = clashes.check(prn, email, target_division, roll_no)
+            if clash:
+                error_count += 1
+                error_details.append({'row': idx, 'error': clash})
                 continue
 
             if prn in existing_prns:
@@ -173,6 +209,7 @@ def parse_student_file(
         imported_count = 0
         updated_count = 0
         seen_file_prns = set()
+        clashes = StudentClashes(own_students)
 
     with transaction.atomic():
         import_log = StudentImportLog.objects.create(
@@ -214,21 +251,32 @@ def parse_student_file(
 
             target_division = None
             if default_division_id:
-                try:
-                    target_division = Division.objects.get(id=default_division_id)
-                except Division.DoesNotExist:
-                    pass
+                target_division = next((d for d in divisions.divisions if d.id == int(default_division_id)), None)
 
+            division_problem = ''
             if not target_division and division_name:
-                target_division = Division.objects.filter(name__iexact=division_name).first()
+                try:
+                    target_division = divisions.find(
+                        division_name,
+                        extract_val(row, ['department', 'dept', 'department_code', 'branch']),
+                        extract_val(row, ['semester', 'sem', 'term']),
+                        extract_val(row, ['academic_year', 'ay']))
+                except LookupFailed as problem:
+                    division_problem = str(problem)
 
             if not target_division:
                 error_count += 1
                 division_info = f" '{division_name}'" if division_name else ""
                 error_details.append({
                     'row': idx,
-                    'error': f"Target academic division{division_info} does not exist. Specify a valid division name in the CSV or select an active default division."
+                    'error': division_problem or f"Target academic division{division_info} does not exist. Specify a valid division name in the CSV or select an active default division."
                 })
+                continue
+
+            clash = clashes.check(prn, email, target_division, roll_no)
+            if clash:
+                error_count += 1
+                error_details.append({'row': idx, 'error': clash})
                 continue
 
             valid_entries.append({
@@ -248,7 +296,7 @@ def parse_student_file(
         for i in range(0, len(valid_entries), BATCH_SIZE):
             chunk = valid_entries[i:i + BATCH_SIZE]
             chunk_prns = [item['prn'] for item in chunk]
-            existing_map = {s.prn: s for s in Student.objects.filter(prn__in=chunk_prns)}
+            existing_map = {s.prn: s for s in own_students.filter(prn__in=chunk_prns)}
 
             to_create = []
             to_update = []
@@ -260,8 +308,7 @@ def parse_student_file(
                     st.full_name = item['full_name']
                     st.official_email = item['official_email']
                     st.division = item['division']
-                    st.batch = item['batch']
-                    st.status = item['status']
+                    st.batch = item['batch'] or st.batch
                     to_update.append(st)
                 else:
                     new_st = Student(
@@ -283,12 +330,12 @@ def parse_student_file(
             if to_update:
                 Student.objects.bulk_update(
                     to_update,
-                    fields=['roll_number', 'full_name', 'official_email', 'division', 'batch', 'status']
+                    fields=['roll_number', 'full_name', 'official_email', 'division', 'batch']
                 )
                 updated_count += len(to_update)
 
             # Bulk enrollments check & creation
-            chunk_students = list(Student.objects.filter(prn__in=chunk_prns).select_related('division'))
+            chunk_students = list(own_students.filter(prn__in=chunk_prns).select_related('division'))
             active_enrollments = {
                 (e.student_id, e.division_id)
                 for e in DivisionEnrollment.objects.filter(
@@ -312,6 +359,10 @@ def parse_student_file(
                         )
                     )
             if enrollments_to_create:
+                # A transferred student leaves the old class, or its lectures would keep counting against them.
+                DivisionEnrollment.objects.filter(
+                    student__in=[e.student for e in enrollments_to_create], end_date__isnull=True
+                ).update(end_date=now_date - timedelta(days=1))
                 DivisionEnrollment.objects.bulk_create(enrollments_to_create)
 
         import_log.imported_count = imported_count

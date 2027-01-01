@@ -139,7 +139,7 @@ export default function StudentInterventionModal({
           ) : (
             <>
               {/* Student Identification Banner */}
-              <div className="rounded-xl border border-slate-200 bg-linear-to-r from-slate-50 via-white to-slate-50 p-4 shadow-xs">
+              <div className="rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 via-white to-slate-50 p-4 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">

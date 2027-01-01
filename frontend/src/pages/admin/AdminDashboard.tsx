@@ -50,7 +50,7 @@ export default function AdminDashboard() {
   const jobs = data?.jobs;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Administration & Data Operations Portal"
         subtitle="Executive administrative control centre for institutional academic ledgers, automated batch extraction, database hygiene, and system safeguards."
@@ -96,13 +96,20 @@ export default function AdminDashboard() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base font-bold text-white">Institutional Ledger Safeguard Active</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  Baseline Invariant Verified
-                </span>
+                {!data?.baseline_verified ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                    {data?.baseline_verified === false ? 'Baseline Mismatch' : 'Baseline Not Present'}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    Baseline Invariant Verified
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-xs text-blue-200 leading-relaxed max-w-2xl">
-                Active Runtime Database: <code className="rounded bg-black/30 px-1.5 py-0.5 text-blue-100 font-mono text-[11px]">{data?.active_database || 'dev.sqlite3'}</code>. 
+                Active Runtime Database: <code className="rounded bg-black/30 px-1.5 py-0.5 text-blue-100 font-mono text-[11px]">{data?.active_database || 'unknown'}</code>.{' '}
                 Protected production baseline <code className="rounded bg-black/30 px-1.5 py-0.5 text-blue-100 font-mono text-[11px]">db.sqlite3</code> is cryptographically locked with SHA-256 integrity verification.
               </p>
             </div>

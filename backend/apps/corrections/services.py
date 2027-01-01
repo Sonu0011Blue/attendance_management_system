@@ -190,8 +190,10 @@ def submit_correction_request(
     if record.status == new_status:
         raise ValueError("Target status is identical to current attendance status.")
 
-    window_hours = getattr(settings, 'FACULTY_CORRECTION_WINDOW_HOURS', 24)
-    session_state = getattr(record.session, 'state', None)
+    window_hours = record.session.institution.faculty_correction_window_hours
+    if window_hours is None:
+        window_hours = getattr(settings, 'FACULTY_CORRECTION_WINDOW_HOURS', 24)
+    session_state = getattr(record.session, 'lifecycle_state', None)
     window_start = getattr(session_state, 'finalized_at', None) or record.created_at
     elapsed_working_hours = calculate_working_hours_elapsed(
         window_start,

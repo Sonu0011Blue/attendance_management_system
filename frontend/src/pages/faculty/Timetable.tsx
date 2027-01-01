@@ -7,6 +7,7 @@ import { useApp } from '../../store/AppStore';
 import { facultyWeek, span, type WeekEntry } from '../../lib/schedule';
 import { MobileHero, Page } from '../../components/Shell';
 import { Button, Card, Dialog, Banner } from '../../components/ui';
+import { useToast } from '../../components/Toast';
 import { WeekGrid } from '../../components/WeekGrid';
 import { addDays, cn, fmtDayMonth, parseDate, weekdayLong } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
@@ -248,6 +249,7 @@ export default function FacultyTimetable() {
   const [newUnavailEnd, setNewUnavailEnd] = useState<string>('11:00');
   const [newUnavailReason, setNewUnavailReason] = useState<string>('');
   const [savingPref, setSavingPref] = useState(false);
+  const toast = useToast();
   const [prefSuccess, setPrefSuccess] = useState<string | null>(null);
 
   // Proposal Coordination Feedback States
@@ -297,6 +299,8 @@ export default function FacultyTimetable() {
       if (res.ok) {
         setPrefSuccess('Scheduling preferences saved successfully!');
         setTimeout(() => setPrefModalOpen(false), 1200);
+      } else {
+        toast(res.error?.message || 'Preferences were not saved.', 'warning');
       }
     } catch (err: any) {
       console.error('Save preferences failed', err);
@@ -341,6 +345,8 @@ export default function FacultyTimetable() {
         setFeedbackComment('');
         setFeedbackPreferredSlots('');
         loadFacultyCoordination();
+      } else {
+        toast(res.error?.message || 'Your response was not saved.', 'warning');
       }
     } catch (err) {
       console.error('Submit feedback error', err);

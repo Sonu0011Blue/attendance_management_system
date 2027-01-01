@@ -299,6 +299,7 @@ class Command(BaseCommand):
             demo_nomfa, _ = User.objects.get_or_create(
                 email='demo.nomfa@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Demo Faculty (Email OTP Only)',
                     'role': 'FACULTY',
                     'department': dept_cse,
@@ -318,6 +319,7 @@ class Command(BaseCommand):
             demo_faculty, _ = User.objects.get_or_create(
                 email='demo.faculty@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Demo Faculty (MFA Enrolled)',
                     'role': 'FACULTY',
                     'department': dept_cse,
@@ -351,6 +353,7 @@ class Command(BaseCommand):
             demo_hod, _ = User.objects.get_or_create(
                 email='demo.hod@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Demo HOD (MFA Enrolled)',
                     'role': 'HOD',
                     'department': dept_cse,
@@ -383,6 +386,7 @@ class Command(BaseCommand):
             demo_admin, _ = User.objects.get_or_create(
                 email='demo.admin@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Demo System Administrator',
                     'role': 'ADMIN',
                     'is_staff': True,
@@ -415,6 +419,7 @@ class Command(BaseCommand):
             demo_principal, _ = User.objects.get_or_create(
                 email='demo.principal@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Demo Principal (Dr. D. S. More)',
                     'role': 'PRINCIPAL',
                     'is_staff': False,
@@ -447,6 +452,7 @@ class Command(BaseCommand):
             demo_office, _ = User.objects.get_or_create(
                 email='demo.office@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Demo Institute Office (Academic Operations)',
                     'role': 'INSTITUTE_OFFICE',
                     'is_staff': False,
@@ -479,6 +485,7 @@ class Command(BaseCommand):
             demo_mech_fac, _ = User.objects.get_or_create(
                 email='demo.mech@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Prof. S. R. Jadhav (MECH)',
                     'role': 'FACULTY',
                     'department': dept_mech,
@@ -492,6 +499,7 @@ class Command(BaseCommand):
             demo_civil_fac, _ = User.objects.get_or_create(
                 email='demo.civil@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Prof. A. N. Shinde (CIVIL)',
                     'role': 'FACULTY',
                     'department': dept_civil,
@@ -505,6 +513,7 @@ class Command(BaseCommand):
             demo_entc_fac, _ = User.objects.get_or_create(
                 email='demo.entc@example.test',
                 defaults={
+                    'institution': inst_gcoek,
                     'full_name': 'Prof. M. B. Patil (ENTC)',
                     'role': 'FACULTY',
                     'department': dept_entc,

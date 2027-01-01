@@ -10,6 +10,9 @@ from apps.notifications.services import get_email_service
 
 logger = logging.getLogger(__name__)
 
+from apps.common.client_ip import ip_limit
+
+
 class BaseAuthProvider(ABC):
     @abstractmethod
     def request_challenge(self, identifier: str, client_ip: str) -> Tuple[bool, str]:
@@ -29,10 +32,10 @@ class EmailOTPAuthProvider(BaseAuthProvider):
 
         # Check rate limiting per email and per client IP (RULE-AUTH-001)
         email_limit = 100 if settings.DEBUG else 3
-        ip_limit = 100 if settings.DEBUG else 10
+        address_limit = 100 if settings.DEBUG else ip_limit(client_ip, 10)
         if not OTPRateLimit.check_and_record(email, limit=email_limit, window_minutes=15):
             return False, "Too many OTP requests for this email. Please wait 15 minutes."
-        if client_ip and not OTPRateLimit.check_and_record(f"ip:{client_ip}", limit=ip_limit, window_minutes=15):
+        if client_ip and not OTPRateLimit.check_and_record(f"ip:{client_ip}", limit=address_limit, window_minutes=15):
             return False, "Too many requests from your IP address. Please wait."
 
         try:
@@ -43,7 +46,7 @@ class EmailOTPAuthProvider(BaseAuthProvider):
             return True, "If this email is registered, a one-time password has been sent."
 
         # Generate OTP
-        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=10)
+        plain_otp = EmailOTP.create_for_user(user, lifespan_minutes=5)
 
         # Transmit OTP via Email Service
         email_service = get_email_service()
@@ -52,7 +55,7 @@ class EmailOTPAuthProvider(BaseAuthProvider):
             f"Dear {user.full_name},\n\n"
             f"Your one-time authentication code for the College Attendance Management System is:\n\n"
             f"    {plain_otp}\n\n"
-            f"This code is single-use and will expire in exactly 10 minutes.\n"
+            f"This code is single-use and will expire in exactly 5 minutes.\n"
             f"If you did not initiate this login request, please contact the IT Administrator immediately.\n\n"
             f"College Attendance Management Cell"
         )

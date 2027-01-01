@@ -34,7 +34,14 @@ export default {
         'tabular-data-md': ['13px', { lineHeight: '18px', letterSpacing: '0em', fontWeight: '500' }],
         '2xs': ['10px', { lineHeight: '14px' }],
       },
+      zIndex: { 60: '60' },
+      backdropBlur: { xs: '4px' },
       spacing: {
+        // Steps the screens use that Tailwind 3 does not ship; without these the classes silently do nothing.
+        4.5: '1.125rem',
+        8.5: '2.125rem',
+        13: '3.25rem',
+        84: '21rem',
         'gutter-desktop': '1.5rem',
         gutter: '1rem',
         'margin-desktop': '2rem',
@@ -201,12 +208,14 @@ export default {
         },
       },
       borderRadius: {
+        xs: '0.125rem',
         card: '10px',
         'card-sm': '8px',
         'card-lg': '14px',
         button: '8px',
       },
       boxShadow: {
+        '2xs': '0 1px rgb(0 0 0 / 0.05)',
         xs: '0 1px 2px rgba(15,23,42,0.04)',
         sm: '0 1px 3px rgba(15,23,42,0.06), 0 1px 2px rgba(15,23,42,0.04)',
         raised: '0 2px 4px rgba(15,23,42,0.04), 0 4px 12px rgba(15,23,42,0.05)',

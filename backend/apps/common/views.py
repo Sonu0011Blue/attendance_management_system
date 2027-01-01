@@ -168,7 +168,7 @@ class MetricsView(APIView):
         queue_stats = {
             'pending': NotificationOutbox.objects.filter(status='PENDING').count(),
             'processing': NotificationOutbox.objects.filter(status='PROCESSING').count(),
-            'sent': NotificationOutbox.objects.filter(status='SENT').count(),
+            'sent': NotificationOutbox.objects.filter(status='ACCEPTED_BY_PROVIDER').count(),
             'failed_permanent': NotificationOutbox.objects.filter(status='FAILED_PERMANENT').count(),
         }
 

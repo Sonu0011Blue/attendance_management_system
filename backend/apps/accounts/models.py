@@ -118,7 +118,7 @@ class EmailOTP(models.Model):
         ordering = ['-created_at']
 
     @classmethod
-    def create_for_user(cls, user, lifespan_minutes=10, purpose='LOGIN'):
+    def create_for_user(cls, user, lifespan_minutes=5, purpose='LOGIN'):
         # Invalidate any pending OTPs for this user and purpose
         cls.objects.filter(user=user, purpose=purpose, is_used=False).update(is_used=True)
 

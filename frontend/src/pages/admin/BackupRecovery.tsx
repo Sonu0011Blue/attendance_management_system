@@ -25,6 +25,7 @@ export default function BackupRecovery() {
   // Snapshot Creation Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [note, setNote] = useState('');
+  const [latestBackup, setLatestBackup] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [verifying, setVerifying] = useState(false);
 
@@ -43,6 +44,7 @@ export default function BackupRecovery() {
       if (verifyRes.ok && verifyRes.data) {
         setBaselineVerified(verifyRes.data.baseline_verified);
         setCurrentHash(verifyRes.data.baseline_hash);
+        setLatestBackup(verifyRes.data.latest_backup_at);
       }
     } catch {
       setError('Network communication failed during backup ledger synchronization.');
@@ -84,9 +86,15 @@ export default function BackupRecovery() {
       if (res.ok && res.data) {
         setBaselineVerified(res.data.baseline_verified);
         setCurrentHash(res.data.baseline_hash);
-        setSuccessMsg(
-          `Integrity verification complete: ${res.data.verified_backups_count} snapshots verified intact.`
-        );
+        setLatestBackup(res.data.latest_backup_at);
+        const bad = res.data.tampered_backups_count;
+        if (bad > 0) {
+          setError(`${bad} backup file(s) are missing or changed since they were created. Create a new backup now.`);
+        } else {
+          setSuccessMsg(`${res.data.verified_backups_count} backup file(s) checked and intact.`);
+        }
+        const list = await operationsApi.getBackups();
+        if (list.ok && list.data) setBackups(list.data.results || []);
       } else {
         setError(res.error?.message || 'Integrity verification failed.');
       }
@@ -98,10 +106,10 @@ export default function BackupRecovery() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Backup Safeguards & Disaster Recovery"
-        subtitle="Cryptographically verified snapshots of the active development database. Strictly protects the baseline db.sqlite3 invariant against accidental schema migrations, overwrites, or data loss."
+        subtitle="On-demand backups of the live database. Encrypted backups also run every night."
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -151,8 +159,14 @@ export default function BackupRecovery() {
         </div>
       )}
 
-      {/* Protected Baseline Invariant Card */}
-      <Card className="border border-slate-200 p-5 shadow-xs bg-slate-900 text-white">
+      {latestBackup && (
+        <p className="text-xs text-slate-600">
+          Newest backup on the server: <strong>{new Date(latestBackup).toLocaleString()}</strong>
+        </p>
+      )}
+
+      {/* Development only: production has no baseline file */}
+      {currentHash && <Card className="border border-slate-200 p-5 shadow-xs bg-slate-900 text-white">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-500/20 text-blue-300 ring-1 ring-white/20">
@@ -189,7 +203,7 @@ export default function BackupRecovery() {
             <div className="mt-1 text-[11px] text-emerald-400">ReadOnly Baseline</div>
           </div>
         </div>
-      </Card>
+      </Card>}
 
       {/* Snapshots Table */}
       <Card className="overflow-hidden border border-slate-200">
@@ -201,7 +215,7 @@ export default function BackupRecovery() {
             </h3>
           </div>
           <span className="text-xs text-slate-500">
-            Snapshots stored under <code className="font-mono text-[11px]">backend/data/backups/</code>
+            Stored on the server, outside the public website
           </span>
         </div>
 
@@ -285,7 +299,7 @@ export default function BackupRecovery() {
             </div>
 
             <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-              Creates an exact, SHA-256 verified file snapshot of the active development database without altering or modifying the protected baseline.
+              Creates a backup of the live database and records its SHA-256 checksum. The application stays available while it runs.
             </p>
 
             <div className="mt-4 space-y-3">

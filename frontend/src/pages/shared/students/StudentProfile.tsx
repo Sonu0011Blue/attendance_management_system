@@ -36,7 +36,7 @@ export default function StudentProfile() {
   // Dialog states
   const [contactOpen, setContactOpen] = useState(false);
   const [concernOpen, setConcernOpen] = useState(false);
-  const [concernCategory, setConcernCategory] = useState('ATTENDANCE_SHORTAGE');
+  const [concernCategory, setConcernCategory] = useState('ATTENDANCE_DEFICIT');
   const [concernSeverity, setConcernSeverity] = useState('HIGH');
   const [concernSubject, setConcernSubject] = useState('');
   const [concernDescription, setConcernDescription] = useState('');
@@ -117,14 +117,14 @@ export default function StudentProfile() {
     setConcernSuccess(null);
     try {
       const payload: any = {
-        student: profile.student.id,
-        category: concernCategory,
+        student_id: profile.student.id,
+        concern_category: concernCategory,
         severity: concernSeverity,
         title: `Academic Concern: ${profile.student.full_name} (${profile.student.roll_number}) - ${concernCategory.replace('_', ' ')}`,
         description: concernDescription.trim(),
       };
       if (concernSubject) {
-        payload.subject = Number(concernSubject);
+        payload.subject_id = Number(concernSubject);
       }
       const res = await escalationsApi.createCase(payload);
       if (res.ok) {
@@ -1100,6 +1100,8 @@ export default function StudentProfile() {
                     const refreshed = await studentsApi.getGuardianContacts(Number(id));
                     const list = Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results;
                     if (refreshed.ok && list) setGuardians(list);
+                  } else {
+                    setGuardianMsg(res.error?.message || 'The contact was not saved.');
                   }
                 }}
               >
@@ -1128,8 +1130,8 @@ export default function StudentProfile() {
                       <Button
                         variant="secondary"
                         onClick={async () => {
-                          await studentsApi.verifyGuardianContact(g.id);
-                          setGuardianMsg('Guardian contact verified.');
+                          const res = await studentsApi.verifyGuardianContact(g.id);
+                          setGuardianMsg(res.ok ? 'Guardian contact verified.' : res.error?.message || 'Could not verify this contact.');
                           if (id) {
                             const refreshed = await studentsApi.getGuardianContacts(Number(id));
                             const list = Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results;
@@ -1143,7 +1145,8 @@ export default function StudentProfile() {
                     <Button
                       variant="secondary"
                       onClick={async () => {
-                        await studentsApi.deleteGuardianContact(g.id);
+                        const res = await studentsApi.deleteGuardianContact(g.id);
+                        if (!res.ok) setGuardianMsg(res.error?.message || 'Could not delete this contact.');
                         if (id) {
                           const refreshed = await studentsApi.getGuardianContacts(Number(id));
                           const list = Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results;
@@ -1262,11 +1265,11 @@ export default function StudentProfile() {
                 onChange={(e) => setConcernCategory(e.target.value)}
                 className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-hidden"
               >
-                <option value="ATTENDANCE_SHORTAGE">Critical Attendance Shortage</option>
-                <option value="PROLONGED_ABSENCE">Prolonged / Unexplained Absence</option>
-                <option value="DISCIPLINARY">Disciplinary Advisory</option>
-                <option value="MEDICAL_EMERGENCY">Medical / Personal Hardship</option>
-                <option value="EXAMINATION_ELIGIBILITY">Detention / Exam Ineligibility</option>
+                <option value="ATTENDANCE_DEFICIT">Critical Attendance Shortage</option>
+                <option value="REPEATED_ABSENCE">Prolonged / Unexplained Absence</option>
+                <option value="BEHAVIORAL_CONCERN">Disciplinary Advisory</option>
+                <option value="OTHER">Medical / Personal Hardship</option>
+                <option value="HOD_INTERVENTION_REQUIRED">Detention / Exam Ineligibility</option>
               </select>
             </div>
 

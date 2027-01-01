@@ -461,6 +461,7 @@ The application code, Celery asynchronous workers, PostgreSQL schema migrations,
 Complete institutional deployment guides are available in [docs/deployment/](docs/deployment/):
 - **[Production Readiness Audit](docs/deployment/PRODUCTION_READINESS_AUDIT.md)**: Architectural verification, security invariants, and database sequence audits.
 - **[Infrastructure Requirements](docs/deployment/INFRASTRUCTURE_REQUIREMENTS.md)**: Server hardware sizing (4 vCPU, 8 GB RAM, 80 GB SSD), network firewall rules, and College IT questionnaire.
+- **[Going Live](docs/deployment/GO_LIVE.md)**: start here. Docker over HTTPS, secrets, first administrator, data import, backups and restore.
 - **[Production Deployment Guide](docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md)**: Linux VPS and campus server setup, PostgreSQL, Redis, systemd units, Nginx SSL/TLS, and automated GPG-encrypted backups.
 - **[Environment Variables Reference](docs/deployment/ENVIRONMENT_VARIABLES_REFERENCE.md)**: Twelve-Factor configuration specifications with safe placeholder templates.
 - **[Production Go-Live Checklist](docs/deployment/PRODUCTION_GO_LIVE_CHECKLIST.md)**: Pre-deployment gates, deployment execution steps, and live functional acceptance verification.

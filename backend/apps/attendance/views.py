@@ -13,6 +13,7 @@ from .serializers import (
 )
 from .services import (
     record_roster_attendance,
+    calculate_bulk_student_attendance,
     calculate_student_attendance,
     initialize_session_attendance,
     SessionFinalizedError,
@@ -88,6 +89,7 @@ class SessionRosterView(APIView):
                 'classroom_display': s.classroom_display,
                 'last_4_prn': s.last_4_prn,
                 'full_name': s.full_name,
+                'batch': s.batch,
                 'status': stud_status,
                 'is_recorded': rec is not None
             })
@@ -341,9 +343,23 @@ class DivisionAttendanceSummaryView(APIView):
             if inst_obj and getattr(inst_obj, 'statutory_attendance_threshold', None) is not None:
                 th_val = float(inst_obj.statutory_attendance_threshold)
 
-        students = Student.objects.filter(division_id=division_id, status='ACTIVE').order_by('roll_number')
+        students = list(
+            Student.objects.filter(division_id=division_id, status='ACTIVE').select_related('institution').order_by('roll_number')
+        )
+        metrics = calculate_bulk_student_attendance(students, subject_id=sub_id, threshold=th_val)
+        fields = (
+            'student_id', 'total_conducted', 'total_attended', 'total_absent', 'unrounded_overall', 'overall_percentage',
+            'display_status', 'theory_conducted', 'theory_attended', 'theory_percentage', 'lab_conducted', 'lab_attended',
+            'lab_percentage', 'is_deficient', 'statutory_threshold',
+        )
         summaries = [
-            calculate_student_attendance(s, subject_id=sub_id, threshold=th_val)
+            {
+                'roll_number': s.roll_number,
+                'classroom_display': s.classroom_display,
+                'full_name': s.full_name,
+                'official_email': s.official_email,
+                **{field: metrics[s.id][field] for field in fields},
+            }
             for s in students
         ]
         deficient_count = sum(1 for m in summaries if m['is_deficient'])

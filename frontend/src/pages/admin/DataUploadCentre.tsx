@@ -20,6 +20,12 @@ const DATASETS = [
     formats: '.csv, .xlsx, .pdf',
   },
   {
+    type: 'DEPARTMENTS',
+    label: 'Departments',
+    desc: 'Department Code (e.g. CSE) and Name. Import these first.',
+    formats: '.csv, .xlsx',
+  },
+  {
     type: 'FACULTY',
     label: 'Teaching Faculty',
     desc: 'Faculty Full Name, Institutional Email, Department Code, and Contact Phone.',
@@ -40,7 +46,7 @@ const DATASETS = [
   {
     type: 'TIMETABLE',
     label: 'Timetable Allocations',
-    desc: 'Day of Week, Start Time, End Time, Subject Code, Faculty Email, Room Name, and Division.',
+    desc: 'Day, Start Time, End Time, Subject Code, Faculty Email, Room Name, and Division. Then create lectures in Timetable Setup.',
     formats: '.csv, .xlsx',
   },
 ];
@@ -132,7 +138,7 @@ export default function DataUploadCentre() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <PageHeader
         title="Data Upload Centre"
         subtitle="Ingest institutional student ledgers, faculty lists, curricula, or timetable schedules. The system computes SHA-256 integrity hashes, extracts tabular records, and detects columns automatically."
@@ -247,7 +253,7 @@ export default function DataUploadCentre() {
             Step 2: Upload Source File
           </label>
           <a
-            href={`/api/v1/operations/templates/download/?dataset=${selectedDataset}&format=csv`}
+            href={`/api/v1/operations/templates/${selectedDataset}/?format=csv`}
             download={`${selectedDataset.toLowerCase()}_template.csv`}
             className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
           >

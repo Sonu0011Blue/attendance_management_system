@@ -1,0 +1,35 @@
+# Runs the PHP backend beside Django and sends it the endpoints it implements. Everything else stays on Django.
+#   docker compose -f docker-compose.staging.yml -f docker-compose.php.yml up -d --build
+services:
+  backend-php:
+    build: ./backend-php
+    image: ams-backend-php:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      DEBUG: "False"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ams_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-ams_staging}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY is required}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-https://staging.college-ams.edu}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
+      CAMPUS_NETWORKS: ${CAMPUS_NETWORKS:-}
+      EMAIL_PROVIDER: smtp
+      EMAIL_HOST: ${EMAIL_HOST:-smtp.resend.com}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-resend}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-onboarding@resend.dev}
+    networks:
+      - ams-staging-net
+
+  nginx:
+    depends_on:
+      - backend-php
+    volumes:
+      - ./deploy/nginx/php-upstream.conf:/etc/nginx/conf.d/php-upstream.conf:ro
+      - ./deploy/nginx/php-locations.conf:/etc/nginx/ams-locations/php.conf:ro

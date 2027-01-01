@@ -100,9 +100,12 @@ async function apiRequest<T>(
 
     if (!res.ok) {
       const errMessage =
+        fieldErrors(json?.error?.details) ||
         json?.error?.message ||
+        (typeof json?.error === 'string' && json.error) ||
         json?.detail ||
         json?.message ||
+        fieldErrors(json) ||
         `HTTP ${res.status}: ${res.statusText}`;
       const errCode = json?.error?.code || `HTTP_${res.status}`;
 
@@ -130,6 +133,53 @@ async function apiRequest<T>(
       ok: false,
     };
   }
+}
+
+/** "Reason: This field may not be blank." from the server's per-field errors, instead of a generic failure text. */
+function fieldErrors(details: unknown): string {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return '';
+  return Object.entries(details as Record<string, unknown>)
+    .filter(([, value]) => Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string'))
+    .map(([field, value]) => {
+      const text = (value as string[]).join(' ');
+      const label = field.replace(/_/g, ' ');
+      return field === 'non_field_errors' ? text : `${label.charAt(0).toUpperCase()}${label.slice(1)}: ${text}`;
+    })
+    .join(' ');
+}
+
+/**
+ * apiRequest reports a refusal in its result and never throws. Callers that rely on try/catch must wrap the call in
+ * this, or they will announce success for something the server rejected.
+ */
+export async function orThrow<T>(request: Promise<{ data: T | null; error: ApiError | null; ok: boolean }>): Promise<T> {
+  const res = await request;
+  if (!res.ok) throw new Error(res.error?.message || 'The server did not accept this request.');
+  return res.data as T;
+}
+
+/**
+ * List endpoints return at most 200 rows per page. Screens that need the whole list must follow every page:
+ * reading only the first one silently drops rows (sessions are sorted oldest first, so today's lectures go missing).
+ * With `latestPages`, very long lists keep the first page plus the most recent ones.
+ */
+async function fetchAllPages<T extends { results?: unknown[] }>(path: string, params: Record<string, string> = {}, latestPages = Infinity) {
+  const load = (page: number) =>
+    apiRequest<T & { total_pages?: number }>(`${path}?${new URLSearchParams({ ...params, page_size: '200', page: String(page) })}`);
+  const first = await load(1);
+  const total = first.data?.total_pages ?? 1;
+  if (!first.ok || !first.data?.results || total <= 1) return first;
+
+  const results = [...first.data.results];
+  const start = Math.max(2, total - latestPages + 1);
+  for (let page = start; page <= total; page += 4) {
+    const batch = await Promise.all(Array.from({ length: Math.min(4, total - page + 1) }, (_, i) => load(page + i)));
+    for (const res of batch) {
+      if (!res.ok || !res.data?.results) return res;
+      results.push(...res.data.results);
+    }
+  }
+  return { ...first, data: { ...first.data, results } };
 }
 
 // ============================================================================
@@ -703,6 +753,7 @@ export interface BackendRosterStudent {
   classroom_display: string;
   last_4_prn: string;
   full_name: string;
+  batch?: string;
   status: 'PRESENT' | 'ABSENT';
   is_recorded: boolean;
 }
@@ -1149,8 +1200,7 @@ export interface RoomDashboardResponse {
 // ============================================================================
 export const timetableApi = {
   async getSessions(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
       next: string | null;
       previous: string | null;
@@ -1187,14 +1237,11 @@ export const timetableApi = {
         academic_term?: string;
         assignment?: number;
       }>;
-    }>(`/timetable/sessions/${qs ? `?${qs}` : ''}`);
+    }>('/timetable/sessions/', params, 10);
   },
 
   async getSlots(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{ count: number; results: Array<Record<string, unknown>> }>(
-      `/timetable/slots/${qs ? `?${qs}` : ''}`
-    );
+    return fetchAllPages<{ count: number; results: Array<Record<string, unknown>> }>('/timetable/slots/', params);
   },
 
   async cancelSession(sessionId: number | string, reason: string) {
@@ -1217,9 +1264,19 @@ export const timetableApi = {
     start_time: string;
     end_time: string;
     session_type: 'THEORY' | 'LAB';
+    batch?: string;
+    override_conflicts?: boolean;
     override_reason?: string;
   }) {
-    return apiRequest('/timetable/slots/', {
+    return apiRequest<{ id: number }>('/timetable/slots/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** Creates the dated lectures for a period from the weekly timetable. Safe to repeat. */
+  async generateSessions(payload: { start_date: string; end_date: string }) {
+    return apiRequest<{ created: number; existing: number; clashes: number; holidays: number }>('/timetable/slots/generate-sessions/', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -1940,6 +1997,10 @@ export const studentsApi = {
     }>(`/students/records/${qs ? `?${qs}` : ''}`);
   },
 
+  async getAllStudents() {
+    return fetchAllPages<{ count: number; results: StudentSummaryItem[] }>('/students/records/');
+  },
+
   async getFilterOptions() {
     return apiRequest<StudentFilterOptions>(`/students/filter-options/`);
   },
@@ -1962,12 +2023,14 @@ export const studentsApi = {
     return `${API_BASE}/students/${studentId}/export/?format=${format}`;
   },
 
-  async importFile(file: File, divisionId?: number) {
+  /** With dryRun the server checks the file and reports what would happen, without saving. */
+  async importFile(file: File, { divisionId, dryRun = false }: { divisionId?: number; dryRun?: boolean } = {}) {
     const formData = new FormData();
     formData.append('file', file);
     if (divisionId) {
       formData.append('division_id', String(divisionId));
     }
+    if (dryRun) formData.append('dry_run', 'true');
 
     const headers: Record<string, string> = {};
     if (typeof document !== 'undefined' && document.cookie) {
@@ -2927,8 +2990,7 @@ export const academicsApi = {
   },
 
   async getDivisions(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
       results: Array<{
         id: number;
@@ -2937,23 +2999,21 @@ export const academicsApi = {
         semester: number;
         semester_info?: string;
       }>;
-    }>(`/academics/divisions/${qs ? `?${qs}` : ''}`);
+    }>('/academics/divisions/', params);
   },
 
   async getSubjects(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
       results: Array<{ id: number; code: string; name: string; semester: number; subject_type: string }>;
-    }>(`/academics/subjects/${qs ? `?${qs}` : ''}`);
+    }>('/academics/subjects/', params);
   },
 
   async getAcademicYears(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
-      results: Array<{ id: number; label: string; is_current: boolean }>;
-    }>(`/academics/academic-years/${qs ? `?${qs}` : ''}`);
+      results: Array<{ id: number; name: string; is_current: boolean; end_date: string }>;
+    }>('/academics/academic-years/', params);
   },
 
   async getFacultyAdvisers(params: Record<string, string> = {}) {
@@ -2966,13 +3026,14 @@ export const academicsApi = {
         faculty_name?: string;
         division: number;
         division_name?: string;
-        academic_year: number;
+        effective_from: string;
+        effective_to: string | null;
         is_active: boolean;
       }>;
     }>(`/academics/faculty-advisers/${qs ? `?${qs}` : ''}`);
   },
 
-  async createFacultyAdviser(payload: { faculty: number; division: number; academic_year: number; is_active?: boolean }) {
+  async createFacultyAdviser(payload: { faculty: number; division: number; effective_from: string; effective_to?: string; is_active?: boolean }) {
     return apiRequest<Record<string, unknown>>('/academics/faculty-advisers/', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -2984,24 +3045,23 @@ export const academicsApi = {
   },
 
   async getTimeSlots(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count?: number;
       results?: Array<{
         id: number;
         label: string;
-        slot_order: number;
+        slot_number: number;
         start_time: string;
         end_time: string;
         is_break: boolean;
         is_active: boolean;
       }>;
-    }>(`/academics/time-slots/${qs ? `?${qs}` : ''}`);
+    }>('/academics/time-slots/', params);
   },
 
   async createTimeSlot(payload: {
     label: string;
-    slot_order: number;
+    slot_number: number;
     start_time: string;
     end_time: string;
     is_break?: boolean;
@@ -3056,8 +3116,7 @@ export const academicsApi = {
 // ============================================================================
 export const roomsApi = {
   async getRooms(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams(params).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
       results: Array<{
         id: number;
@@ -3066,7 +3125,7 @@ export const roomsApi = {
         capacity: number;
         room_type: string;
       }>;
-    }>(`/rooms/rooms/${qs ? `?${qs}` : ''}`);
+    }>('/rooms/rooms/', params);
   },
 
   async getRoomAvailability(params: {
@@ -3117,8 +3176,7 @@ export const roomsApi = {
 // ============================================================================
 export const facultyApi = {
   async getFaculty(params: Record<string, string> = {}) {
-    const qs = new URLSearchParams({ role: 'FACULTY', ...params }).toString();
-    return apiRequest<{
+    return fetchAllPages<{
       count: number;
       results: Array<{
         id: number;
@@ -3126,7 +3184,7 @@ export const facultyApi = {
         email: string;
         department: number | null;
       }>;
-    }>(`/auth/users/?${qs}`);
+    }>('/auth/users/', { role: 'FACULTY', ...params });
   },
 };
 
@@ -3159,7 +3217,8 @@ export interface DataImportJob {
 export interface AdminOverviewData {
   system_status: string;
   active_database: string;
-  baseline_verified: boolean;
+  /** null when the protected baseline file is not present in this environment. */
+  baseline_verified: boolean | null;
   counts: {
     users: Record<string, number>;
     students_total: number;
@@ -3411,9 +3470,9 @@ export const operationsApi = {
       success: boolean;
       baseline_verified: boolean;
       baseline_hash: string;
-      expected_hash: string;
       verified_backups_count: number;
       tampered_backups_count: number;
+      latest_backup_at: string | null;
     }>('/operations/backups/verify/', {
       method: 'POST',
     });
@@ -3665,7 +3724,7 @@ export const institutionsApi = {
       institution_id: number;
       old_status: string;
       new_status: string;
-    }>(`/institutions/${id}/toggle-status/`, {
+    }>(`/institutions/${id}/status/`, {
       method: 'POST',
       body: JSON.stringify({ status, reason }),
     });

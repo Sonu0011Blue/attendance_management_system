@@ -1,9 +1,11 @@
 from rest_framework import viewsets, permissions, status, serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from drf_spectacular.utils import extend_schema
-from apps.common.permissions import IsHODOrAdminRole, IsFacultyOrHODOrAdminRole
+from apps.common.permissions import IsAdminRole, IsHODOrAdminRole, IsFacultyOrHODOrAdminRole
+from apps.common.client_ip import get_client_ip
+from apps.academics.models import AcademicYear
 from apps.institutions.middleware import get_current_institution
 from .models import TimetableSlot, LectureSession, LectureTopic, TimetableChangeRequest, TimetableChangeRequestComment
 from .serializers import (
@@ -11,16 +13,19 @@ from .serializers import (
     CancelSessionSerializer, RescheduleSessionSerializer, LectureTopicSerializer,
     TimetableChangeRequestSerializer, TimetableChangeRequestCommentSerializer,
     SuggestSlotsQuerySerializer, ReviewTimetableChangeRequestSerializer,
-    ClarifyTimetableChangeRequestSerializer
+    ClarifyTimetableChangeRequestSerializer, GenerateSessionsSerializer
 )
 from .services import (
-    find_timetable_conflicts, find_slot_conflicts, cancel_lecture_session,
+    find_timetable_conflicts, find_slot_conflicts, cancel_lecture_session, ensure_teaching_assignment, generate_lecture_sessions,
     reschedule_lecture_session, suggest_alternative_slots,
     review_timetable_change_request, implement_timetable_change_request,
     notify_timetable_request_submitted, check_timetable_change_conflicts
 )
 from apps.audit.models import AuditEntry
 from .concurrency import lock_session_schedule, lock_slot_schedule
+
+SAME_START = 'This teacher or room already has a class starting at that time. Choose another time, teacher or room.'
+
 
 class TimetableSlotViewSet(viewsets.ModelViewSet):
     queryset = TimetableSlot.objects.all().select_related(
@@ -44,7 +49,7 @@ class TimetableSlotViewSet(viewsets.ModelViewSet):
             'faculty',
             'room',
             'academic_year',
-            'assignment'
+            'assignment__department',
         )
         if user and getattr(user, 'institution', None):
             qs = qs.filter(institution=user.institution)
@@ -55,9 +60,13 @@ class TimetableSlotViewSet(viewsets.ModelViewSet):
 
         if user and getattr(user, 'role', None) == 'FACULTY':
             qs = qs.filter(faculty=user)
+        if self.action == 'list' and 'is_active' not in self.request.query_params:
+            qs = qs.filter(is_active=True)  # replaced timetable versions stay in the table as history
         return qs
 
     def get_permissions(self):
+        if self.action == 'generate_sessions':
+            return [IsAdminRole()]
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsHODOrAdminRole()]
         return [permissions.IsAuthenticated()]
@@ -91,13 +100,45 @@ class TimetableSlotViewSet(viewsets.ModelViewSet):
                     faculty_id=faculty_id,
                     division_id=division_id,
                     room_id=room_id,
+                    batch=data.get('batch') or '',
                 )
                 if conflicts:
                     raise serializers.ValidationError({
                         "non_field_errors": [c['message'] for c in conflicts],
                         "conflicts": conflicts
                     })
-            serializer.save(institution=inst)
+            try:
+                with transaction.atomic():
+                    slot = serializer.save(institution=inst)
+                    ensure_teaching_assignment(slot)
+            except IntegrityError:
+                # Two classes for one teacher or room at the same start time cannot be stored, even with an override.
+                raise serializers.ValidationError({"non_field_errors": [SAME_START]})
+            if override:
+                AuditEntry.objects.create(
+                    institution=inst, actor=self.request.user, action_type='CREATE', entity_name='TimetableSlot',
+                    entity_id=str(slot.id), new_values={'override_conflicts': True},
+                    reason=str(self.request.data.get('override_reason') or 'Clash overridden')[:500],
+                    client_ip=get_client_ip(self.request))
+
+    @action(detail=False, methods=['post'], url_path='generate-sessions')
+    def generate_sessions(self, request):
+        """Creates the dated lectures teachers mark attendance on, from the weekly timetable."""
+        inst = get_current_institution(request)
+        serializer = GenerateSessionsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        year = AcademicYear.objects.filter(institution=inst, is_current=True).first()
+        if not year:
+            raise serializers.ValidationError({'academic_year': ['No academic year is marked as current.']})
+        with transaction.atomic():
+            counts = generate_lecture_sessions(year, data['start_date'], data['end_date'], dry_run=data['dry_run'])
+            if not data['dry_run']:
+                AuditEntry.objects.create(
+                    institution=inst, actor=request.user, action_type='CREATE', entity_name='LectureSession',
+                    entity_id=f'{data["start_date"]}..{data["end_date"]}', new_values=counts,
+                    reason='Lectures generated from the weekly timetable', client_ip=get_client_ip(request))
+        return Response({'success': True, 'academic_year': year.name, **counts})
 
     def perform_update(self, serializer):
         """
@@ -127,13 +168,18 @@ class TimetableSlotViewSet(viewsets.ModelViewSet):
                     division_id=division_id,
                     room_id=room_id,
                     exclude_slot_id=instance.id,
+                    batch=data.get('batch', instance.batch) or '',
                 )
                 if conflicts:
                     raise serializers.ValidationError({
                         "non_field_errors": [c['message'] for c in conflicts],
                         "conflicts": conflicts
                     })
-            serializer.save()
+            try:
+                with transaction.atomic():
+                    ensure_teaching_assignment(serializer.save())
+            except IntegrityError:
+                raise serializers.ValidationError({"non_field_errors": [SAME_START]})
 
 class LectureSessionViewSet(viewsets.ModelViewSet):
     http_method_names = ['get', 'post', 'delete', 'head', 'options']
@@ -151,7 +197,7 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
             'room',
             'topic_log',
             'lifecycle_state',
-            'assignment'
+            'assignment__department',
         )
         if user and getattr(user, 'institution', None):
             qs = qs.filter(institution=user.institution)
@@ -261,6 +307,7 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
                     faculty_id=faculty_id,
                     division_id=division_id,
                     room_id=room_id,
+                    batch=data.get('batch') or '',
                 )
                 if conflicts:
                     raise serializers.ValidationError({
@@ -294,6 +341,7 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
                     division_id=division_id,
                     room_id=room_id,
                     exclude_session_id=instance.id,
+                    batch=data.get('batch', instance.batch) or '',
                 )
                 if conflicts:
                     raise serializers.ValidationError({
@@ -359,7 +407,8 @@ class LectureSessionViewSet(viewsets.ModelViewSet):
                 faculty_id=session.faculty_id,
                 division_id=session.division_id,
                 room_id=target_room_id,
-                exclude_session_id=session.id
+                exclude_session_id=session.id,
+                batch=session.batch,
             )
 
             if conflicts and not (override and (user.role in ['HOD', 'ADMIN'] or user.is_superuser)):
@@ -503,7 +552,8 @@ class TimetableChangeRequestViewSet(viewsets.ModelViewSet):
                 faculty_id=target_fac.id if hasattr(target_fac, 'id') else target_fac,
                 division_id=division.id if hasattr(division, 'id') else division,
                 room_id=target_room.id if hasattr(target_room, 'id') else target_room,
-                exclude_session_id=ses.id if ses else None
+                exclude_session_id=ses.id if ses else None,
+                batch=getattr(data.get('slot') or ses, 'batch', '') or '',
             )
 
         client_ip = self.request.META.get('REMOTE_ADDR', '')

@@ -535,13 +535,11 @@ function NewCorrection({
           return;
         }
       }
-    } catch {
-      // Fallback to local store
     } finally {
       setIsSubmitting(false);
     }
 
-    // Local fallback
+    // Sample lectures that exist only in this browser
     const cor = requestCorrection({ sessionId: session.id, prn, to, reason: reason.trim() });
     toast(cor.status === 'auto' ? 'Correction applied immediately and logged to audit.' : 'Correction sent to the Head of Department for review.');
     setPrn('');

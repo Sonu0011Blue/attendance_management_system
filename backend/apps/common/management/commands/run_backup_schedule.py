@@ -9,9 +9,11 @@ import os
 import time
 import signal
 import logging
+from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.core.management import call_command
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
@@ -62,14 +64,17 @@ class Command(BaseCommand):
             default=None,
             help='Custom output directory for local backups'
         )
+        parser.add_argument('--include-media', action='store_true', help='Also back up uploaded files')
 
-    def _execute_backup(self, retention_days, offsite_path, output_dir):
+    def _execute_backup(self, retention_days, offsite_path, output_dir, include_media=False):
         self.stdout.write(self.style.SUCCESS(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Executing scheduled database backup..."))
         try:
             kwargs = {
                 'encrypt': True,
                 'retention_days': retention_days,
             }
+            if include_media:
+                kwargs['include_media'] = True
             if offsite_path:
                 kwargs['offsite_path'] = offsite_path
             if output_dir:
@@ -77,18 +82,33 @@ class Command(BaseCommand):
 
             call_command('backup_database', **kwargs)
             self.stdout.write(self.style.SUCCESS("Scheduled database backup cycle completed successfully."))
+            return True
         except Exception as e:
             logger.error("Automated backup failed: %s", str(e), exc_info=True)
             self.stderr.write(self.style.ERROR(f"Backup execution error: {e}"))
+            return False
+
+    @staticmethod
+    def _next_run(now, hour, minute):
+        due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return due if due > now else due + timedelta(days=1)
+
+    @staticmethod
+    def _has_recent_backup(output_dir):
+        folder = Path(output_dir) if output_dir else settings.BASE_DIR / 'backups'
+        cutoff = time.time() - 24 * 3600
+        return any(f.stat().st_mtime > cutoff for f in folder.glob('ams_*.dump.enc'))
 
     def handle(self, *args, **options):
         run_once = options['run_once']
         retention_days = options['retention_days']
         offsite_path = options['offsite_path']
         output_dir = options['output_dir']
+        include_media = options['include_media']
 
         if run_once:
-            self._execute_backup(retention_days, offsite_path, output_dir)
+            if not self._execute_backup(retention_days, offsite_path, output_dir, include_media):
+                raise CommandError('Backup failed. See the error above.')
             return
 
         signal.signal(signal.SIGINT, self._handle_shutdown)
@@ -101,18 +121,25 @@ class Command(BaseCommand):
             f"Starting AMS Backup Scheduler [Target: {schedule_hour:02d}:{schedule_minute:02d} daily, Retention: {retention_days}d]"
         ))
 
-        last_executed_day = None
+        # Compare against the next due time rather than one exact minute: a slow loop would skip that night.
+        # Start with a backup if there is none from the last day, so a restart at 02:00 does not skip one either.
+        next_run = self._next_run(datetime.now(), schedule_hour, schedule_minute)
+        if not self._has_recent_backup(output_dir):
+            next_run = datetime.now()
+        failures = 0
 
         while self.running:
-            # Check current time
             now = datetime.now()
-            current_day = now.date()
-
-            if (now.hour == schedule_hour and
-                now.minute == schedule_minute and
-                last_executed_day != current_day):
-                self._execute_backup(retention_days, offsite_path, output_dir)
-                last_executed_day = current_day
+            if now >= next_run:
+                if self._execute_backup(retention_days, offsite_path, output_dir, include_media):
+                    failures = 0
+                    next_run = self._next_run(datetime.now(), schedule_hour, schedule_minute)
+                else:
+                    # Each attempt may leave a local copy, so stop after three and wait for the next night.
+                    failures = (failures + 1) % 3
+                    next_run = (datetime.now() + timedelta(minutes=30) if failures
+                                else self._next_run(datetime.now(), schedule_hour, schedule_minute))
+                    self.stderr.write(self.style.ERROR(f"Next backup attempt: {next_run:%Y-%m-%d %H:%M}."))
 
             # Sleep in 5-second intervals to allow responsive shutdown
             for _ in range(12):

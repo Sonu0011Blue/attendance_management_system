@@ -18,7 +18,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Button } from '../../components/ui';
-import { timetableApi, TimetableChangeRequestItem, SlotRecommendation, getCurrentUser } from '../../lib/api';
+import { orThrow, timetableApi, TimetableChangeRequestItem, SlotRecommendation, getCurrentUser } from '../../lib/api';
 import { DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
 import { useApp, subjectName } from '../../store/AppStore';
 import type { WeekEntry } from '../../lib/schedule';
@@ -52,7 +52,7 @@ export default function TimetableChangeModal({
 }: TimetableChangeModalProps) {
   const user = getCurrentUser();
   const { roomsList } = useApp();
-  const ROOMS = (roomsList || []).map((r) => r.name);
+  const ROOMS = roomsList || [];
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<'SUGGEST' | 'CUSTOM' | 'MY_REQUESTS'>('SUGGEST');
@@ -75,7 +75,7 @@ export default function TimetableChangeModal({
   const [customDate, setCustomDate] = useState('');
   const [customStartTime, setCustomStartTime] = useState('09:15');
   const [customEndTime, setCustomEndTime] = useState('10:15');
-  const [customRoom, setCustomRoom] = useState('Room 204');
+  const [customRoom, setCustomRoom] = useState<number | ''>('');
   const [effectiveDate, setEffectiveDate] = useState('');
   const [proposedDayOfWeek, setProposedDayOfWeek] = useState<number>(0);
   const [recurrencePattern, setRecurrencePattern] = useState<'WEEKLY' | 'BIWEEKLY'>('WEEKLY');
@@ -97,7 +97,9 @@ export default function TimetableChangeModal({
 
   // Sync selectedEntry when prop changes
   useEffect(() => {
-    setChosenEntry(selectedEntry || (allEntries.length > 0 ? allEntries[0] : null));
+    const entry = selectedEntry || (allEntries.length > 0 ? allEntries[0] : null);
+    setChosenEntry(entry);
+    setCustomRoom(entry?.roomId ?? '');
     setError(null);
     setSuccessMsg(null);
   }, [selectedEntry, allEntries]);
@@ -113,14 +115,16 @@ export default function TimetableChangeModal({
 
   // Load Alternative Slots
   const fetchSuggestions = useCallback(async (entry: WeekEntry | null) => {
-    if (!entry) return;
+    if (!entry?.divisionId) return;
     setLoadingSuggestions(true);
     setSuggestions([]);
     setError(null);
     try {
       const res = await timetableApi.suggestAlternativeSlots({
-        division_id: 1,
-        subject_id: 1,
+        division_id: entry.divisionId,
+        subject_id: entry.subjectId,
+        session_id: entry.sessionId,
+        preferred_room_id: entry.roomId,
         session_type: entry.type === 'lab' ? 'LAB' : 'THEORY',
         duration_minutes: entry.type === 'lab' ? 120 : 60,
         target_week_start: weekStart,
@@ -193,6 +197,10 @@ export default function TimetableChangeModal({
       setError('Please choose a lecture or slot to request change.');
       return;
     }
+    if (!chosenEntry.divisionId || !chosenEntry.subjectId || !chosenEntry.roomId) {
+      setError('This lecture is not in the official timetable yet, so a change cannot be requested for it.');
+      return;
+    }
     if (!reason.trim()) {
       setError('A justification reason is mandatory.');
       return;
@@ -211,7 +219,7 @@ export default function TimetableChangeModal({
     const proposedDate = isSuggest && selectedSlot ? selectedSlot.date : customDate || chosenEntry.date;
     const proposedStart = isSuggest && selectedSlot ? `${selectedSlot.start_time}:00` : `${customStartTime}:00`;
     const proposedEnd = isSuggest && selectedSlot ? `${selectedSlot.end_time}:00` : `${customEndTime}:00`;
-    const proposedRoomId = 1;
+    const proposedRoomId = isSuggest && selectedSlot ? selectedSlot.room.id : customRoom || chosenEntry.roomId;
 
     const curPeriod = chosenEntry.period < PERIODS.length ? PERIODS[chosenEntry.period] : { start: '09:15', end: '10:15' };
     const curEnd = chosenEntry.type === 'lab' && chosenEntry.period + 1 < PERIODS.length
@@ -220,17 +228,21 @@ export default function TimetableChangeModal({
 
     try {
       const formData = new FormData();
-      formData.append('division', '1');
-      formData.append('subject', '1');
+      formData.append('division', String(chosenEntry.divisionId));
+      formData.append('subject', String(chosenEntry.subjectId));
+      if (chosenEntry.slotId) formData.append('slot', String(chosenEntry.slotId));
+      // A one-off change moves this date's lecture; a permanent one changes the weekly slot.
+      if (chosenEntry.sessionId && effectiveChangeType === 'TEMPORARY') formData.append('session', String(chosenEntry.sessionId));
+      formData.append('current_day_of_week', String(chosenEntry.day));
       formData.append('change_type', effectiveChangeType);
       formData.append('request_type', isSuggest ? 'SUGGEST_ALTERNATIVE' : 'CHANGE_SLOT');
       formData.append('change_target', isSuggest ? 'TIME' : changeTarget);
       formData.append('urgency', urgency);
       formData.append('current_date', chosenEntry.date);
-      formData.append('current_start_time', `${curPeriod.start}:00`);
-      formData.append('current_end_time', `${curEnd}:00`);
-      formData.append('current_room', '1');
-      formData.append('current_faculty', String(user?.id || 1));
+      formData.append('current_start_time', `${chosenEntry.startTime || curPeriod.start}:00`);
+      formData.append('current_end_time', `${chosenEntry.endTime || curEnd}:00`);
+      formData.append('current_room', String(chosenEntry.roomId));
+      if (user?.id) formData.append('current_faculty', String(user.id));
       formData.append('proposed_start_time', proposedStart);
       formData.append('proposed_end_time', proposedEnd);
       formData.append('proposed_room', String(proposedRoomId));
@@ -253,7 +265,7 @@ export default function TimetableChangeModal({
         formData.append('alternative_slot_recommendation', JSON.stringify(selectedSlot));
       }
 
-      await timetableApi.createChangeRequest(formData);
+      await orThrow(timetableApi.createChangeRequest(formData));
 
       setSuccessMsg(
         effectiveChangeType === 'PERMANENT'
@@ -280,7 +292,7 @@ export default function TimetableChangeModal({
   const handleWithdraw = async (reqId: number) => {
     const wReason = window.prompt('Optional withdrawal reason:') || 'Withdrawn by faculty';
     try {
-      await timetableApi.withdrawChangeRequest(reqId, wReason);
+      await orThrow(timetableApi.withdrawChangeRequest(reqId, wReason));
       fetchMyRequests();
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Withdrawal failed');
@@ -292,7 +304,7 @@ export default function TimetableChangeModal({
     if (!clarificationText.trim()) return;
     setSubmittingClarification(true);
     try {
-      await timetableApi.clarifyChangeRequest(reqId, clarificationText.trim());
+      await orThrow(timetableApi.clarifyChangeRequest(reqId, clarificationText.trim()));
       setClarifyingId(null);
       setClarificationText('');
       fetchMyRequests();
@@ -685,12 +697,12 @@ export default function TimetableChangeModal({
                           <label className="block font-bold text-on-surface mb-1">Allocated Room</label>
                           <select
                             value={customRoom}
-                            onChange={(e) => setCustomRoom(e.target.value)}
+                            onChange={(e) => setCustomRoom(Number(e.target.value))}
                             className="w-full p-2 rounded-lg border border-outline-variant bg-surface-container-lowest text-xs font-semibold text-on-surface"
                           >
                             {ROOMS.map((rm) => (
-                              <option key={rm} value={rm}>
-                                {rm}
+                              <option key={rm.id} value={rm.id}>
+                                {rm.name}
                               </option>
                             ))}
                           </select>
@@ -748,12 +760,12 @@ export default function TimetableChangeModal({
                           <label className="block font-bold text-on-surface mb-1">Preferred Room</label>
                           <select
                             value={customRoom}
-                            onChange={(e) => setCustomRoom(e.target.value)}
+                            onChange={(e) => setCustomRoom(Number(e.target.value))}
                             className="w-full p-2 rounded-lg border border-outline-variant bg-surface-container-lowest text-xs font-semibold text-on-surface"
                           >
                             {ROOMS.map((rm) => (
-                              <option key={rm} value={rm}>
-                                {rm}
+                              <option key={rm.id} value={rm.id}>
+                                {rm.name}
                               </option>
                             ))}
                           </select>

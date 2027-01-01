@@ -165,14 +165,24 @@ DEV_STATIC_OTP = os.getenv('DEV_STATIC_OTP') if DEBUG else None
 # In production/staging with PostgreSQL, DatabaseCache provides a shared cache backend across multi-worker Gunicorn processes.
 # In local development and unit tests without PostgreSQL, LocMemCache is preserved to keep in-memory SQLite isolation.
 CACHE_BACKEND = os.getenv('CACHE_BACKEND')
-if CACHE_BACKEND == 'db' or (DATABASE_URL and CACHE_BACKEND != 'locmem'):
+CACHE_REDIS_URL = os.getenv('CACHE_REDIS_URL')
+if CACHE_REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': CACHE_REDIS_URL,
+            'TIMEOUT': 300,
+        }
+    }
+elif CACHE_BACKEND == 'db' or (DATABASE_URL and CACHE_BACKEND != 'locmem'):
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
             'LOCATION': 'ams_cache_table',
             'TIMEOUT': 300,
             'OPTIONS': {
-                'MAX_ENTRIES': 5000,
+                # Holds a version number per student: evicting one could bring back an outdated percentage.
+                'MAX_ENTRIES': 100000,
                 'CULL_FREQUENCY': 4,
             }
         }
@@ -217,7 +227,7 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_THROTTLE_CLASSES': [
-        'rest_framework.throttling.AnonRateThrottle',
+        'apps.common.throttling.ClientAnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
@@ -337,6 +347,13 @@ else:
     # Default: eager in development, deferred in production
     CELERY_TASK_ALWAYS_EAGER = DEBUG
 
+if CELERY_TASK_ALWAYS_EAGER and not DEBUG and not _RUNNING_PYTEST and NOTIFICATION_DISPATCH_MODE == 'celery':
+    # Eager tasks run inside whichever process queued them (often the scheduler, which has no mail settings),
+    # so notices are marked as sent without reaching the worker.
+    raise ValueError(
+        "Production Configuration Error (PROD-NOTIFY-02): CELERY_TASK_ALWAYS_EAGER must not be enabled when DEBUG=False."
+    )
+
 CELERY_TASK_EAGER_PROPAGATES = True  # Propagate exceptions in eager mode for correct test semantics
 
 # Serialization
@@ -382,6 +399,14 @@ SECURE_REFERRER_POLICY = 'same-origin'
 USE_X_ACCEL_REDIRECT = os.getenv('USE_X_ACCEL_REDIRECT', 'False').lower() in ('true', '1', 'yes')
 X_FRAME_OPTIONS = 'DENY'
 TRUSTED_PROXIES = [ip.strip() for ip in os.getenv('TRUSTED_PROXIES', '127.0.0.1,::1').split(',') if ip.strip()]
+
+# A campus usually reaches the internet through one shared address, so per-address sign-in limits meant for strangers
+# would lock out a whole class. Requests from these addresses/CIDR ranges get CAMPUS_IP_LIMIT instead. The limits per
+# account are unchanged.
+CAMPUS_NETWORKS = [ip.strip() for ip in os.getenv('CAMPUS_NETWORKS', '').split(',') if ip.strip()]
+CAMPUS_IP_LIMIT = int(os.getenv('CAMPUS_IP_LIMIT', '5000'))
+# Without a timeout, an unreachable mail server would hang sign-in requests.
+EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '15'))
 
 if not DEBUG and not _RUNNING_PYTEST:
     SECURE_BROWSER_XSS_FILTER = True

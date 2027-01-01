@@ -64,6 +64,13 @@ export interface Slot {
   academicTerm?: string;
   divisionName?: string;
   assignmentId?: number;
+  divisionId?: number;
+  subjectId?: number;
+  facultyName?: string;
+  roomId?: number;
+  /** HH:MM as scheduled on the server. Prefer these to the period table, which only covers the standard periods. */
+  startTime?: string;
+  endTime?: string;
 }
 
 /** timetable.LectureSession.status */
@@ -102,6 +109,13 @@ export interface LectureSession {
   academicTerm?: string;
   divisionName?: string;
   assignmentId?: number;
+  divisionId?: number;
+  subjectId?: number;
+  facultyName?: string;
+  roomId?: number;
+  /** HH:MM as scheduled on the server. Prefer these to the period table, which only covers the standard periods. */
+  startTime?: string;
+  endTime?: string;
   /** Local draft not yet acknowledged by the server. */
   pendingSync?: boolean;
   draftSavedAt?: string;

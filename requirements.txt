@@ -3,7 +3,7 @@
 # ==============================================================================
 
 # Core Framework & APIs
-Django>=5.0,<5.3
+Django>=5.2.20,<5.3
 djangorestframework>=3.18.2,<3.19
 django-cors-headers>=4.3.0,<5.0
 drf-spectacular>=0.27.0,<1.0
@@ -32,6 +32,8 @@ urllib3>=2.8.0,<3.0
 # In development (DEBUG=True), tasks run synchronously in-process — Redis not required.
 celery>=5.4.0,<5.5
 redis>=5.2.0,<6.0
+# kombu 5.6+ refuses redis-py 5.x at startup, which crash-loops the notification worker.
+kombu>=5.3.4,<5.6
 
 # Testing
 pytest>=8.0.0

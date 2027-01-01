@@ -1,482 +1,291 @@
-import { useState, useEffect } from 'react';
-import type { ClassKey, Day, Slot, SlotType } from '../../types';
-import { DEFAULT_INSTITUTION as COLLEGE, DAYS, LAB_START_PERIODS, DEFAULT_PERIODS as PERIODS, formatClassLabel } from '../../lib/constants';
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarPlus, MapPin } from 'lucide-react';
+import type { Day, SlotType } from '../../types';
+import { DAYS, DEFAULT_PERIODS } from '../../lib/constants';
 import { subjectName, useApp } from '../../store/AppStore';
-import { findClashes, span, type Clash } from '../../lib/schedule';
+import { span } from '../../lib/schedule';
 import { Page } from '../../components/Shell';
-import { Banner, Button, Card, Field, Select, Textarea } from '../../components/ui';
+import { Banner, Button, Card, Field, Input, PageHeader, Select, Textarea } from '../../components/ui';
 import { WeekGrid } from '../../components/WeekGrid';
 import { useToast } from '../../components/Toast';
-import { cn } from '../../lib/format';
+import { cn, toIsoDate } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
-import { academicsApi, roomsApi, facultyApi, timetableApi } from '../../lib/api';
+import { academicsApi, facultyApi, orThrow, roomsApi, timetableApi } from '../../lib/api';
 
-const isLabSubject = (code: string) => /Lab$/i.test(subjectName(code));
+interface Division { id: number; name: string; semester: number; semester_info?: string }
+interface Subject { id: number; code: string; name: string; semester: number; subject_type: string }
+interface Room { id: number; name: string }
+interface Teacher { id: number; full_name: string }
+interface Year { id: number; name: string; is_current: boolean; end_date: string }
+
+const message = (err: unknown, fallback: string) => (err instanceof Error && err.message) || fallback;
 
 export default function TimetableSetup() {
   useDocumentTitle('Timetable Setup');
-  const { slots, addSlot, refreshSlots, classesMap, subjectsMap, roomsList } = useApp();
+  const { slots, refreshSlots, refreshSessions, periods } = useApp();
   const toast = useToast();
-  const [viewing, setViewing] = useState<ClassKey>('TY-A');
-  const [draft, setDraft] = useState<Omit<Slot, 'id'>>({
-    subject: 'CS603', facultyId: 'f-patil', classKey: 'TY-A', room: 'Room 206', day: 1, period: 0, type: 'theory',
-  });
-  const [clashes, setClashes] = useState<Clash[] | null>(null);
-  const [override, setOverride] = useState('');
-  const [overrideError, setOverrideError] = useState('');
-  const [serverError, setServerError] = useState<string | null>(null);
+  const PERIODS = periods.length > 0 ? periods : DEFAULT_PERIODS;
+
+  const [divisions, setDivisions] = useState<Division[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [year, setYear] = useState<Year | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const [divisionId, setDivisionId] = useState<number | null>(null);
+  const [subjectId, setSubjectId] = useState<number | null>(null);
+  const [teacherId, setTeacherId] = useState<number | null>(null);
+  const [roomId, setRoomId] = useState<number | null>(null);
+  const [day, setDay] = useState<Day>(0);
+  const [start, setStart] = useState(PERIODS[0].start);
+  const [end, setEnd] = useState(PERIODS[0].end);
+  const [type, setType] = useState<SlotType>('theory');
+  const [batch, setBatch] = useState('');
+
   const [saving, setSaving] = useState(false);
-  const [lastAdded, setLastAdded] = useState<string | null>(null);
+  const [problem, setProblem] = useState('');
+  const [override, setOverride] = useState('');
+  const [lastAdded, setLastAdded] = useState('');
 
-  // Backend-driven entity state for real slot creation (GAP-2 / GAP-11)
-  const [backendDivisions, setBackendDivisions] = useState<Array<{id: number; name: string; code: string}>>([]);
-  const [backendSubjects, setBackendSubjects] = useState<Array<{id: number; code: string; name: string}>>([]);
-  const [backendRooms, setBackendRooms] = useState<Array<{id: number; name: string; room_number: string}>>([]);
-  const [backendFaculty, setBackendFaculty] = useState<Array<{id: number; full_name: string; email: string}>>([]);
-  const [currentAcademicYear, setCurrentAcademicYear] = useState<number | null>(null);
-  const [loadingBackendData, setLoadingBackendData] = useState(false);
-
-  // Selected backend entity IDs for the slot creation form
-  const [slotDivisionId, setSlotDivisionId] = useState<number | null>(null);
-  const [slotSubjectId, setSlotSubjectId] = useState<number | null>(null);
-  const [slotRoomId, setSlotRoomId] = useState<number | null>(null);
-  const [slotFacultyId, setSlotFacultyId] = useState<number | null>(null);
+  const today = toIsoDate(new Date());
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [generated, setGenerated] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
 
   useEffect(() => {
-    setLoadingBackendData(true);
-    Promise.all([
-      academicsApi.getDivisions().catch(() => ({ data: null, ok: false })),
-      academicsApi.getSubjects().catch(() => ({ data: null, ok: false })),
-      academicsApi.getAcademicYears().catch(() => ({ data: null, ok: false })),
-      roomsApi.getRooms().catch(() => ({ data: null, ok: false })),
-      facultyApi.getFaculty().catch(() => ({ data: null, ok: false })),
-    ]).then(([divRes, subRes, yearRes, roomRes, facRes]) => {
-      const divData = divRes as { data: any; ok: boolean };
-      const subData = subRes as { data: any; ok: boolean };
-      const yearData = yearRes as { data: any; ok: boolean };
-      const roomData = roomRes as { data: any; ok: boolean };
-      const facData = facRes as { data: any; ok: boolean };
-
-      if (divData.ok && divData.data) {
-        const divs = (divData.data as any).results || [];
-        setBackendDivisions(divs);
-        if (divs.length > 0) setSlotDivisionId(divs[0].id);
+    (async () => {
+      try {
+        const [divs, subs, years, rms, faculty, hods] = await Promise.all([
+          orThrow(academicsApi.getDivisions()),
+          orThrow(academicsApi.getSubjects()),
+          orThrow(academicsApi.getAcademicYears()),
+          orThrow(roomsApi.getRooms()),
+          orThrow(facultyApi.getFaculty()),
+          orThrow(facultyApi.getFaculty({ role: 'HOD' })),
+        ]);
+        setDivisions(divs.results);
+        setSubjects(subs.results);
+        setRooms(rms.results);
+        setTeachers([...faculty.results, ...hods.results].sort((a, b) => a.full_name.localeCompare(b.full_name)));
+        const current = (years.results as Year[]).find((y) => y.is_current) ?? null;
+        setYear(current);
+        setTo(current?.end_date ?? '');
+        setDivisionId(divs.results[0]?.id ?? null);
+      } catch (err) {
+        setLoadError(message(err, 'The classes, subjects and teachers could not be loaded.'));
+      } finally {
+        setLoading(false);
       }
-      if (subData.ok && subData.data) {
-        const subs = (subData.data as any).results || [];
-        setBackendSubjects(subs);
-        if (subs.length > 0) setSlotSubjectId(subs[0].id);
-      }
-      if (yearData.ok && yearData.data) {
-        const years = (yearData.data as any).results || [];
-        const current = years.find((y: any) => y.is_current) || years[0];
-        if (current) setCurrentAcademicYear(current.id);
-      }
-      if (roomData.ok && roomData.data) {
-        const rms = (roomData.data as any).results || [];
-        setBackendRooms(rms);
-        if (rms.length > 0) setSlotRoomId(rms[0].id);
-      }
-      if (facData.ok && facData.data) {
-        const facs = (facData.data as any).results || [];
-        setBackendFaculty(facs);
-        if (facs.length > 0) setSlotFacultyId(facs[0].id);
-      }
-    }).finally(() => setLoadingBackendData(false));
+    })();
   }, []);
 
-  const set = (patch: Partial<Omit<Slot, 'id'>>) => { setDraft((d) => ({ ...d, ...patch })); setClashes(null); setServerError(null); };
-  const subjects = Object.values(subjectsMap || {});
-  const startOptions = draft.type === 'lab' ? LAB_START_PERIODS : PERIODS.map((_, i) => i);
+  const division = divisions.find((d) => d.id === divisionId);
+  const classSubjects = useMemo(() => subjects.filter((s) => s.semester === division?.semester), [subjects, division]);
 
-  const handleCreateSlot = async (overrideReason?: string) => {
-    if (!slotDivisionId || !slotSubjectId || !slotRoomId || !slotFacultyId || !currentAcademicYear) {
-      return addSlot(draft, overrideReason);
-    }
-    const periodInfo = PERIODS[draft.period];
-    const startTime = `${periodInfo?.start || '09:30'}:00`;
-    const endTime = draft.type === 'lab' ? `${PERIODS[draft.period + 1]?.end || '17:00'}:00` : `${periodInfo?.end || '10:30'}:00`;
-    const res = await timetableApi.createSlot({
-      academic_year: currentAcademicYear,
-      division: slotDivisionId,
-      subject: slotSubjectId,
-      faculty: slotFacultyId,
-      room: slotRoomId,
-      day_of_week: draft.day,
-      start_time: startTime,
-      end_time: endTime,
-      session_type: draft.type === 'lab' ? 'LAB' : 'THEORY',
-      override_reason: overrideReason || '',
-    });
-    if (res.ok && res.data && (res.data as any).id) {
-      const serverId = String((res.data as any).id);
-      refreshSlots?.();
-      return serverId;
-    } else if (!res.ok && res.error) {
-      throw new Error(res.error.message || 'Timetable slot rejected by server.');
-    }
-    return addSlot(draft, overrideReason);
+  const chooseTime = (startAt: string, slotType: SlotType) => {
+    const i = PERIODS.findIndex((p) => p.start === startAt);
+    setStart(startAt);
+    if (i >= 0) setEnd((slotType === 'lab' ? PERIODS[i + 1] ?? PERIODS[i] : PERIODS[i]).end);
+  };
+  const chooseType = (slotType: SlotType) => {
+    setType(slotType);
+    if (slotType === 'theory') setBatch('');
+    chooseTime(start, slotType);
+  };
+  const chooseSubject = (id: number | null) => {
+    setSubjectId(id);
+    const kind = subjects.find((s) => s.id === id)?.subject_type;
+    if (kind === 'LAB') chooseType('lab');
+    if (kind === 'THEORY') chooseType('theory');
   };
 
-  const classSlots = slots.filter((s) => s.classKey === viewing);
-  const items = classSlots.map((s) => ({
-    key: s.id, day: s.day, period: s.period, span: span(s.type),
-    node: (
-      <div className={cn(
-        'h-full rounded-xl border p-2.5 text-xs leading-snug transition-all shadow-xs',
-        s.type === 'lab'
-          ? 'border-secondary/30 bg-surface-container-low'
-          : 'border-outline-variant bg-surface-container-lowest',
-        s.id === lastAdded && 'ring-2 ring-secondary border-secondary',
-      )}>
-        <div className="text-xs font-bold text-on-surface truncate">{subjectName(s.subject).replace(/ Lab$/, '')}</div>
-        <div className="text-[11px] text-on-surface-variant font-medium truncate">{s.facultyId}</div>
-        <div className="text-[10px] text-on-surface-variant flex items-center gap-1 mt-1">
-          <span className="material-symbols-outlined text-[13px] text-outline">location_on</span>
-          <span>{s.room}{s.batch && ` · ${s.batch}`}</span>
-        </div>
-      </div>
-    ),
-  }));
-
-  const check = () => {
-    setServerError(null);
-    const found = findClashes(slots, draft);
-    if (found.length === 0) save();
-    else setClashes(found);
-  };
+  const missing = !year ? 'No academic year is marked as current. Set one in Academic Configuration.'
+    : !divisionId || !subjectId || !teacherId || !roomId ? 'Choose a class, subject, teacher and room.' : '';
 
   const save = async (reason?: string) => {
+    if (missing) return setProblem(missing);
     setSaving(true);
-    setServerError(null);
+    setProblem('');
     try {
-      const id = await handleCreateSlot(reason);
-      setLastAdded(id);
-      setViewing(draft.classKey);
-      setClashes(null);
+      const saved = await orThrow(timetableApi.createSlot({
+        academic_year: year!.id, division: divisionId!, subject: subjectId!, faculty: teacherId!, room: roomId!,
+        day_of_week: day, start_time: `${start}:00`, end_time: `${end}:00`,
+        session_type: type === 'lab' ? 'LAB' : 'THEORY', batch: batch.trim().toUpperCase(),
+        ...(reason ? { override_conflicts: true, override_reason: reason } : {}),
+      }));
+      setLastAdded(String(saved.id));
       setOverride('');
-      toast(reason ? 'Slot saved with statutory override. Logged to audit.' : 'Slot saved successfully. Zero clashes detected.');
-    } catch (err: any) {
-      setServerError(err?.message || 'Server rejected slot assignment.');
+      await refreshSlots();
+      toast(reason ? 'Slot saved despite the clash. The reason is in the audit log.' : 'Slot saved.');
+    } catch (err) {
+      setProblem(message(err, 'The slot was not saved.'));
     } finally {
       setSaving(false);
     }
   };
 
-  const saveOverride = () => {
-    if (override.trim().length < 5) {
-      setOverrideError('A minimum 5-character reason is required for administrative overrides.');
-      return;
+  const generate = async () => {
+    setGenerating(true);
+    setGenerated(null);
+    try {
+      const res = await orThrow(timetableApi.generateSessions({ start_date: from, end_date: to }));
+      setGenerated({
+        tone: 'green',
+        text: `${res.created} lectures created, ${res.existing} already existed, ${res.holidays} holidays skipped`
+          + (res.clashes ? `, ${res.clashes} skipped because the teacher or room was busy.` : '.'),
+      });
+      await refreshSessions();
+    } catch (err) {
+      setGenerated({ tone: 'red', text: message(err, 'No lectures were created.') });
+    } finally {
+      setGenerating(false);
     }
-    save(override.trim());
   };
+
+  const items = slots.filter((s) => s.divisionId === divisionId).map((s) => ({
+    key: s.id, day: s.day, period: s.period, span: span(s.type),
+    node: (
+      <div className={cn(
+        'h-full rounded-xl border p-2.5 text-xs leading-snug shadow-xs',
+        s.type === 'lab' ? 'border-secondary/30 bg-surface-container-low' : 'border-outline-variant bg-surface-container-lowest',
+        s.id === lastAdded && 'ring-2 ring-secondary border-secondary',
+      )}>
+        <div className="truncate font-bold text-on-surface">{subjectName(s.subject)}</div>
+        <div className="truncate text-[11px] text-on-surface-variant">{s.facultyName}</div>
+        <div className="mt-1 flex items-center gap-1 text-[11px] text-on-surface-variant">
+          <MapPin className="h-3 w-3" aria-hidden="true" />
+          {s.room}{s.batch && ` · ${s.batch}`}
+        </div>
+        <div className="text-[11px] text-on-surface-variant">{s.startTime}–{s.endTime}</div>
+      </div>
+    ),
+  }));
+
+  const options = (list: Array<{ id: number; label: string }>, empty: string) => (
+    <>
+      <option value="">{list.length ? 'Choose…' : empty}</option>
+      {list.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+    </>
+  );
+  const toId = (value: string) => (value ? Number(value) : null);
 
   return (
     <Page>
-      {/* Top Workspace Context Banner (Stitch admin_master_timetable_management) */}
-      <div className="relative overflow-hidden rounded-2xl bg-surface-container-low p-6 shadow-sm border border-outline-variant mb-6">
-        <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-secondary/5 blur-3xl pointer-events-none" />
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm uppercase tracking-wider font-bold">
-                Central Scheduling Engine
-              </span>
-              <span className="font-label-sm text-label-sm text-outline font-medium tracking-wide">
-                COLLISION GUARD ACTIVE (RULE-TIME-001)
-              </span>
-            </div>
-            <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
-              Timetable Setup · Master Allocation &amp; Space Schedules
-            </h1>
-            <p className="font-body-sm text-body-sm text-on-surface-variant max-w-3xl">
-              Schedule recurring weekly periods for {COLLEGE.term}. Every assignment is validated against faculty, classroom space, and division schedules to prevent collisions.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 self-start lg:self-center shrink-0">
-            <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Class Filter:</span>
-            <Select
-              value={viewing}
-              onChange={(e) => setViewing(e.target.value as ClassKey)}
-              className="w-48 text-xs font-bold"
-            >
-              {(Object.keys(classesMap || {}).length > 0 ? Object.keys(classesMap || {}) : ['SY-A', 'SY-B', 'TY-A', 'TY-B', 'BT-A', 'BT-B']).map((k) => (
-                <option key={k} value={k}>{formatClassLabel(k, classesMap)}</option>
-              ))}
-            </Select>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        title="Timetable Setup"
+        subtitle={`Weekly timetable${year ? ` for ${year.name}` : ''}. Each new slot is checked against the teacher, room and class.`}
+      />
+      {loadError && <Banner tone="red" className="mb-4">{loadError}</Banner>}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        {/* Main Interactive Grid */}
-        <div className="overflow-x-auto">
+        <div className="min-w-0 space-y-4">
+          <Field label="Class" className="max-w-md">
+            {(id) => (
+              <Select id={id} value={divisionId ?? ''} disabled={loading}
+                onChange={(e) => { setDivisionId(toId(e.target.value)); setSubjectId(null); setProblem(''); }}>
+                {options(divisions.map((d) => ({ id: d.id, label: `${d.name} · ${d.semester_info ?? ''}` })), loading ? 'Loading…' : 'No classes yet')}
+              </Select>
+            )}
+          </Field>
           <WeekGrid items={items} compactTimes minWidth={840} />
+          {!loading && divisionId && items.length === 0 && (
+            <p className="text-sm text-on-surface-variant">This class has no weekly slots yet. Add them here, or import a timetable file.</p>
+          )}
         </div>
 
-        {/* Slot Scheduler Configuration Card */}
-        <Card className="h-fit p-5 shadow-sm border border-outline-variant">
-          <div className="border-b border-outline-variant pb-3 mb-4">
-            <h2 className="text-base font-bold text-on-surface">Add Recurring Slot</h2>
-            <p className="text-xs text-on-surface-variant mt-0.5">Recurring weekly institutional schedule</p>
-          </div>
-
-          <div className="space-y-4">
-            {/* Backend Entity Assignment — real DB IDs for slot creation (GAP-2 / GAP-11) */}
-            {(backendDivisions.length > 0 || backendSubjects.length > 0 || backendRooms.length > 0 || backendFaculty.length > 0) && (
-              <div className="rounded-xl border border-secondary/30 bg-secondary-container/10 p-3 space-y-3">
-                <p className="text-[11px] font-bold text-secondary uppercase tracking-wider">
-                  {loadingBackendData ? 'Loading backend entities…' : 'Backend Entity Assignment'}
-                </p>
-
-                <div className="grid grid-cols-2 gap-3">
-                  {backendDivisions.length > 0 && (
-                    <Field label="Division (DB)">
-                      {(id) => (
-                        <Select
-                          id={id}
-                          value={slotDivisionId ?? ''}
-                          onChange={(e) => setSlotDivisionId(Number(e.target.value) || null)}
-                        >
-                          {backendDivisions.map((d) => (
-                            <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
-                          ))}
-                        </Select>
-                      )}
-                    </Field>
-                  )}
-
-                  {backendSubjects.length > 0 && (
-                    <Field label="Subject (DB)">
-                      {(id) => (
-                        <Select
-                          id={id}
-                          value={slotSubjectId ?? ''}
-                          onChange={(e) => setSlotSubjectId(Number(e.target.value) || null)}
-                        >
-                          {backendSubjects.map((s) => (
-                            <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
-                          ))}
-                        </Select>
-                      )}
-                    </Field>
-                  )}
-
-                  {backendFaculty.length > 0 && (
-                    <Field label="Faculty (DB)">
-                      {(id) => (
-                        <Select
-                          id={id}
-                          value={slotFacultyId ?? ''}
-                          onChange={(e) => setSlotFacultyId(Number(e.target.value) || null)}
-                        >
-                          {backendFaculty.map((f) => (
-                            <option key={f.id} value={f.id}>{f.full_name}</option>
-                          ))}
-                        </Select>
-                      )}
-                    </Field>
-                  )}
-
-                  {backendRooms.length > 0 && (
-                    <Field label="Room (DB)">
-                      {(id) => (
-                        <Select
-                          id={id}
-                          value={slotRoomId ?? ''}
-                          onChange={(e) => setSlotRoomId(Number(e.target.value) || null)}
-                        >
-                          {backendRooms.map((r) => (
-                            <option key={r.id} value={r.id}>{r.room_number} — {r.name}</option>
-                          ))}
-                        </Select>
-                      )}
-                    </Field>
-                  )}
-                </div>
-                <p className="text-[10px] text-on-surface-variant leading-normal">
-                  These backend IDs are submitted to the server. The catalog fields below control visual display and clash detection.
-                </p>
-              </div>
-            )}
-
-            <Field label="Course / Subject" required>
+        <div className="space-y-6">
+          <Card className="space-y-4 p-5">
+            <h2 className="text-base font-bold text-on-surface">Add weekly slot</h2>
+            <Field label="Subject" required>
               {(id) => (
-                <Select
-                  id={id}
-                  value={draft.subject}
-                  onChange={(e) => {
-                    const lab = isLabSubject(e.target.value);
-                    set({
-                      subject: e.target.value,
-                      type: lab ? 'lab' : 'theory',
-                      ...(lab
-                        ? { period: LAB_START_PERIODS.includes(draft.period) ? draft.period : 0, batch: `${String(draft.classKey).split('-')[1] || 'A'}1` }
-                        : { batch: undefined }),
-                    });
-                  }}
-                >
-                  {subjects.map((s) => (
-                    <option key={s.code} value={s.code}>{s.code} · {s.name}</option>
-                  ))}
+                <Select id={id} value={subjectId ?? ''} onChange={(e) => chooseSubject(toId(e.target.value))}>
+                  {options(classSubjects.map((s) => ({ id: s.id, label: `${s.code} · ${s.name}` })), 'No subjects in this semester')}
                 </Select>
               )}
             </Field>
-
-            <Field label="Faculty Member" required>
+            <Field label="Teacher" required>
               {(id) => (
-                <Select id={id} value={draft.facultyId} onChange={(e) => set({ facultyId: e.target.value })}>
-                  {backendFaculty.map((f: any) => (
-                    <option key={f.id} value={String(f.id)}>{f.full_name || f.email || `Faculty ${f.id}`}</option>
-                  ))}
+                <Select id={id} value={teacherId ?? ''} onChange={(e) => setTeacherId(toId(e.target.value))}>
+                  {options(teachers.map((t) => ({ id: t.id, label: t.full_name })), 'No teachers yet')}
                 </Select>
               )}
             </Field>
-
+            <Field label="Room" required>
+              {(id) => (
+                <Select id={id} value={roomId ?? ''} onChange={(e) => setRoomId(toId(e.target.value))}>
+                  {options(rooms.map((r) => ({ id: r.id, label: r.name })), 'No rooms yet')}
+                </Select>
+              )}
+            </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Target Class">
+              <Field label="Day">
                 {(id) => (
-                  <Select
-                    id={id}
-                    value={draft.classKey}
-                    onChange={(e) => {
-                      const k = e.target.value as ClassKey;
-                      set({
-                        classKey: k,
-                        batch: draft.type === 'lab' ? `${String(k).split('-')[1] || 'A'}1` : undefined,
-                      });
-                    }}
-                  >
-                    {(Object.keys(classesMap || {}).length > 0 ? Object.keys(classesMap || {}) : ['SY-A', 'SY-B', 'TY-A', 'TY-B', 'BT-A', 'BT-B']).map((k) => (
-                      <option key={k} value={k}>{formatClassLabel(k, classesMap)}</option>
-                    ))}
+                  <Select id={id} value={day} onChange={(e) => setDay(Number(e.target.value) as Day)}>
+                    {DAYS.map((d) => <option key={d.day} value={d.day}>{d.long}</option>)}
                   </Select>
                 )}
               </Field>
-
-              <Field label="Assigned Room">
+              <Field label="Type">
                 {(id) => (
-                  <Select id={id} value={draft.room} onChange={(e) => set({ room: e.target.value })}>
-                    {(roomsList || []).map((r) => (
-                      <option key={r.name} value={r.name}>{r.name}</option>
-                    ))}
+                  <Select id={id} value={type} onChange={(e) => chooseType(e.target.value as SlotType)}>
+                    <option value="theory">Theory</option>
+                    <option value="lab">Practical</option>
                   </Select>
                 )}
               </Field>
-
-              <Field label="Weekday">
-                {(id) => (
-                  <Select id={id} value={draft.day} onChange={(e) => set({ day: Number(e.target.value) as Day })}>
-                    {DAYS.map((d) => (
-                      <option key={d.day} value={d.day}>{d.long}</option>
-                    ))}
-                  </Select>
-                )}
+              <Field label="Starts">
+                {(id) => <Input id={id} type="time" list={`${id}-periods`} value={start} onChange={(e) => chooseTime(e.target.value, type)} />}
               </Field>
-
-              <Field label="Start Period">
-                {(id) => (
-                  <Select id={id} value={draft.period} onChange={(e) => set({ period: Number(e.target.value) })}>
-                    {startOptions.map((p) => (
-                      <option key={p} value={p}>{PERIODS[p]?.start} (P{p + 1})</option>
-                    ))}
-                  </Select>
-                )}
+              <Field label="Ends">
+                {(id) => <Input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} />}
               </Field>
             </div>
-
-            <div>
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">Slot Type</span>
-              <div className="grid grid-cols-2 gap-2">
-                {(['theory', 'lab'] as SlotType[]).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => set({
-                      type: t,
-                      period: t === 'lab' && !LAB_START_PERIODS.includes(draft.period) ? draft.period - 1 : draft.period,
-                      batch: t === 'lab' ? `${String(draft.classKey).split('-')[1] || 'A'}1` : undefined,
-                    })}
-                    className={cn(
-                      'h-10 rounded-xl border text-xs font-bold transition-all shadow-xs',
-                      draft.type === t
-                        ? 'border-secondary bg-secondary-container text-on-secondary-container ring-1 ring-secondary'
-                        : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container',
-                    )}
-                  >
-                    {t === 'theory' ? 'Theory (1 Hour)' : 'Lab Practical (2 Hours)'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {draft.type === 'lab' && (
-              <Field label="Laboratory Batch">
-                {(id) => (
-                  <Select id={id} value={draft.batch} onChange={(e) => set({ batch: e.target.value })}>
-                    {[1, 2].map((n) => (
-                      <option key={n} value={`${String(draft.classKey).split('-')[1] || 'A'}${n}`}>
-                        Batch {String(draft.classKey).split('-')[1] || 'A'}{n}
-                      </option>
-                    ))}
-                  </Select>
-                )}
+            {type === 'lab' && (
+              <Field label="Batch" hint="Leave empty if the whole class attends.">
+                {(id) => <Input id={id} value={batch} maxLength={20} placeholder="A1" onChange={(e) => setBatch(e.target.value)} />}
               </Field>
             )}
 
-            {serverError && (
-              <Banner tone="red">
-                <div className="font-bold">Failed to allocate slot</div>
-                <div className="mt-0.5 text-xs">{serverError}</div>
-              </Banner>
-            )}
-
-            {clashes && clashes.length > 0 ? (
-              <div className="space-y-3 rounded-xl bg-error-container p-3.5 border border-error">
-                <Banner tone="red">
-                  <div className="font-bold">{clashes.length} collision{clashes.length > 1 ? 's' : ''} detected</div>
-                  <ul className="mt-1 space-y-1 text-xs">
-                    {clashes.map((c, i) => (
-                      <li key={i}>
-                        <strong className="capitalize">{c.kind}:</strong>{' '}
-                        {c.kind === 'faculty' ? c.slot.facultyId : c.kind === 'room' ? c.slot.room : formatClassLabel(c.slot.classKey, classesMap)} already assigned to {c.slot.subject} ({DAYS[c.slot.day]?.short} {PERIODS[c.slot.period]?.start})
-                      </li>
-                    ))}
-                  </ul>
-                </Banner>
-                <Field label="Administrative Override Justification" required error={overrideError}>
-                  {(id) => (
-                    <Textarea
-                      id={id}
-                      value={override}
-                      invalid={!!overrideError}
-                      onChange={(e) => { setOverride(e.target.value); setOverrideError(''); }}
-                      placeholder="e.g. Approved joint lecture arrangement with HoD permission"
-                    />
-                  )}
-                </Field>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button onClick={() => setClashes(null)} disabled={saving} variant="secondary">
-                    Change Slot
-                  </Button>
-                  <Button variant="danger" onClick={saveOverride} disabled={saving} className="font-bold">
-                    {saving ? 'Overriding…' : 'Save with Override'}
-                  </Button>
-                </div>
+            {problem && (
+              <div className="space-y-3">
+                <Banner tone="red"><strong>Not saved.</strong> {problem}</Banner>
+                {!missing && (
+                  <>
+                    <Field label="Save anyway: reason" hint="Recorded in the audit log.">
+                      {(id) => <Textarea id={id} value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Approved joint lecture" />}
+                    </Field>
+                    <Button variant="danger" block disabled={saving || override.trim().length < 5} onClick={() => save(override.trim())}>
+                      Save despite clash
+                    </Button>
+                  </>
+                )}
               </div>
-            ) : (
-              <Button variant="primary" size="lg" block onClick={check} disabled={saving} className="font-bold shadow-sm flex items-center justify-center gap-2">
-                <span className="material-symbols-outlined text-[18px]">verified</span>
-                <span>{saving ? 'Validating collision safety…' : 'Check Clash & Save Slot'}</span>
-              </Button>
             )}
+            <Button variant="primary" size="lg" block disabled={saving || loading} onClick={() => save()}>
+              {saving ? 'Saving…' : 'Check and save'}
+            </Button>
+          </Card>
 
-            <p className="text-[11px] text-on-surface-variant leading-normal">
-              Statutory Invariant: Future timetable modifications do not alter historical attendance logs.
+          <Card className="space-y-4 p-5">
+            <h2 className="text-base font-bold text-on-surface">Create lectures</h2>
+            <p className="text-sm text-on-surface-variant">
+              Teachers mark attendance on dated lectures. Create them from the weekly timetable of all classes. Holidays in the calendar are
+              skipped, and running this again adds only what is missing.
             </p>
-          </div>
-        </Card>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="From">{(id) => <Input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />}</Field>
+              <Field label="Last teaching day">{(id) => <Input id={id} type="date" value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
+            </div>
+            {generated && <Banner tone={generated.tone}>{generated.text}</Banner>}
+            <Button block disabled={generating || !from || !to || !year} onClick={generate}>
+              <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+              {generating ? 'Creating…' : 'Create lectures'}
+            </Button>
+          </Card>
+        </div>
       </div>
     </Page>
   );
