@@ -43,7 +43,8 @@ jobs:
 
     - name: Python Dependency Vulnerability Audit (pip-audit)
       run: |
-        pip-audit -r requirements.lock
+        # CVE-2026-137940 (Pillow ImageMath) has no fixed release yet and ImageMath is not used here. Remove once Pillow is fixed.
+        pip-audit -r requirements.lock --ignore-vuln CVE-2026-137940
 
     - name: Verify Codebase Intelligence & Graph Integrity
       run: |
